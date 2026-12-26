@@ -7,7 +7,7 @@
 
 ## Non-Negotiable UI & Input Invariants
 - **Zero-Overlap Layout:** The top HUD bar (`42px`, `48px` left clearance for mobile preview close buttons), center kitchen canvas (`#main-stage`), and right-hand action rail (`#right-controls`) sit in separate flex containers. Action buttons (**ACT, TOSS, DASH, SWAP**) must NEVER float over kitchen counters.
-- **Auto-Landscape:** Automatically apply `.force-landscape` 90° CSS rotation on portrait viewports and route all pointer coordinates through `toLocalCoords()` in `src/input.js`.
+- **Portrait Rotate Prompt:** Require native landscape on mobile/touch viewports. Do NOT use CSS 90° rotation (`.force-landscape`). Show the full-screen `#rotate-overlay` prompt and pause/block input whenever `window.innerHeight > window.innerWidth` on mobile/touch viewports, map pointer coordinates directly through `toLocalCoords()` in `src/input.js`, and keep `tryNativeLandscapeLock()` when entering gameplay/fullscreen if supported.
 - **Floating Left Joystick:** Spawns dynamically wherever the player touches on the left half of the screen, with `window`-level `pointerup`/`pointercancel` cleanup so it never sticks.
 - **Menu Blocking Prevention:** `#controls-layer` must stay `display: none; pointer-events: none` whenever `state !== 'PLAYING'`.
 

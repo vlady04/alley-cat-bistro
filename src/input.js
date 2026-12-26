@@ -3,29 +3,44 @@ import { sfx } from './audio.js';
 import { dom, layout, game } from './state.js';
 
 // =========================================================================
-// CONTROLS STATE
+// CONTROLS STATE & PORTRAIT ROTATE GATE
 // =========================================================================
 export const keys = {};
 export const STICK_MAX_R = 44;
 export const joy = { pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0 };
 
+let portraitBlocked = false;
+const rotateOverlayEl = document.getElementById('rotate-overlay');
+
+function isMobileTouchViewport() {
+  const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const hasTouch = (navigator && navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+  return coarsePointer || hasTouch;
+}
+
+function updateRotateOverlay() {
+  portraitBlocked = layout.isPortrait && isMobileTouchViewport();
+  if (rotateOverlayEl) {
+    rotateOverlayEl.classList.toggle('hidden', !portraitBlocked);
+    rotateOverlayEl.setAttribute('aria-hidden', String(!portraitBlocked));
+  }
+  dom.shellEl.classList.toggle('portrait-blocked', portraitBlocked);
+  if (portraitBlocked) resetInputs();
+}
+
 // =========================================================================
-// AUTOMATIC HORIZONTAL MODE & EXACT ROTATED COORDINATE MAPPING
+// NATIVE LANDSCAPE COORDINATE MAPPING & LAYOUT
 // =========================================================================
 export function toLocalCoords(clientX, clientY) {
-  if (layout.isPortrait) {
-    // Shell is rotated 90deg clockwise around top-left and shifted left: 100vw
-    return { x: clientY, y: window.innerWidth - clientX };
-  }
   return { x: clientX, y: clientY };
 }
 
 export function updateLayoutAndCanvas() {
   layout.isPortrait = window.innerHeight > window.innerWidth;
-  dom.shellEl.classList.toggle('force-landscape', layout.isPortrait);
+  updateRotateOverlay();
 
-  layout.shellW = layout.isPortrait ? window.innerHeight : window.innerWidth;
-  layout.shellH = layout.isPortrait ? window.innerWidth : window.innerHeight;
+  layout.shellW = window.innerWidth;
+  layout.shellH = window.innerHeight;
   const rightW = Math.max(128, Math.min(168, Math.round(layout.shellW * 0.17)));
   layout.stageW = Math.max(200, layout.shellW - rightW - 4);
   layout.stageH = Math.max(160, layout.shellH - HUD_HEIGHT - 4);
@@ -64,6 +79,7 @@ export function setGameState(nextState) {
 }
 
 export function getLocalMoveVector() {
+  if (portraitBlocked) return { x: 0, y: 0 };
   let mx = joy.dx, my = joy.dy;
   if (keys['KeyW'] || keys['ArrowUp']) my -= 1;
   if (keys['KeyS'] || keys['ArrowDown']) my += 1;
@@ -76,7 +92,7 @@ export function getLocalMoveVector() {
 
 function bindActionBtn(el, type, triggerAction) {
   el.addEventListener('pointerdown', (e) => {
-    if (game.state !== 'PLAYING') return;
+    if (game.state !== 'PLAYING' || portraitBlocked) return;
     e.preventDefault();
     e.stopPropagation();
     el.classList.add('pressed');
@@ -89,15 +105,19 @@ function bindActionBtn(el, type, triggerAction) {
 }
 
 // =========================================================================
-// FLOATING ROTATION-AWARE JOYSTICK + THUMB-ARC BUTTONS + KEYBOARD
+// FLOATING LEFT JOYSTICK + THUMB-ARC BUTTONS + KEYBOARD
 // (Never calls preventDefault on window/document when overlays are open)
 // =========================================================================
 export function initInput(triggerAction) {
   window.addEventListener('resize', updateLayoutAndCanvas);
   window.addEventListener('orientationchange', () => setTimeout(updateLayoutAndCanvas, 120));
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) tryNativeLandscapeLock();
+    updateLayoutAndCanvas();
+  });
 
   dom.joystickZone.addEventListener('pointerdown', (e) => {
-    if (game.state !== 'PLAYING') return;
+    if (game.state !== 'PLAYING' || portraitBlocked) return;
     if (joy.pointerId === null) {
       e.preventDefault();
       sfx.unlock();
@@ -115,7 +135,7 @@ export function initInput(triggerAction) {
   });
 
   window.addEventListener('pointermove', (e) => {
-    if (game.state !== 'PLAYING') return;
+    if (game.state !== 'PLAYING' || portraitBlocked) return;
     if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
       const loc = toLocalCoords(e.clientX, e.clientY);
       const dx = loc.x - joy.ox;
@@ -149,6 +169,7 @@ export function initInput(triggerAction) {
   bindActionBtn(dom.btnSwap, 'swap', triggerAction);
 
   window.addEventListener('keydown', (e) => {
+    if (portraitBlocked) return;
     if (game.state === 'PLAYING' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
       e.preventDefault();
     }
