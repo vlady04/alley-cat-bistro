@@ -1,0 +1,9 @@
+{
+  "name": "Alley Cat Bistro",
+  "short_name": "Cat Bistro",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#131126",
+  "theme_color": "#131126"
+}

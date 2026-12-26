@@ -222,6 +222,17 @@ html, body {
 .hud-pill.static { pointer-events: none; cursor: default; }
 .hud-pill:active { transform: scale(0.95); }
 
+.hud-icon-btn {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hud-icon-btn .fs-icon { display: block; }
+.hud-icon-btn .fs-exit { display: none; }
+.hud-icon-btn.is-fullscreen .fs-enter { display: none; }
+.hud-icon-btn.is-fullscreen .fs-exit { display: block; }
+
 .score-val { color: #fcd34d; }
 
 .combo-pill {

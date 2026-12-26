@@ -55,12 +55,65 @@ export function updateLayoutAndCanvas() {
   layout.offsetY = (layout.stageH - WORLD_H * layout.scale) / 2;
 }
 
+export function isFullscreenActive() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
 export function tryNativeLandscapeLock() {
   try {
     if (screen && screen.orientation && typeof screen.orientation.lock === 'function') {
-      screen.orientation.lock('landscape').catch(() => {});
+      const res = screen.orientation.lock('landscape');
+      if (res && typeof res.catch === 'function') res.catch(() => {});
     }
   } catch (_) {}
+}
+
+export function enterFullscreenAndLock() {
+  const el = document.documentElement;
+  try {
+    if (isFullscreenActive()) {
+      tryNativeLandscapeLock();
+      return Promise.resolve();
+    }
+    const req = el && (el.requestFullscreen || el.webkitRequestFullscreen);
+    if (typeof req !== 'function') return Promise.resolve();
+
+    const res = req.call(el);
+    if (res && typeof res.then === 'function') {
+      return res
+        .then(() => {
+          tryNativeLandscapeLock();
+        })
+        .catch(() => {});
+    }
+    return Promise.resolve();
+  } catch (_) {
+    return Promise.resolve();
+  }
+}
+
+export function toggleFullscreenAndLock() {
+  if (isFullscreenActive()) {
+    try {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof exit === 'function') {
+        const res = exit.call(document);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      }
+    } catch (_) {}
+    return Promise.resolve();
+  }
+  return enterFullscreenAndLock();
+}
+
+function updateFullscreenButton() {
+  const btn = document.getElementById('btn-fullscreen');
+  if (!btn) return;
+  const active = isFullscreenActive();
+  btn.classList.toggle('is-fullscreen', active);
+  btn.setAttribute('aria-pressed', String(active));
+  btn.setAttribute('aria-label', active ? 'Exit Fullscreen' : 'Enter Fullscreen');
+  btn.setAttribute('title', active ? 'Exit Fullscreen' : 'Fullscreen');
 }
 
 export function resetInputs() {
@@ -111,10 +164,14 @@ function bindActionBtn(el, type, triggerAction) {
 export function initInput(triggerAction) {
   window.addEventListener('resize', updateLayoutAndCanvas);
   window.addEventListener('orientationchange', () => setTimeout(updateLayoutAndCanvas, 120));
-  document.addEventListener('fullscreenchange', () => {
-    if (document.fullscreenElement) tryNativeLandscapeLock();
+  const onFullscreenChange = () => {
+    if (isFullscreenActive()) tryNativeLandscapeLock();
+    updateFullscreenButton();
     updateLayoutAndCanvas();
-  });
+  };
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+  updateFullscreenButton();
 
   dom.joystickZone.addEventListener('pointerdown', (e) => {
     if (game.state !== 'PLAYING' || portraitBlocked) return;

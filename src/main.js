@@ -5,8 +5,8 @@ import {
   spawnParticles, addPopup, showBanner, updateHUD
 } from './state.js';
 import {
-  setGameState, getLocalMoveVector, tryNativeLandscapeLock,
-  updateLayoutAndCanvas, initInput
+  setGameState, getLocalMoveVector, enterFullscreenAndLock,
+  toggleFullscreenAndLock, updateLayoutAndCanvas, initInput
 } from './input.js';
 import {
   buildBistro, findTargetStation, resolveCircleRect,
@@ -145,9 +145,6 @@ function startService(lvlIdx) {
   updateHUD();
   renderOrdersDOM();
   updateLayoutAndCanvas();
-
-  // Non-blocking orientation lock attempt AFTER transitioning to PLAYING
-  tryNativeLandscapeLock();
 }
 
 function endService() {
@@ -806,17 +803,24 @@ function gameLoop(now) {
 // MENU & OVERLAY HANDLERS (100% RESPONSIVE ON TOUCH & CLICK)
 // =========================================================================
 document.getElementById('btn-open-bistro').addEventListener('click', () => {
+  enterFullscreenAndLock();
   startService(game.selectedLevelIdx);
 });
 
 function openCoop() {
   sfx.unlock();
+  enterFullscreenAndLock();
   import('./coop.js').then(({ openCoopModal }) => {
     openCoopModal(startService);
   });
 }
 document.getElementById('btn-coop').addEventListener('click', openCoop);
 document.getElementById('btn-open-coop-title').addEventListener('click', openCoop);
+
+document.getElementById('btn-fullscreen').addEventListener('click', () => {
+  sfx.unlock();
+  toggleFullscreenAndLock();
+});
 
 document.getElementById('btn-menu').addEventListener('click', () => {
   setGameState('TITLE');
@@ -826,6 +830,7 @@ document.getElementById('btn-menu').addEventListener('click', () => {
 });
 
 document.getElementById('btn-play-again').addEventListener('click', () => {
+  enterFullscreenAndLock();
   startService(game.selectedLevelIdx);
 });
 
