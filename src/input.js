@@ -1,0 +1,165 @@
+import { WORLD_W, WORLD_H, HUD_HEIGHT } from './levels.js';
+import { sfx } from './audio.js';
+import { dom, layout, game } from './state.js';
+
+// =========================================================================
+// CONTROLS STATE
+// =========================================================================
+export const keys = {};
+export const STICK_MAX_R = 44;
+export const joy = { pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0 };
+
+// =========================================================================
+// AUTOMATIC HORIZONTAL MODE & EXACT ROTATED COORDINATE MAPPING
+// =========================================================================
+export function toLocalCoords(clientX, clientY) {
+  if (layout.isPortrait) {
+    // Shell is rotated 90deg clockwise around top-left and shifted left: 100vw
+    return { x: clientY, y: window.innerWidth - clientX };
+  }
+  return { x: clientX, y: clientY };
+}
+
+export function updateLayoutAndCanvas() {
+  layout.isPortrait = window.innerHeight > window.innerWidth;
+  dom.shellEl.classList.toggle('force-landscape', layout.isPortrait);
+
+  layout.shellW = layout.isPortrait ? window.innerHeight : window.innerWidth;
+  layout.shellH = layout.isPortrait ? window.innerWidth : window.innerHeight;
+  const rightW = Math.max(128, Math.min(168, Math.round(layout.shellW * 0.17)));
+  layout.stageW = Math.max(200, layout.shellW - rightW - 4);
+  layout.stageH = Math.max(160, layout.shellH - HUD_HEIGHT - 4);
+
+  layout.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dom.canvas.width = Math.floor(layout.stageW * layout.dpr);
+  dom.canvas.height = Math.floor(layout.stageH * layout.dpr);
+  dom.ctx.setTransform(layout.dpr, 0, 0, layout.dpr, 0, 0);
+
+  layout.scale = Math.min(layout.stageW / WORLD_W, layout.stageH / WORLD_H);
+  layout.offsetX = (layout.stageW - WORLD_W * layout.scale) / 2;
+  layout.offsetY = (layout.stageH - WORLD_H * layout.scale) / 2;
+}
+
+export function tryNativeLandscapeLock() {
+  try {
+    if (screen && screen.orientation && typeof screen.orientation.lock === 'function') {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
+  } catch (_) {}
+}
+
+export function resetInputs() {
+  joy.pointerId = null;
+  joy.dx = 0;
+  joy.dy = 0;
+  dom.floatingJoy.classList.remove('active');
+  dom.joyKnob.style.transform = 'translate(0px, 0px)';
+  for (const k in keys) keys[k] = false;
+}
+
+export function setGameState(nextState) {
+  game.state = nextState;
+  dom.shellEl.classList.toggle('state-playing', game.state === 'PLAYING');
+  if (game.state !== 'PLAYING') resetInputs();
+}
+
+export function getLocalMoveVector() {
+  let mx = joy.dx, my = joy.dy;
+  if (keys['KeyW'] || keys['ArrowUp']) my -= 1;
+  if (keys['KeyS'] || keys['ArrowDown']) my += 1;
+  if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+  const len = Math.hypot(mx, my);
+  if (len > 1) { mx /= len; my /= len; }
+  return { x: mx, y: my };
+}
+
+function bindActionBtn(el, type, triggerAction) {
+  el.addEventListener('pointerdown', (e) => {
+    if (game.state !== 'PLAYING') return;
+    e.preventDefault();
+    e.stopPropagation();
+    el.classList.add('pressed');
+    triggerAction(type);
+  });
+  const unpress = () => el.classList.remove('pressed');
+  el.addEventListener('pointerup', unpress);
+  el.addEventListener('pointercancel', unpress);
+  el.addEventListener('pointerleave', unpress);
+}
+
+// =========================================================================
+// FLOATING ROTATION-AWARE JOYSTICK + THUMB-ARC BUTTONS + KEYBOARD
+// (Never calls preventDefault on window/document when overlays are open)
+// =========================================================================
+export function initInput(triggerAction) {
+  window.addEventListener('resize', updateLayoutAndCanvas);
+  window.addEventListener('orientationchange', () => setTimeout(updateLayoutAndCanvas, 120));
+
+  dom.joystickZone.addEventListener('pointerdown', (e) => {
+    if (game.state !== 'PLAYING') return;
+    if (joy.pointerId === null) {
+      e.preventDefault();
+      sfx.unlock();
+      const loc = toLocalCoords(e.clientX, e.clientY);
+      joy.pointerId = e.pointerId;
+      joy.ox = loc.x;
+      joy.oy = loc.y;
+      dom.floatingJoy.style.left = loc.x + 'px';
+      dom.floatingJoy.style.top = (loc.y - HUD_HEIGHT) + 'px';
+      dom.floatingJoy.classList.add('active');
+      dom.joyKnob.style.transform = 'translate(0px, 0px)';
+      joy.dx = 0;
+      joy.dy = 0;
+    }
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (game.state !== 'PLAYING') return;
+    if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
+      const loc = toLocalCoords(e.clientX, e.clientY);
+      const dx = loc.x - joy.ox;
+      const dy = loc.y - joy.oy;
+      const mag = Math.hypot(dx, dy);
+      const cl = Math.min(mag, STICK_MAX_R);
+      const ang = Math.atan2(dy, dx);
+      const kx = Math.cos(ang) * cl;
+      const ky = Math.sin(ang) * cl;
+      dom.joyKnob.style.transform = 'translate(' + kx + 'px, ' + ky + 'px)';
+      joy.dx = mag > 7 ? kx / STICK_MAX_R : 0;
+      joy.dy = mag > 7 ? ky / STICK_MAX_R : 0;
+    }
+  });
+
+  function releaseJoy(e) {
+    if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
+      joy.pointerId = null;
+      joy.dx = 0;
+      joy.dy = 0;
+      dom.floatingJoy.classList.remove('active');
+      dom.joyKnob.style.transform = 'translate(0px, 0px)';
+    }
+  }
+  window.addEventListener('pointerup', releaseJoy);
+  window.addEventListener('pointercancel', releaseJoy);
+
+  bindActionBtn(dom.btnAct, 'act', triggerAction);
+  bindActionBtn(dom.btnToss, 'toss', triggerAction);
+  bindActionBtn(dom.btnDash, 'dash', triggerAction);
+  bindActionBtn(dom.btnSwap, 'swap', triggerAction);
+
+  window.addEventListener('keydown', (e) => {
+    if (game.state === 'PLAYING' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
+      e.preventDefault();
+    }
+    const was = keys[e.code];
+    keys[e.code] = true;
+    if (!was && game.state === 'PLAYING') {
+      if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter') triggerAction('act');
+      if (e.code === 'KeyF' || e.code === 'KeyQ') triggerAction('toss');
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerAction('dash');
+      if (e.code === 'Tab' || e.code === 'KeyC') triggerAction('swap');
+    }
+  });
+  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+}

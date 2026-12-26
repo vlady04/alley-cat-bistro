@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Alley Cat Bistro — 2.5D Rooftop Kitchen</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <!-- ULTRA-SLIM TOP HUD BAR (42px) -->
+    <header id="hud" class="dimmed">
+      <div id="orders-strip"></div>
+      <div class="hud-right">
+        <div class="hud-pill static" id="hud-level">Lv 1</div>
+        <div class="hud-pill static score-val" id="hud-score">$0</div>
+        <div class="hud-pill static combo-pill" id="hud-combo">x2</div>
+        <div class="hud-pill static timer-pill" id="hud-timer">2:30</div>
+        <button class="hud-pill" id="btn-coop" type="button" aria-label="2-Phone Co-op">📱 2P</button>
+        <button class="hud-pill" id="btn-mute" type="button" aria-label="Toggle Sound">🔊</button>
+        <button class="hud-pill" id="btn-menu" type="button" aria-label="Menu">☰</button>
+      </div>
+    </header>
+
+    <!-- NON-OVERLAPPING MAIN ROW: CENTER PLAYFIELD + RIGHT CONTROL RAIL -->
+    <div id="main-row">
+      <main id="main-stage">
+        <canvas id="game-canvas"></canvas>
+
+        <div id="event-banner">
+          <span id="event-icon">🔴</span>
+          <span id="event-text">STRAY LASER! POUNCE FOR +$15</span>
+        </div>
+
+        <!-- FLOATING LEFT-HALF JOYSTICK ZONE (ACTIVE ONLY WHILE PLAYING) -->
+        <div id="joystick-zone" aria-label="Movement Area">
+          <div id="floating-joy"><div id="joy-knob"></div></div>
+        </div>
+      </main>
+
+      <!-- DEDICATED RIGHT CONTROL RAIL (COMPLETELY OUTSIDE CANVAS) -->
+      <aside id="right-controls" aria-label="Action Controls">
+        <div id="action-arc">
+          <button class="act-btn" id="btn-swap" type="button" aria-label="Swap Chef">
+            <span id="swap-icon" style="width:22px;height:22px;display:flex;align-items:center;justify-content:center;"></span>
+            <span id="swap-label">SWAP</span>
+          </button>
+          <button class="act-btn" id="btn-toss" type="button" aria-label="Toss Ingredient">
+            <span style="font-size:14px;line-height:1;">🐟</span>
+            <span>TOSS</span>
+          </button>
+          <button class="act-btn" id="btn-dash" type="button" aria-label="Dash">
+            <span style="font-size:13px;line-height:1;">💨</span>
+            <span>DASH</span>
+          </button>
+          <button class="act-btn" id="btn-act" type="button" aria-label="Act">
+            <span style="font-size:18px;line-height:1;">🐾</span>
+            <span id="act-label">ACT</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- TITLE & LEVEL SELECT OVERLAY (Z-INDEX 200) -->
+    <div class="overlay" id="title-overlay">
+      <div class="modal-card">
+        <div class="title-main">
+          <span id="title-mochi-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
+          <span>Alley Cat Bistro</span>
+          <span id="title-biscuit-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
+        </div>
+        <div class="subtitle">Mochi (Calico) &amp; Biscuit (Black Cat) • 2.5D Rooftop Kitchen</div>
+
+        <div class="title-grid">
+          <div class="recipe-guide">
+            <div class="rg-card">
+              <span style="font-size:19px;">🍣</span>
+              <div><div class="rg-title">Grilled Salmon ($35)</div>Salmon → Chop → Grill → Plate → Serve</div>
+            </div>
+            <div class="rg-card">
+              <span style="font-size:19px;">🥗</span>
+              <div><div class="rg-title">Tuna Tartare ($40)</div>Tuna → Chop + 🌿Herb → Plate → Serve</div>
+            </div>
+            <div class="rg-card">
+              <span style="font-size:19px;">🥛</span>
+              <div><div class="rg-title">Warm Milk Saucer ($25)</div>Saucer → Milk Steamer → Serve</div>
+            </div>
+          </div>
+
+          <div class="level-list" id="level-list"></div>
+        </div>
+
+        <div class="btn-row">
+          <button class="primary-btn" id="btn-open-bistro" type="button">OPEN BISTRO</button>
+          <button class="secondary-btn" id="btn-open-coop-title" type="button" style="flex:0.65;">📱 2P CO-OP</button>
+        </div>
+        <div class="desktop-hint">Helper Roomba auto-hauls dirty plates to Sink &amp; sweeps crumbs! • Desktop: WASD/Arrows • Space/E Act • Q/F Toss • Shift Dash • Tab/C Swap</div>
+      </div>
+    </div>
+
+    <!-- 2-PHONE CO-OP ROOM CODE MODAL (Z-INDEX 200) -->
+    <div class="overlay hidden" id="coop-overlay">
+      <div class="modal-card compact">
+        <div class="title-main" style="font-size:22px;">2-PHONE CO-OP</div>
+        <div class="subtitle">P1: Mochi (Calico) &amp; P2: Biscuit (Black Cat)</div>
+        <div id="coop-code-display" class="coop-code-box" style="display:none;">CATS</div>
+        <div id="coop-status" style="font-size:12px;color:#44403c;margin-bottom:8px;">
+          Create a 4-letter Room Code on Phone 1, or join your partner's kitchen on Phone 2.
+        </div>
+        <button class="primary-btn" id="btn-create-room" type="button" style="width:100%;">CREATE ROOM (P1: CALICO)</button>
+        <div class="coop-input-row">
+          <input type="text" id="input-room-code" class="code-input" maxlength="4" placeholder="CODE" autocomplete="off" />
+          <button class="primary-btn" id="btn-join-room" type="button" style="flex:0 0 auto;padding:8px 16px;font-size:14px;">JOIN (P2)</button>
+        </div>
+        <button class="secondary-btn" id="btn-close-coop" type="button" style="width:100%;margin-top:8px;">CLOSE</button>
+      </div>
+    </div>
+
+    <!-- END OF SERVICE SUMMARY OVERLAY (Z-INDEX 200) -->
+    <div class="overlay hidden" id="summary-overlay">
+      <div class="modal-card compact">
+        <div style="font-size:30px;line-height:1;">🐾✨🌃</div>
+        <div class="title-main" style="font-size:25px;">SERVICE COMPLETE!</div>
+        <div class="subtitle" id="sum-level">Sunset Rooftop</div>
+        <div class="stars-big" id="sum-stars">⭐⭐⭐</div>
+        <div style="font-size:15px;font-weight:800;color:#15803d;margin-bottom:4px;" id="sum-score">Total Tips: $280</div>
+        <div style="font-size:12px;color:#44403c;margin-bottom:14px;" id="sum-stats">Orders Served: 9 • Best Streak: x4</div>
+        <div class="btn-row">
+          <button class="primary-btn" id="btn-play-again" type="button">PLAY AGAIN</button>
+          <button class="secondary-btn" id="btn-back-levels" type="button">LEVELS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
