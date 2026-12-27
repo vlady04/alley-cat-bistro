@@ -8,6 +8,12 @@ export const WORLD_W = COLS * TILE; // 952
 export const WORLD_H = ROWS * TILE; // 476
 export const SHIFT_DURATION = 150;
 export const HUD_HEIGHT = 42;
+export const FEVER_DURATION = 12;
+export const FEVER_SPEED_MULT = 1.45;
+export const FEVER_TIP_MULT = 1.5;
+export const VIP_TIME_MULT = 0.72;
+export const VIP_TIP_MULT = 2.0;
+export const MAX_STREAK_MULT = 4;
 
 export const ITEM_META = {
   salmon_raw:     { name: 'Raw Salmon',     icon: '🍣', raw: true },
@@ -32,6 +38,54 @@ export const RECIPES = {
   milk:    { name: 'Milk',    icon: '🥛', dish: 'milk_warm',     sub: 'Saucer→Steamer',   price: 25, patience: 40 }
 };
 
+const LEVEL_4_STATIONS = [
+  // Top row (row 1): split pass windows with centered dish pit
+  { id: 'c_t1', type: 'counter', col: 1, row: 1 },
+  { id: 'bin_milk', type: 'milk_bin', col: 2, row: 1 },
+  { id: 'win_1', type: 'window', col: 3, row: 1 },
+  { id: 'c_t4', type: 'counter', col: 4, row: 1 },
+  { id: 'ret_1', type: 'plate_return', col: 5, row: 1, stackCount: 0 },
+  { id: 'plt_1', type: 'plate_stack', col: 6, row: 1, stackCount: 5 },
+  { id: 'sink_1', type: 'sink', col: 7, row: 1, stackCount: 0 },
+  { id: 'c_t8', type: 'counter', col: 8, row: 1 },
+  { id: 'win_2', type: 'window', col: 9, row: 1 },
+  { id: 'trash_1', type: 'trash', col: 10, row: 1 },
+  { id: 'c_t11', type: 'counter', col: 11, row: 1 },
+  { id: 'c_t12', type: 'counter', col: 12, row: 1 },
+
+  // Left wall (col 0)
+  { id: 'bin_salmon', type: 'salmon_bin', col: 0, row: 2 },
+  { id: 'bin_tuna', type: 'tuna_bin', col: 0, row: 3 },
+  { id: 'bin_herb', type: 'herb_bin', col: 0, row: 4 },
+  { id: 'c_l5', type: 'counter', col: 0, row: 5 },
+
+  // Right wall (col 13): double grill + double steamer
+  { id: 'grill_1', type: 'grill', col: 13, row: 2 },
+  { id: 'grill_2', type: 'grill', col: 13, row: 3 },
+  { id: 'steam_1', type: 'steam', col: 13, row: 4 },
+  { id: 'steam_2', type: 'steam', col: 13, row: 5 },
+
+  // Bottom wall (row 6): bonus 3rd grill & 3rd chop station in center
+  { id: 'c_b1', type: 'counter', col: 1, row: 6 },
+  { id: 'c_b2', type: 'counter', col: 2, row: 6 },
+  { id: 'c_b3', type: 'counter', col: 3, row: 6 },
+  { id: 'c_b4', type: 'counter', col: 4, row: 6 },
+  { id: 'c_b5', type: 'counter', col: 5, row: 6 },
+  { id: 'grill_3', type: 'grill', col: 6, row: 6 },
+  { id: 'chop_3', type: 'chop', col: 7, row: 6 },
+  { id: 'c_b8', type: 'counter', col: 8, row: 6 },
+  { id: 'c_b9', type: 'counter', col: 9, row: 6 },
+  { id: 'c_b10', type: 'counter', col: 10, row: 6 },
+  { id: 'c_b11', type: 'counter', col: 11, row: 6 },
+  { id: 'c_b12', type: 'counter', col: 12, row: 6 },
+
+  // Twin split prep islands (row 3) with a wide 4-tile center expressway
+  { id: 'chop_1', type: 'chop', col: 3, row: 3 },
+  { id: 'isl_l1', type: 'counter', col: 4, row: 3 },
+  { id: 'isl_r1', type: 'counter', col: 9, row: 3 },
+  { id: 'chop_2', type: 'chop', col: 10, row: 3 }
+];
+
 export const LEVELS = [
   {
     name: 'Sunset Rooftop',
@@ -39,10 +93,10 @@ export const LEVELS = [
     recipes: ['salmon', 'milk'],
     hasLaser: false,
     hasKitten: false,
-    vipChance: 0,
+    vipChance: 0.12,
     orderInterval: 11.2,
     tipMult: 1.0,
-    stars: [100, 190, 280]
+    stars: [120, 240, 380]
   },
   {
     name: 'String-Light Rush',
@@ -50,10 +104,10 @@ export const LEVELS = [
     recipes: ['salmon', 'tartare', 'milk'],
     hasLaser: true,
     hasKitten: false,
-    vipChance: 0.15,
+    vipChance: 0.2,
     orderInterval: 9.6,
     tipMult: 1.15,
-    stars: [150, 260, 370]
+    stars: [180, 340, 520]
   },
   {
     name: 'Midnight VIP Gala',
@@ -64,6 +118,22 @@ export const LEVELS = [
     vipChance: 0.35,
     orderInterval: 8.5,
     tipMult: 1.35,
-    stars: [200, 330, 460]
+    stars: [260, 460, 680]
+  },
+  {
+    name: 'Midnight Rooftop Rush',
+    desc: 'Twin Islands • 3 Grills • 2 Steamers • VIP Rush!',
+    recipes: ['salmon', 'tartare', 'milk'],
+    hasLaser: true,
+    hasKitten: true,
+    vipChance: 0.42,
+    orderInterval: 7.4,
+    tipMult: 1.5,
+    stars: [420, 680, 960],
+    customStations: LEVEL_4_STATIONS,
+    chefSpawns: [
+      { x: 2.5, y: 4.7 },
+      { x: 11.5, y: 4.7 }
+    ]
   }
 ];

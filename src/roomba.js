@@ -107,15 +107,16 @@ export function updateRoomba(dt) {
   if (roomba.spinBoost > 0) roomba.spinBoost = Math.max(0, roomba.spinBoost - dt * 1.8);
 
   const isTurbo = roomba.turboTimer > 0;
-  roomba.spin += dt * (isTurbo ? 18 : 9) + roomba.spinBoost * dt * 14;
+  const isFever = game.feverTimer > 0;
+  roomba.spin += dt * (isTurbo ? 18 : (isFever ? 13 : 9)) + roomba.spinBoost * dt * 14;
 
-  if (isTurbo && Math.random() < 0.35) {
+  if ((isTurbo || isFever) && Math.random() < (isTurbo ? 0.35 : 0.16) && game.particles.length < 140) {
     game.particles.push({
       x: roomba.x + (Math.random() - 0.5) * 18,
       y: roomba.y + (Math.random() - 0.5) * 12,
       vx: -roomba.vx * 0.25, vy: -14,
-      color: Math.random() < 0.5 ? '#fde047' : '#38bdf8',
-      size: 2.8, life: 0.3, maxLife: 0.3
+      color: isTurbo ? (Math.random() < 0.5 ? '#fde047' : '#38bdf8') : '#fbbf24',
+      size: 2.8, life: 0.3, maxLife: 0.3, ambient: true
     });
   }
 
@@ -134,7 +135,7 @@ export function updateRoomba(dt) {
 
   let tx = roomba.x, ty = roomba.y;
   const baseSpd = roomba.mode === 'PATROL' ? 76 : 114;
-  const spd = baseSpd * (isTurbo ? 1.65 : 1.0);
+  const spd = baseSpd * (isTurbo ? 1.65 : 1.0) * (isFever ? 1.25 : 1.0);
 
   if (roomba.mode === 'FETCH_DIRTY' && ret) {
     tx = ret.x + TILE / 2;
@@ -294,17 +295,19 @@ export function drawRoomba() {
     ctx.restore();
   }
 
-  // Spinning cyan-gold Turbo LED ring
-  if (isTurbo) {
+  // Spinning cyan-gold Turbo LED ring (or golden Rush Hour Fever aura)
+  if (isTurbo || game.feverTimer > 0) {
     ctx.save();
-    ctx.rotate(game.totalTime * 6);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 3;
+    ctx.rotate(game.totalTime * (isTurbo ? 6 : 3.5));
+    ctx.strokeStyle = isTurbo ? '#38bdf8' : 'rgba(251, 191, 36, 0.72)';
+    ctx.lineWidth = isTurbo ? 3 : 2.2;
     ctx.setLineDash([8, 6]);
     ctx.beginPath(); ctx.arc(0, 0, roomba.r + 3, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#fde047';
-    ctx.lineDashOffset = 7;
-    ctx.beginPath(); ctx.arc(0, 0, roomba.r + 3, 0, Math.PI * 2); ctx.stroke();
+    if (isTurbo) {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineDashOffset = 7;
+      ctx.beginPath(); ctx.arc(0, 0, roomba.r + 3, 0, Math.PI * 2); ctx.stroke();
+    }
     ctx.restore();
   }
 

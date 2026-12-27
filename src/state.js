@@ -1,4 +1,4 @@
-import { TILE, WORLD_W, SHIFT_DURATION, HUD_HEIGHT, LEVELS } from './levels.js';
+import { TILE, WORLD_W, SHIFT_DURATION, HUD_HEIGHT, MAX_STREAK_MULT, LEVELS } from './levels.js';
 
 // =========================================================================
 // DOM REFERENCES
@@ -59,12 +59,13 @@ export const game = {
   state: 'TITLE', // TITLE | PLAYING | SUMMARY
   selectedLevelIdx: 0,
   level: LEVELS[0],
-  levelStars: [0, 0, 0],
+  levelStars: [0, 0, 0, 0],
   shiftTimer: SHIFT_DURATION,
   score: 0,
   ordersServed: 0,
   streak: 0,
   bestStreak: 0,
+  feverTimer: 0,
   totalTime: 0,
   screenShake: 0,
   bannerTimer: 0,
@@ -242,10 +243,14 @@ export function updateHUD() {
   dom.hudTimer.textContent = m + ':' + String(s).padStart(2, '0');
   dom.hudTimer.classList.toggle('urgent', game.shiftTimer <= 20);
 
-  if (game.streak >= 2) {
-    dom.hudCombo.textContent = 'x' + game.streak;
+  const mult = Math.min(MAX_STREAK_MULT, Math.max(1, game.streak));
+  if (game.feverTimer > 0) {
+    dom.hudCombo.textContent = '🔥 x' + mult + ' · ' + Math.ceil(game.feverTimer) + 's';
+    dom.hudCombo.classList.add('active', 'fever');
+  } else if (game.streak >= 2) {
+    dom.hudCombo.textContent = 'x' + mult;
     dom.hudCombo.classList.add('active');
-    dom.hudCombo.classList.toggle('fever', game.streak >= 3);
+    dom.hudCombo.classList.remove('fever');
   } else {
     dom.hudCombo.classList.remove('active', 'fever');
   }

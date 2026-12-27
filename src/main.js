@@ -1,4 +1,9 @@
-import { TILE, WORLD_W, WORLD_H, SHIFT_DURATION, ITEM_META, RECIPES, LEVELS } from './levels.js';
+import {
+  TILE, WORLD_W, WORLD_H, SHIFT_DURATION,
+  FEVER_DURATION, FEVER_SPEED_MULT, FEVER_TIP_MULT,
+  VIP_TIME_MULT, VIP_TIP_MULT, MAX_STREAK_MULT,
+  ITEM_META, RECIPES, LEVELS
+} from './levels.js';
 import { sfx, vibrate } from './audio.js';
 import {
   dom, layout, game, clouds, patrons, roomba, laser, kitten,
@@ -9,7 +14,7 @@ import {
   toggleFullscreenAndLock, updateLayoutAndCanvas, initInput
 } from './input.js';
 import {
-  buildBistro, findTargetStation, resolveCircleRect,
+  makeStation, buildBistro, findTargetStation, resolveCircleRect,
   drawTwilightSkyAndPatrons, drawWoodDeck, drawItemIcon,
   drawStations, drawStringLights
 } from './kitchen.js';
@@ -39,9 +44,15 @@ function renderOrdersDOM() {
     const div = document.createElement('div');
     div.className = 'ticket' + (o.vip ? ' vip' : '') + (laser.active ? ' mesmerized' : '');
     div.id = 'ord-' + o.id;
+    if (o.vip) {
+      div.style.border = '2px solid #f59e0b';
+      div.style.boxShadow = '0 0 10px rgba(251, 191, 36, 0.72)';
+    }
+    const priceLabel = o.vip ? '👑$' + (rec.price * VIP_TIP_MULT) : '$' + rec.price;
+    const subLabel = o.vip ? 'VIP 2x • ' + rec.sub : rec.sub;
     div.innerHTML =
-      '<div class="ticket-head"><span>' + rec.icon + ' ' + rec.name + '</span><span>$' + rec.price + '</span></div>' +
-      '<div class="ticket-sub">' + rec.sub + '</div>' +
+      '<div class="ticket-head"><span>' + rec.icon + ' ' + rec.name + '</span><span>' + priceLabel + '</span></div>' +
+      '<div class="ticket-sub">' + subLabel + '</div>' +
       '<div class="ticket-bar-bg"><div class="ticket-bar-fill" style="width:' + ((o.timeLeft / o.maxTime) * 100) + '%"></div></div>';
     dom.ordersStrip.appendChild(div);
   }
@@ -52,10 +63,14 @@ function updateOrderBarsDOM() {
     const el = document.getElementById('ord-' + o.id);
     if (!el) continue;
     el.classList.toggle('mesmerized', laser.active);
+    if (o.vip && !laser.active) {
+      el.style.borderColor = '#f59e0b';
+      el.style.boxShadow = '0 0 10px rgba(251, 191, 36, 0.72)';
+    }
     const fill = el.querySelector('.ticket-bar-fill');
     const pct = Math.max(0, (o.timeLeft / o.maxTime) * 100);
     fill.style.width = pct + '%';
-    fill.style.background = pct < 30 ? '#ef4444' : (pct < 60 ? '#f59e0b' : '#10b981');
+    fill.style.background = pct < 30 ? '#ef4444' : (pct < 60 ? '#f59e0b' : (o.vip ? '#fbbf24' : '#10b981'));
   }
 }
 
@@ -87,13 +102,17 @@ function spawnOrder() {
   const rId = pool[Math.floor(Math.random() * pool.length)];
   const rec = RECIPES[rId];
   const isVip = Math.random() < game.level.vipChance;
+  const limit = isVip ? rec.patience * VIP_TIME_MULT : rec.patience;
   game.orders.push({
     id: game.nextOrderId++,
     recipeId: rId,
     vip: isVip,
-    timeLeft: isVip ? rec.patience * 0.85 : rec.patience,
-    maxTime: isVip ? rec.patience * 0.85 : rec.patience
+    timeLeft: limit,
+    maxTime: limit
   });
+  if (isVip && game.state === 'PLAYING') {
+    showBanner('👑', 'VIP CAT PATRON! 2x TIPS • HURRY!', 2.5);
+  }
   renderOrdersDOM();
 }
 
@@ -108,6 +127,7 @@ function startService(lvlIdx) {
   game.ordersServed = 0;
   game.streak = 0;
   game.bestStreak = 0;
+  game.feverTimer = 0;
   game.orders = [];
   game.nextOrderId = 1;
   game.orderSpawnTimer = 1.4;
@@ -127,10 +147,17 @@ function startService(lvlIdx) {
 
   resetRoomba();
 
-  buildBistro();
+  if (game.level.customStations) {
+    game.stations = game.level.customStations.map(st =>
+      makeStation(st.id, st.type, st.col, st.row, st.stackCount !== undefined ? { stackCount: st.stackCount } : undefined)
+    );
+  } else {
+    buildBistro();
+  }
+  const sp = game.level.chefSpawns || [{ x: 3.5, y: 4.7 }, { x: 10.5, y: 4.7 }];
   game.chefs = [
-    createChef(0, 3.5 * TILE, 4.7 * TILE),
-    createChef(1, 10.5 * TILE, 4.7 * TILE)
+    createChef(0, sp[0].x * TILE, sp[0].y * TILE),
+    createChef(1, sp[1].x * TILE, sp[1].y * TILE)
   ];
   game.activeChefIdx = 0;
 
@@ -232,9 +259,18 @@ function performAct(chef) {
         game.ordersServed++;
         game.streak++;
         if (game.streak > game.bestStreak) game.bestStreak = game.streak;
-        const mult = Math.min(3, 1 + (game.streak - 1) * 0.25);
-        const vipBonus = ord.vip ? 1.5 : 1.0;
-        const earned = Math.round(rec.price * game.level.tipMult * mult * vipBonus);
+
+        // Trigger 12-second RUSH HOUR FEVER on 3+ streak
+        const triggeredFever = game.streak >= 3 && game.feverTimer <= 0;
+        if (triggeredFever) {
+          game.feverTimer = FEVER_DURATION;
+          showBanner('🔥', 'RUSH HOUR FEVER! 12s • FAST COOK + BONUS TIPS', 3.4);
+        }
+
+        const streakMult = Math.min(MAX_STREAK_MULT, Math.max(1, game.streak));
+        const feverBonus = game.feverTimer > 0 ? FEVER_TIP_MULT : 1.0;
+        const vipBonus = ord.vip ? VIP_TIP_MULT : 1.0;
+        const earned = Math.round(rec.price * game.level.tipMult * streakMult * feverBonus * vipBonus);
         game.score += earned;
 
         if (chef.held !== 'milk_warm') game.dirtyReturnTimers.push(4.0);
@@ -242,14 +278,22 @@ function performAct(chef) {
         game.bellBounce[s.id === 'win_1' ? 0 : 1] = 1.0;
         patrons[s.id === 'win_1' ? 0 : 1].heartTimer = 1.4;
 
-        sfx.playServiceBell(game.streak >= 3);
+        if (ord.vip) {
+          sfx.playVipChime();
+          if (triggeredFever) sfx.playFeverStart();
+        } else if (triggeredFever) {
+          sfx.playFeverStart();
+        } else {
+          sfx.playServiceBell(game.streak >= 3 || game.feverTimer > 0);
+        }
         vibrate([14, 18, 24]);
-        const isHighValue = ord.vip || earned >= 50 || game.streak >= 3;
+        const isHighValue = ord.vip || earned >= 50 || game.streak >= 3 || triggeredFever;
         spawnServeBurst(s.x + TILE / 2, s.y + TILE / 2 - 4, isHighValue);
-        spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fcd34d', isHighValue ? 12 : 8, 150, 3.8);
-        if (isHighValue) addShake(earned >= 65 ? 3.8 : 2.6);
+        spawnParticles(s.x + TILE / 2, s.y + TILE / 2, ord.vip ? '#fde047' : '#fcd34d', isHighValue ? 14 : 8, 155, 3.8);
+        if (isHighValue) addShake(ord.vip || triggeredFever ? 4.0 : 2.8);
         chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -95;
-        addPopup(s.x + TILE / 2, s.y + 8, '+$' + earned + '!', '#fcd34d', isHighValue ? 1.32 : 1.2);
+        const label = ord.vip ? 'VIP +$' + earned + '!' : (triggeredFever ? 'FEVER +$' + earned + '!' : '+$' + earned + '!');
+        addPopup(s.x + TILE / 2, s.y + 8, label, ord.vip ? '#fde047' : (triggeredFever ? '#fb923c' : '#fcd34d'), isHighValue ? 1.35 : 1.2);
         if (game.orders.length < 2) spawnOrder();
         updateHUD();
         renderOrdersDOM();
@@ -295,7 +339,7 @@ function performAct(chef) {
       s.stackCount++; chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playBubble(); return;
     }
     if (!chef.held && s.stackCount > 0) {
-      s.progress += 0.34;
+      s.progress += 0.34 * (game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0);
       chef.workTimer = 0.24;
       chef.autoStationId = s.id;
       chef.scaleX = 1.12; chef.scaleY = 0.89; chef.hopVy = -45;
@@ -353,7 +397,7 @@ function performAct(chef) {
   // 11. Chopping Boards & Counters
   if (s.type === 'chop' || s.type === 'counter') {
     if (s.type === 'chop' && !chef.held && (s.item === 'salmon_raw' || s.item === 'tuna_raw')) {
-      s.progress += 0.34;
+      s.progress += 0.34 * (game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0);
       chef.workTimer = 0.24;
       chef.autoStationId = s.id;
       chef.scaleX = 1.15; chef.scaleY = 0.86; chef.hopVy = -58;
@@ -574,6 +618,9 @@ function update(dt) {
     return;
   }
 
+  if (game.feverTimer > 0) game.feverTimer = Math.max(0, game.feverTimer - dt);
+  const cookSpeedMult = game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0;
+
   // Chef Movement & Solo Auto-Assist
   const mv = getLocalMoveVector();
   moveChef(game.chefs[game.activeChefIdx], mv.x, mv.y, dt);
@@ -585,7 +632,7 @@ function update(dt) {
     : findTargetStation(idleChef);
   if (nearSt && !idleChef.held) {
     if (nearSt.type === 'chop' && (nearSt.item === 'salmon_raw' || nearSt.item === 'tuna_raw')) {
-      nearSt.progress += 0.45 * dt;
+      nearSt.progress += 0.45 * cookSpeedMult * dt;
       idleChef.workTimer = 0.2;
       if (nearSt.progress >= 1) {
         nearSt.item = nearSt.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
@@ -593,7 +640,7 @@ function update(dt) {
         idleChef.autoStationId = null;
       }
     } else if (nearSt.type === 'sink' && nearSt.stackCount > 0) {
-      nearSt.progress += 0.45 * dt;
+      nearSt.progress += 0.45 * cookSpeedMult * dt;
       idleChef.workTimer = 0.2;
       if (nearSt.progress >= 1) {
         nearSt.progress = 0; nearSt.stackCount--;
@@ -674,7 +721,7 @@ function update(dt) {
   for (const s of game.stations) {
     if (s.type === 'grill' && s.item) {
       if (s.item === 'salmon_sliced') {
-        s.progress += dt / 5.2;
+        s.progress += (dt * cookSpeedMult) / 5.2;
         if (Math.random() < dt * 7.5) {
           spawnParticles(s.x + TILE / 2 + (Math.random() - 0.5) * 18, s.y + 20, '#fb923c', 1, 46, 2.5, {
             upBias: 34, lifeMin: 0.25, lifeVar: 0.2, ambient: true
@@ -714,7 +761,7 @@ function update(dt) {
       }
     } else if (s.type === 'steam' && (s.item === 'milk_cup' || s.item === 'milk_warm')) {
       if (s.item === 'milk_cup') {
-        s.progress += dt / 3.6;
+        s.progress += (dt * cookSpeedMult) / 3.6;
         if (Math.random() < dt * 8.0) {
           spawnParticles(s.x + TILE / 2 + (Math.random() - 0.5) * 14, s.y + 16, 'rgba(255, 255, 255, 0.68)', 1, 22, 4.2, {
             kind: 'steam', upBias: 42, grow: 6.0, lifeMin: 0.55, lifeVar: 0.32, ambient: true
@@ -965,7 +1012,42 @@ function render() {
     ctx.restore();
   }
 
+  // Floating golden VIP crown above pass window when a VIP Cat Patron order is waiting
+  const vipOrderCount = game.orders.filter(o => o.vip).length;
+  if (vipOrderCount > 0 && game.state === 'PLAYING') {
+    const winStations = game.stations.filter(s => s.type === 'window');
+    for (let i = 0; i < Math.min(vipOrderCount, winStations.length); i++) {
+      const ws = winStations[i];
+      const wx = ws.x + TILE / 2;
+      const wy = ws.y - 12 + Math.sin(game.totalTime * 5 + i) * 3;
+      ctx.save();
+      ctx.font = '18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = '#fbbf24';
+      ctx.shadowBlur = 10;
+      ctx.fillText('👑', wx, wy);
+      ctx.restore();
+    }
+  }
+
   drawStringLights();
+
+  // Warm pulsing golden Rush Hour Fever border glow
+  if (game.feverTimer > 0 && game.state === 'PLAYING') {
+    const pulse = 0.55 + 0.45 * Math.sin(game.totalTime * 7);
+    const fade = Math.min(1, game.feverTimer / 2.0);
+    const alpha = (0.28 + 0.28 * pulse) * fade;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 191, 36, ' + alpha.toFixed(2) + ')';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, WORLD_W - 10, WORLD_H - 10);
+    ctx.strokeStyle = 'rgba(254, 240, 138, ' + (alpha * 0.65).toFixed(2) + ')';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(3, 3, WORLD_W - 6, WORLD_H - 6);
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 

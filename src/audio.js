@@ -176,6 +176,38 @@ export class SoundEngine {
       });
     } catch (_) {}
   }
+  playVipChime() {
+    if (this.muted || !this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const notes = [880, 1174.66, 1396.91, 1760, 2093];
+      notes.forEach((f, i) => {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f, now + i * 0.055);
+        g.gain.setValueAtTime(0.11, now + i * 0.055);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.34);
+        o.connect(g).connect(this.ctx.destination);
+        o.start(now + i * 0.055); o.stop(now + i * 0.055 + 0.36);
+      });
+    } catch (_) {}
+  }
+  playFeverStart() {
+    if (this.muted || !this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      notes.forEach((f, i) => {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f, now + i * 0.05);
+        g.gain.setValueAtTime(0.12, now + i * 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.32);
+        o.connect(g).connect(this.ctx.destination);
+        o.start(now + i * 0.05); o.stop(now + i * 0.05 + 0.34);
+      });
+    } catch (_) {}
+  }
   playMeow() {
     if (this.muted || !this.ctx) return;
     try {
