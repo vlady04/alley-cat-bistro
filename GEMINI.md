@@ -13,8 +13,8 @@
 
 ## Art & Gameplay Invariants
 - **Playable Chefs (`src/cats.js`):**
-  - **Mochi:** Calico cat (creamy fur, ginger-orange & charcoal patches, emerald eyes, terracotta apron, amber ring).
-  - **Biscuit:** Black cat (charcoal-black fur with cool slate rim-light, golden-amber eyes, teal apron, teal ring).
+  - **Ofelia:** Calico cat (creamy fur, ginger-orange & charcoal patches, emerald eyes, terracotta apron, amber ring).
+  - **Stella:** Black cat (charcoal-black fur with cool slate rim-light, golden-amber eyes, teal apron, teal ring).
   - Keep upright chibi proportions (bean/pear torso, bouncy alternating feet, 1:1 round head, pleated toque, `:3` smile). Never alter `src/cats.js` unless explicitly requested.
 - **Helper Roomba (`src/roomba.js`):** Auto-busses dirty plates from `DIRTY` to `SINK`, sweeps crumbs (`+$5`), catches tossed raw ingredients mid-air, and supports direct `ACT` (`GRAB`, `PLACE`, `PLATE`, `BOOP` for 5s Turbo Mode) plus soft bump/dash nudges.
 

@@ -28,15 +28,18 @@ let createRetryCount = 0;
 let handlers = {
   onStartService: null,
   onRemoteAction: null,
+  onRemoteTossTarget: null,
   onStateSync: null,
   onGameOver: null,
+  onRestartShift: null,
+  onRequestRestart: null,
   onDisconnect: null,
   onRoleChange: null
 };
 
 export const coopSession = {
   active: false,         // true when in an active co-op shift (PLAYING / SUMMARY)
-  role: null,            // 'host' (P1 Mochi) | 'guest' (P2 Biscuit) | null
+  role: null,            // 'host' (P1 Ofelia) | 'guest' (P2 Stella) | null
   roomCode: '',
   status: 'IDLE',        // IDLE | CONNECTING | WAITING | CONNECTED | PLAYING | ERROR
   remoteConnected: false,
@@ -72,10 +75,10 @@ function setRoleBadge(role) {
   const { roleBadge } = getEls();
   if (!roleBadge) return;
   if (role === 'host') {
-    roleBadge.textContent = 'YOU ARE PLAYER 1 • MOCHI (CALICO)';
+    roleBadge.textContent = 'YOU ARE PLAYER 1 • OFELIA (CALICO)';
     roleBadge.className = 'coop-role-badge role-host';
   } else if (role === 'guest') {
-    roleBadge.textContent = 'YOU ARE PLAYER 2 • BISCUIT (BLACK CAT)';
+    roleBadge.textContent = 'YOU ARE PLAYER 2 • STELLA (BLACK CAT)';
     roleBadge.className = 'coop-role-badge role-guest';
   } else {
     roleBadge.textContent = '';
@@ -212,6 +215,11 @@ export function sendP2Action(action) {
   sendMsg({ type: 'ACTION_P2', action });
 }
 
+export function sendP2TossTarget(tx, ty) {
+  if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return;
+  sendMsg({ type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) });
+}
+
 export function sendStateSync(state) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return;
   sendMsg({ type: 'STATE_SYNC', state });
@@ -220,6 +228,19 @@ export function sendStateSync(state) {
 export function sendStartGame(levelIdx) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return false;
   return sendMsg({ type: 'START_GAME', levelIdx });
+}
+
+export function sendRestartShift(levelIdx) {
+  if (coopSession.role !== 'host' || !coopSession.remoteConnected) return false;
+  coopSession.active = true;
+  coopSession.status = 'PLAYING';
+  coopSession.remoteInput = { mx: 0, my: 0 };
+  return sendMsg({ type: 'RESTART_SHIFT', levelIdx });
+}
+
+export function sendRequestRestart(levelIdx) {
+  if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return false;
+  return sendMsg({ type: 'REQUEST_RESTART', levelIdx });
 }
 
 export function sendGameOver(payload) {
@@ -232,7 +253,7 @@ export function getRemoteInput() {
 }
 
 // =========================================================================
-// HOST FLOW (ALWAYS PLAYER 1: MOCHI)
+// HOST FLOW (ALWAYS PLAYER 1: OFELIA)
 // =========================================================================
 function bindHostConnection(incoming) {
   // Strictly allow only one Player 2
@@ -262,6 +283,14 @@ function bindHostConnection(incoming) {
     } else if (msg.type === 'ACTION_P2') {
       if (handlers.onRemoteAction && (msg.action === 'act' || msg.action === 'toss' || msg.action === 'dash')) {
         handlers.onRemoteAction(msg.action);
+      }
+    } else if (msg.type === 'TOSS_TARGET_P2') {
+      if (handlers.onRemoteTossTarget && Number.isFinite(msg.tx) && Number.isFinite(msg.ty)) {
+        handlers.onRemoteTossTarget(msg.tx, msg.ty);
+      }
+    } else if (msg.type === 'REQUEST_RESTART') {
+      if (handlers.onRequestRestart) {
+        handlers.onRequestRestart(Number(msg.levelIdx));
       }
     }
   });
@@ -349,7 +378,7 @@ async function createRoom(forcedCode) {
 }
 
 // =========================================================================
-// GUEST FLOW (ALWAYS PLAYER 2: BISCUIT — NEVER FALLS BACK TO P1)
+// GUEST FLOW (ALWAYS PLAYER 2: STELLA — NEVER FALLS BACK TO P1)
 // =========================================================================
 async function joinRoom() {
   const { inputCode, codeDisplay } = getEls();
@@ -413,7 +442,7 @@ async function joinRoom() {
       clearConnectTimer();
       coopSession.remoteConnected = true;
       coopSession.status = 'CONNECTED';
-      setStatus('Connected as Player 2 (Biscuit) — Waiting for Host to start...', 'connected');
+      setStatus('Connected as Player 2 (Stella) — Waiting for Host to start...', 'connected');
       outgoing.send({ type: 'HELLO_P2' });
       sfx.playCatch();
     });
@@ -422,7 +451,7 @@ async function joinRoom() {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'HELLO_P1') {
         coopSession.remoteConnected = true;
-        setStatus('Connected as Player 2 (Biscuit) — Waiting for Host to start...', 'connected');
+        setStatus('Connected as Player 2 (Stella) — Waiting for Host to start...', 'connected');
       } else if (msg.type === 'ROOM_FULL') {
         clearConnectTimer();
         coopSession.status = 'ERROR';
@@ -434,6 +463,17 @@ async function joinRoom() {
         dom.coopOverlay.classList.add('hidden');
         if (handlers.onStartService) {
           handlers.onStartService(Number(msg.levelIdx) || 0, { role: 'guest' });
+        }
+      } else if (msg.type === 'RESTART_SHIFT') {
+        coopSession.active = true;
+        coopSession.role = 'guest';
+        coopSession.status = 'PLAYING';
+        dom.coopOverlay.classList.add('hidden');
+        const nextIdx = Number.isFinite(Number(msg.levelIdx)) ? Number(msg.levelIdx) : game.selectedLevelIdx;
+        if (handlers.onRestartShift) {
+          handlers.onRestartShift(nextIdx);
+        } else if (handlers.onStartService) {
+          handlers.onStartService(nextIdx, { role: 'guest' });
         }
       } else if (msg.type === 'STATE_SYNC') {
         if (handlers.onStateSync) handlers.onStateSync(msg.state);

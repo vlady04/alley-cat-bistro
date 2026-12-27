@@ -6,7 +6,7 @@ import {
 } from './levels.js';
 import { sfx, vibrate } from './audio.js';
 import {
-  dom, layout, game, clouds, patrons, roomba, laser, kitten, weather, raccoon,
+  dom, layout, game, clouds, patrons, PATRON_BREEDS, roomba, laser, kitten, weather, raccoon,
   resetWeather, resetRaccoon,
   spawnParticles, pushParticle, spawnServeBurst, addShake, addPopup, showBanner, updateHUD
 } from './state.js';
@@ -30,7 +30,7 @@ import {
 // LAZY-LOADED 2-PHONE CO-OP BRIDGE (NULL IN OFFLINE SOLO MODE)
 // =========================================================================
 let coopMod = null;
-let coopRole = null; // 'host' (P1 Mochi) | 'guest' (P2 Biscuit) | null
+let coopRole = null; // 'host' (P1 Ofelia) | 'guest' (P2 Stella) | null
 let coopSyncAccum = 0;
 let coopInputAccum = 0;
 let lastSentP2 = { x: 0, y: 0 };
@@ -39,6 +39,15 @@ let guestPrevServed = 0;
 let guestPrevBanner = '';
 let guestTargetChefs = null;
 let guestTargetRoomba = null;
+let patronBreedCursor = 2;
+
+function rotatePatronBreed(slotIdx) {
+  const p = patrons[slotIdx];
+  if (!p) return;
+  const next = PATRON_BREEDS[patronBreedCursor % PATRON_BREEDS.length];
+  patronBreedCursor++;
+  p.variant = next;
+}
 
 function isCoopRemoteConnected() {
   return Boolean(coopMod && coopMod.coopSession && coopMod.coopSession.remoteConnected);
@@ -58,14 +67,14 @@ function updateCoopHudBadge() {
 function updateSwapBadge() {
   if (coopRole === 'host') {
     dom.swapIcon.innerHTML = getMiniChibiSVG(true);
-    dom.swapLabel.textContent = 'P1 MOCHI';
+    dom.swapLabel.textContent = 'P1 OFELIA';
     dom.btnSwap.classList.add('coop-locked');
     dom.btnSwap.disabled = true;
     return;
   }
   if (coopRole === 'guest') {
     dom.swapIcon.innerHTML = getMiniChibiSVG(false);
-    dom.swapLabel.textContent = 'P2 BISCUIT';
+    dom.swapLabel.textContent = 'P2 STELLA';
     dom.btnSwap.classList.add('coop-locked');
     dom.btnSwap.disabled = true;
     return;
@@ -74,10 +83,10 @@ function updateSwapBadge() {
   dom.btnSwap.disabled = false;
   if (game.activeChefIdx === 0) {
     dom.swapIcon.innerHTML = getMiniChibiSVG(false);
-    dom.swapLabel.textContent = 'BISCUIT';
+    dom.swapLabel.textContent = 'STELLA';
   } else {
     dom.swapIcon.innerHTML = getMiniChibiSVG(true);
-    dom.swapLabel.textContent = 'MOCHI';
+    dom.swapLabel.textContent = 'OFELIA';
   }
 }
 
@@ -216,7 +225,7 @@ function startService(lvlIdx, opts) {
     createChef(0, sp[0].x * TILE, sp[0].y * TILE),
     createChef(1, sp[1].x * TILE, sp[1].y * TILE)
   ];
-  // Strict role locking: Guest is ALWAYS Player 2 (Biscuit, idx 1)
+  // Strict role locking: Guest is ALWAYS Player 2 (Stella, idx 1)
   game.activeChefIdx = coopRole === 'guest' ? 1 : 0;
 
   if (coopRole !== 'guest') {
@@ -245,6 +254,27 @@ function showSummaryOverlay(st) {
   document.getElementById('sum-stars').textContent = '⭐'.repeat(st) + '☆'.repeat(3 - st);
   document.getElementById('sum-score').textContent = 'Total Tips: $' + game.score;
   document.getElementById('sum-stats').textContent = 'Orders Served: ' + game.ordersServed + ' • Best Streak: x' + Math.max(1, game.bestStreak);
+
+  const btnPlay = document.getElementById('btn-play-again');
+  const btnNext = document.getElementById('btn-next-level');
+  const sumStatus = document.getElementById('sum-coop-status');
+  const hasNext = game.selectedLevelIdx + 1 < LEVELS.length;
+
+  btnPlay.classList.remove('coop-restart-pulse');
+  btnNext.classList.remove('coop-restart-pulse');
+  btnPlay.textContent = 'PLAY AGAIN';
+  btnNext.classList.toggle('hidden', !hasNext);
+
+  if (coopRole === 'guest') {
+    sumStatus.textContent = 'Tap Play Again / Next Level to nudge Host (P1), or wait for Host to restart both phones.';
+    sumStatus.className = 'coop-status-box is-waiting';
+  } else if (coopRole === 'host' && isCoopRemoteConnected()) {
+    sumStatus.textContent = 'Player 2 (Stella) is still connected — Play Again / Next Level restarts both phones together!';
+    sumStatus.className = 'coop-status-box is-connected';
+  } else {
+    sumStatus.className = 'coop-status-box hidden';
+  }
+
   dom.summaryOverlay.classList.remove('hidden');
 }
 
@@ -312,10 +342,13 @@ function buildCoopSnapshot() {
     } : null,
     kt: kitten.active ? { x: r1(kitten.x), y: r1(kitten.y), id: kitten.stationId } : null,
     ti: game.tossedItems.map(it => ({
-      it: it.item, x: r1(it.x), y: r1(it.y), z: r1(it.z), a: r2(it.angle || 0), o: it.ownerIdx
+      it: it.item, x: r1(it.x), y: r1(it.y), z: r1(it.z), a: r2(it.angle || 0),
+      o: it.ownerIdx, vx: r1(it.vx || 0), vy: r1(it.vy || 0), vz: r1(it.vz || 0),
+      sv: r1(it.spinVel !== undefined ? it.spinVel : 10)
     })),
     fi: game.floorItems.map(f => ({ it: f.item, x: r1(f.x), y: r1(f.y), z: r1(f.z) })),
     sp: game.spills.map(sp => [Math.round(sp.x), Math.round(sp.y)]),
+    pv: patrons.map(p => p.variant),
     bn: game.bannerTimer > 0 ? { ic: dom.eventIcon.textContent, tx: dom.eventText.textContent } : null
   };
 }
@@ -450,13 +483,18 @@ function applyCoopSnapshot(snap) {
   }
 
   game.tossedItems = (snap.ti || []).map(it => ({
-    item: it.it, x: it.x, y: it.y, z: it.z, angle: it.a, ownerIdx: it.o
+    item: it.it, x: it.x, y: it.y, z: it.z, angle: it.a, ownerIdx: it.o,
+    vx: it.vx || 0, vy: it.vy || 0, vz: it.vz || 0,
+    spinVel: it.sv !== undefined ? it.sv : 10
   }));
   game.floorItems = (snap.fi || []).map(f => ({
     item: f.it, x: f.x, y: f.y, z: f.z, vz: 0, bounce: 0
   }));
   game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1] }));
-  game.activeChefIdx = 1; // Always keep Guest locked to P2 Biscuit
+  if (snap.pv) {
+    snap.pv.forEach((v, i) => { if (patrons[i] && v) patrons[i].variant = v; });
+  }
+  game.activeChefIdx = 1; // Always keep Guest locked to P2 Stella
 }
 
 // =========================================================================
@@ -1065,8 +1103,10 @@ function performAct(chef) {
 
         if (chef.held !== 'milk_warm') game.dirtyReturnTimers.push(4.0);
         chef.held = null;
-        game.bellBounce[s.id === 'win_1' ? 0 : 1] = 1.0;
-        patrons[s.id === 'win_1' ? 0 : 1].heartTimer = 1.4;
+        const pSlot = s.id === 'win_1' ? 0 : 1;
+        game.bellBounce[pSlot] = 1.0;
+        patrons[pSlot].heartTimer = 1.4;
+        setTimeout(() => { if (game.state === 'PLAYING') rotatePatronBreed(pSlot); }, 1100);
 
         if (ord.vip) {
           sfx.playVipChime();
@@ -1314,6 +1354,133 @@ function performToss(chef) {
   });
 }
 
+function performTossToTarget(chef, wx, wy) {
+  if (!chef || !chef.held) return false;
+  const meta = ITEM_META[chef.held];
+  if (!meta || !meta.raw) {
+    chef.scaleX = 1.08; chef.scaleY = 0.93;
+    addPopup(chef.x, chef.y - 24, 'RAW ONLY!', '#f06565', 0.9);
+    return false;
+  }
+
+  const item = chef.held;
+  const partner = game.chefs[chef.idx === 0 ? 1 : 0];
+  let mode = null;
+  let targetX = wx;
+  let targetY = wy;
+  let targetChefIdx = null;
+  let targetStationId = null;
+
+  // 1) Tapped directly on partner chef (empty hands preferred)
+  if (partner && Math.hypot(wx - partner.x, wy - partner.y) <= 44) {
+    if (!partner.held) {
+      if (Math.hypot(partner.x - chef.x, partner.y - chef.y) < 72) {
+        chef.held = null;
+        partner.held = item;
+        chef.facingX = (partner.x - chef.x) / (Math.hypot(partner.x - chef.x, partner.y - chef.y) || 1);
+        chef.facingY = (partner.y - chef.y) / (Math.hypot(partner.x - chef.x, partner.y - chef.y) || 1);
+        chef.scaleX = 1.14; chef.scaleY = 0.88;
+        partner.scaleX = 0.84; partner.scaleY = 1.18; partner.hopVy = -96;
+        sfx.playCatch();
+        vibrate(10);
+        spawnParticles(partner.x, partner.y - 8, '#99f6e4', 8, 95, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
+        addPopup(partner.x, partner.y - 26, 'CATCH!', '#2ec4b6', 1.1);
+        return true;
+      }
+      mode = 'catch';
+      targetX = partner.x;
+      targetY = partner.y;
+      targetChefIdx = partner.idx;
+    }
+  }
+
+  // 2) Tapped on active raccoon thief
+  if (!mode && raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(wx - raccoon.x, wy - raccoon.y) <= 44) {
+    mode = 'raccoon';
+    targetX = raccoon.x;
+    targetY = raccoon.y;
+  }
+
+  // 3) Tapped on empty Helper Roomba
+  if (!mode && !roomba.item && Math.hypot(wx - roomba.x, wy - roomba.y) <= 42) {
+    mode = 'roomba';
+    targetX = roomba.x;
+    targetY = roomba.y;
+  }
+
+  // 4) Tapped on a valid station (grill, steam, chop, counter, or combinable plate)
+  if (!mode) {
+    let best = null;
+    for (const s of game.stations) {
+      if (wx >= s.x - 10 && wx <= s.x + TILE + 10 && wy >= s.y - 10 && wy <= s.y + TILE + 10) {
+        best = s;
+        break;
+      }
+    }
+    if (best) {
+      const land = getStationLandingFor(item, best);
+      if (land) {
+        mode = 'station';
+        targetX = best.x + TILE / 2;
+        targetY = best.y + TILE / 2;
+        targetStationId = best.id;
+      }
+    }
+  }
+
+  if (!mode) return false;
+
+  const dx = targetX - chef.x;
+  const dy = targetY - chef.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  chef.facingX = dx / dist;
+  chef.facingY = dy / dist;
+  chef.held = null;
+  chef.scaleX = 1.2; chef.scaleY = 0.82; chef.hopVy = -70;
+  sfx.playPop();
+  vibrate(10);
+  spawnParticles(chef.x + chef.facingX * 12, chef.y - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
+
+  const duration = Math.max(0.24, Math.min(0.56, dist / 460));
+  const peakZ = Math.max(26, Math.min(54, dist * 0.22));
+  game.tossedItems.push({
+    item,
+    x: chef.x, y: chef.y,
+    vx: dx / duration, vy: dy / duration,
+    z: 14, vz: (4 * peakZ) / duration,
+    angle: 0,
+    spinVel: (targetX >= chef.x ? 1 : -1) * 11,
+    ownerIdx: chef.idx,
+    homing: {
+      mode,
+      startX: chef.x,
+      startY: chef.y,
+      targetX,
+      targetY,
+      targetChefIdx,
+      targetStationId,
+      windBow: weather.mode === 'WIND_GUST' ? weather.windDir * 16 : 0,
+      peakZ,
+      duration,
+      elapsed: 0
+    }
+  });
+  return true;
+}
+
+function handleCanvasTap(wx, wy) {
+  if (game.state !== 'PLAYING') return;
+  if (coopRole === 'guest') {
+    const p2 = game.chefs[1];
+    if (!p2 || !p2.held || !ITEM_META[p2.held] || !ITEM_META[p2.held].raw) return;
+    if (coopMod && isCoopRemoteConnected()) coopMod.sendP2TossTarget(wx, wy);
+    return;
+  }
+  const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
+  if (!chef) return;
+  performTossToTarget(chef, wx, wy);
+}
+
 function performDash(chef) {
   if (chef.dashCooldown > 0) return;
   chef.dashTimer = 0.18;
@@ -1342,14 +1509,14 @@ function triggerAction(type) {
   if (game.state !== 'PLAYING') return;
   sfx.unlock();
 
-  // Guest (P2 Biscuit): never mutate authoritative state locally — forward action to Host
+  // Guest (P2 Stella): never mutate authoritative state locally — forward action to Host
   if (coopRole === 'guest') {
     if (type === 'swap') return;
     if (coopMod && isCoopRemoteConnected()) coopMod.sendP2Action(type);
     return;
   }
 
-  // Host (P1 Mochi): locked to chef 0 during 2P co-op
+  // Host (P1 Ofelia): locked to chef 0 during 2P co-op
   if (coopRole === 'host' && type === 'swap') return;
 
   const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
@@ -1495,7 +1662,7 @@ function update(dt) {
     if (game.bannerTimer <= 0) dom.eventBanner.classList.remove('visible');
   }
 
-  // Guest (P2 Biscuit): send input to Host & smoothly render synced state
+  // Guest (P2 Stella): send input to Host & smoothly render synced state
   if (coopRole === 'guest') {
     const mv = getLocalMoveVector();
     coopInputAccum += dt;
@@ -1521,6 +1688,15 @@ function update(dt) {
     if (guestTargetRoomba) {
       roomba.x += (guestTargetRoomba.x - roomba.x) * lerp;
       roomba.y += (guestTargetRoomba.y - roomba.y) * lerp;
+    }
+
+    // Smooth frame-rate-independent tossed-item motion between Host snapshots
+    for (const t of game.tossedItems) {
+      t.x += (t.vx || 0) * dt;
+      t.y += (t.vy || 0) * dt;
+      t.z = Math.max(0, t.z + (t.vz || 0) * dt);
+      t.vz = (t.vz || 0) - 780 * dt;
+      t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 10) * dt;
     }
 
     for (let i = game.particles.length - 1; i >= 0; i--) {
@@ -1777,10 +1953,16 @@ function update(dt) {
         }
       }
 
+      const prevX = t.x, prevY = t.y, prevZ = t.z;
       const bow = Math.sin(u * Math.PI) * (h.windBow || 0);
       t.x = h.startX + (tx - h.startX) * u + bow;
       t.y = h.startY + (ty - h.startY) * u;
       t.z = 14 * (1 - u) + Math.sin(u * Math.PI) * h.peakZ;
+      if (dt > 0.001) {
+        t.vx = (t.x - prevX) / dt;
+        t.vy = (t.y - prevY) / dt;
+        t.vz = (t.z - prevZ) / dt;
+      }
       t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 10) * dt;
 
       if (u >= 1) {
@@ -2057,12 +2239,15 @@ function render() {
   for (const t of game.tossedItems) {
     const heightRatio = Math.min(1, Math.max(0, t.z / 56));
     const shScale = 1.0 - heightRatio * 0.42;
-    ctx.fillStyle = 'rgba(12, 8, 22, ' + (0.28 - heightRatio * 0.1).toFixed(2) + ')';
+    ctx.save();
+    ctx.globalAlpha = 1.0;
+    ctx.fillStyle = 'rgba(12, 8, 22, ' + (0.32 - heightRatio * 0.1).toFixed(2) + ')';
     ctx.beginPath();
-    ctx.ellipse(t.x, t.y + 9, 13 * shScale, 5.5 * shScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(t.x, t.y + 9, 13.5 * shScale, 5.8 * shScale, 0, 0, Math.PI * 2);
     ctx.fill();
-    const airScale = 1.0 + heightRatio * 0.18;
+    const airScale = 1.0 + heightRatio * 0.2;
     drawItemIcon(t.item, t.x, t.y - t.z, 22, t.angle || 0, airScale);
+    ctx.restore();
   }
 
   for (const p of game.particles) {
@@ -2207,6 +2392,11 @@ function openCoop() {
         else if (action === 'toss') performToss(p2);
         else if (action === 'dash') performDash(p2);
       },
+      onRemoteTossTarget: (tx, ty) => {
+        if (coopRole !== 'host' || game.state !== 'PLAYING') return;
+        const p2 = game.chefs[1];
+        if (p2) performTossToTarget(p2, tx, ty);
+      },
       onStateSync: (snap) => {
         applyCoopSnapshot(snap);
       },
@@ -2220,6 +2410,25 @@ function openCoop() {
         const st = typeof msg.stars === 'number' ? msg.stars : 0;
         if (st > game.levelStars[game.selectedLevelIdx]) game.levelStars[game.selectedLevelIdx] = st;
         showSummaryOverlay(st);
+      },
+      onRestartShift: (levelIdx) => {
+        if (coopRole !== 'guest') return;
+        const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, Number(levelIdx) || 0));
+        startService(safeIdx, { role: 'guest' });
+      },
+      onRequestRestart: (requestedLevelIdx) => {
+        if (coopRole !== 'host') return;
+        const isNext = Number.isFinite(requestedLevelIdx) && requestedLevelIdx > game.selectedLevelIdx && requestedLevelIdx < LEVELS.length;
+        const sumStatus = document.getElementById('sum-coop-status');
+        if (sumStatus) {
+          sumStatus.textContent = isNext
+            ? 'Player 2 (Stella) wants to advance to Level ' + (requestedLevelIdx + 1) + '!'
+            : 'Player 2 (Stella) wants to play again!';
+          sumStatus.className = 'coop-status-box is-connected';
+        }
+        const btn = document.getElementById(isNext ? 'btn-next-level' : 'btn-play-again');
+        if (btn) btn.classList.add('coop-restart-pulse');
+        sfx.playCatch();
       },
       onDisconnect: (reason) => {
         showBanner('📡', reason || 'Co-op connection lost.', 4.0);
@@ -2245,19 +2454,37 @@ document.getElementById('btn-menu').addEventListener('click', () => {
   dom.titleOverlay.classList.remove('hidden');
 });
 
-document.getElementById('btn-play-again').addEventListener('click', () => {
+function handleSummaryStart(targetIdx, isNext) {
   sfx.unlock();
   enterFullscreenAndLock();
+  const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, targetIdx));
   if (coopRole === 'guest') {
-    showBanner('⏳', 'Waiting for Host (P1) to start next shift...', 3.0);
+    if (coopMod && isCoopRemoteConnected()) coopMod.sendRequestRestart(safeIdx);
+    const sumStatus = document.getElementById('sum-coop-status');
+    if (sumStatus) {
+      sumStatus.textContent = isNext
+        ? 'Requested Level ' + (safeIdx + 1) + ' — Waiting for Host...'
+        : 'Waiting for Host (P1) to restart...';
+      sumStatus.className = 'coop-status-box is-waiting';
+    }
+    const btnPlay = document.getElementById('btn-play-again');
+    if (!isNext && btnPlay) btnPlay.textContent = 'WAITING FOR HOST...';
     return;
   }
   if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
-    coopMod.sendStartGame(game.selectedLevelIdx);
-    startService(game.selectedLevelIdx, { role: 'host' });
+    coopMod.sendRestartShift(safeIdx);
+    startService(safeIdx, { role: 'host' });
     return;
   }
-  startService(game.selectedLevelIdx);
+  startService(safeIdx);
+}
+
+document.getElementById('btn-play-again').addEventListener('click', () => {
+  handleSummaryStart(game.selectedLevelIdx, false);
+});
+
+document.getElementById('btn-next-level').addEventListener('click', () => {
+  handleSummaryStart(game.selectedLevelIdx + 1, true);
 });
 
 document.getElementById('btn-back-levels').addEventListener('click', () => {
@@ -2277,9 +2504,16 @@ dom.btnMute.addEventListener('click', () => {
 // =========================================================================
 // IMMEDIATE SYNCHRONOUS BOOT
 // =========================================================================
-initInput(triggerAction);
-document.getElementById('title-mochi-icon').innerHTML = getMiniChibiSVG(true);
-document.getElementById('title-biscuit-icon').innerHTML = getMiniChibiSVG(false);
+initInput(triggerAction, handleCanvasTap);
+document.getElementById('title-ofelia-icon').innerHTML = getMiniChibiSVG(true);
+document.getElementById('title-stella-icon').innerHTML = getMiniChibiSVG(false);
+try {
+  const ua = (navigator && navigator.userAgent) || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = Boolean(window.navigator && window.navigator.standalone);
+  const tip = document.getElementById('ios-pwa-tip');
+  if (tip && isIOS && !isStandalone) tip.classList.remove('hidden');
+} catch (_) {}
 updateSwapBadge();
 renderLevels();
 buildBistro();

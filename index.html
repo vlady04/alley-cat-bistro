@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Alley Cat Bistro" />
   <meta name="theme-color" content="#131126" />
   <title>Alley Cat Bistro — 2.5D Rooftop Kitchen</title>
   <link rel="manifest" href="./manifest.json" />
@@ -81,11 +84,11 @@
     <div class="overlay" id="title-overlay">
       <div class="modal-card">
         <div class="title-main">
-          <span id="title-mochi-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
+          <span id="title-ofelia-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
           <span>Alley Cat Bistro</span>
-          <span id="title-biscuit-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
+          <span id="title-stella-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
         </div>
-        <div class="subtitle">Mochi (Calico) &amp; Biscuit (Black Cat) • 2.5D Rooftop Kitchen</div>
+        <div class="subtitle">Ofelia (Calico) &amp; Stella (Black Cat) • 2.5D Rooftop Kitchen</div>
 
         <div class="title-grid">
           <div class="recipe-guide">
@@ -110,7 +113,8 @@
           <button class="primary-btn" id="btn-open-bistro" type="button">OPEN BISTRO</button>
           <button class="secondary-btn" id="btn-open-coop-title" type="button" style="flex:0.65;">📱 2P CO-OP</button>
         </div>
-        <div class="desktop-hint">Helper Roomba auto-hauls dirty plates to Sink &amp; sweeps crumbs! • Desktop: WASD/Arrows • Space/E Act • Q/F Toss • Shift Dash • Tab/C Swap</div>
+        <div class="desktop-hint">Helper Roomba auto-hauls dirty plates to Sink &amp; sweeps crumbs! • Tap a station/chef to toss! • Desktop: WASD/Arrows • Space/E Act • Q/F Toss • Shift Dash • Tab/C Swap</div>
+        <div id="ios-pwa-tip" class="ios-pwa-tip hidden">iPhone tip: Tap Share → Add to Home Screen for Fullscreen</div>
       </div>
     </div>
 
@@ -118,13 +122,13 @@
     <div class="overlay hidden" id="coop-overlay">
       <div class="modal-card compact">
         <div class="title-main" style="font-size:22px;">2-PHONE CO-OP</div>
-        <div class="subtitle">P1: Mochi (Calico) &amp; P2: Biscuit (Black Cat)</div>
+        <div class="subtitle">P1: Ofelia (Calico) &amp; P2: Stella (Black Cat)</div>
         <div id="coop-role-badge" class="coop-role-badge hidden"></div>
         <div id="coop-code-display" class="coop-code-box" style="display:none;">CATS</div>
         <div id="coop-status" class="coop-status-box">
           Create a 4-letter Room Code on Phone 1, or join your partner's kitchen on Phone 2.
         </div>
-        <button class="primary-btn" id="btn-create-room" type="button" style="width:100%;">CREATE ROOM (P1: MOCHI)</button>
+        <button class="primary-btn" id="btn-create-room" type="button" style="width:100%;">CREATE ROOM (P1: OFELIA)</button>
         <div class="coop-input-row">
           <input type="text" id="input-room-code" class="code-input" maxlength="4" placeholder="CODE" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="go" />
           <button class="primary-btn" id="btn-join-room" type="button" style="flex:0 0 auto;padding:8px 16px;font-size:14px;">JOIN (P2)</button>
@@ -142,10 +146,12 @@
         <div class="subtitle" id="sum-level">Sunset Rooftop</div>
         <div class="stars-big" id="sum-stars">⭐⭐⭐</div>
         <div style="font-size:15px;font-weight:800;color:#15803d;margin-bottom:4px;" id="sum-score">Total Tips: $280</div>
-        <div style="font-size:12px;color:#44403c;margin-bottom:14px;" id="sum-stats">Orders Served: 9 • Best Streak: x4</div>
+        <div style="font-size:12px;color:#44403c;margin-bottom:10px;" id="sum-stats">Orders Served: 9 • Best Streak: x4</div>
+        <div id="sum-coop-status" class="coop-status-box hidden" style="margin-bottom:10px;"></div>
         <div class="btn-row">
           <button class="primary-btn" id="btn-play-again" type="button">PLAY AGAIN</button>
-          <button class="secondary-btn" id="btn-back-levels" type="button">LEVELS</button>
+          <button class="primary-btn hidden" id="btn-next-level" type="button" style="background:linear-gradient(135deg,#10b981,#0d9488);">NEXT LEVEL</button>
+          <button class="secondary-btn" id="btn-back-levels" type="button" style="flex:0.75;">LEVELS</button>
         </div>
       </div>
     </div>

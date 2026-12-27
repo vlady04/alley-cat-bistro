@@ -42,7 +42,7 @@ export function getMiniChibiSVG(isCalico) {
 export function createChef(idx, x, y) {
   return {
     idx,
-    name: idx === 0 ? 'Mochi' : 'Biscuit',
+    name: idx === 0 ? 'Ofelia' : 'Stella',
     x, y,
     vx: 0, vy: 0,
     radius: 19,
@@ -62,7 +62,7 @@ export function createChef(idx, x, y) {
 }
 
 // =========================================================================
-// UPRIGHT CHIBI STANDING CAT MODELS (MOCHI CALICO & BISCUIT BLACK CAT)
+// UPRIGHT CHIBI STANDING CAT MODELS (OFELIA CALICO & STELLA BLACK CAT)
 // =========================================================================
 export function drawChef(c) {
   const ctx = dom.ctx;

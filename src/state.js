@@ -69,7 +69,7 @@ export const game = {
   totalTime: 0,
   screenShake: 0,
   bannerTimer: 0,
-  activeChefIdx: 0, // 0 = Mochi (Calico), 1 = Biscuit (Black Cat)
+  activeChefIdx: 0, // 0 = Ofelia (Calico), 1 = Stella (Black Cat)
   chefs: [],
   stations: [],
   orders: [],
@@ -108,9 +108,18 @@ export const clouds = [
   { x: 890, y: 30, w: 80,  h: 9,  spd: 10.5, layer: 1 }
 ];
 
+export const PATRON_BREEDS = [
+  'tabby',        // Orange Tabby with stripes
+  'siamese',      // Siamese with dark ears & face mask
+  'tuxedo',       // Tuxedo cat
+  'russian_blue', // Russian Blue
+  'tortie',       // Tortoiseshell
+  'persian'       // White Persian
+];
+
 export const patrons = [
-  { x: 4.5 * TILE, y: 0.72 * TILE, variant: 'tuxedo', heartTimer: 0 },
-  { x: 5.5 * TILE, y: 0.72 * TILE, variant: 'calico', heartTimer: 0 }
+  { x: 4.5 * TILE, y: 0.72 * TILE, variant: 'tabby', heartTimer: 0, bobPhase: 0.2 },
+  { x: 5.5 * TILE, y: 0.72 * TILE, variant: 'siamese', heartTimer: 0, bobPhase: 1.9 }
 ];
 
 export const roomba = {

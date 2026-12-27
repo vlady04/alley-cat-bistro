@@ -159,7 +159,29 @@ function bindActionBtn(el, type, triggerAction) {
 // FLOATING LEFT JOYSTICK + THUMB-ARC BUTTONS + KEYBOARD
 // (Never calls preventDefault on window/document when overlays are open)
 // =========================================================================
-export function initInput(triggerAction) {
+export function initInput(triggerAction, onCanvasTap) {
+  let tapCandidate = null;
+
+  function clientToWorld(clientX, clientY) {
+    const rect = dom.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    return {
+      x: (sx - layout.offsetX) / (layout.scale || 1),
+      y: (sy - layout.offsetY) / (layout.scale || 1)
+    };
+  }
+
+  function startTapCandidate(e) {
+    tapCandidate = {
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      time: performance.now(),
+      moved: false
+    };
+  }
+
   window.addEventListener('resize', updateLayoutAndCanvas);
   window.addEventListener('orientationchange', () => setTimeout(updateLayoutAndCanvas, 120));
   const onFullscreenChange = () => {
@@ -176,6 +198,7 @@ export function initInput(triggerAction) {
     if (joy.pointerId === null) {
       e.preventDefault();
       sfx.unlock();
+      startTapCandidate(e);
       const loc = toLocalCoords(e.clientX, e.clientY);
       joy.pointerId = e.pointerId;
       joy.ox = loc.x;
@@ -189,8 +212,21 @@ export function initInput(triggerAction) {
     }
   });
 
+  // Right-side canvas taps (outside #joystick-zone) for Direct Tap-to-Toss
+  dom.canvas.addEventListener('pointerdown', (e) => {
+    if (game.state !== 'PLAYING' || portraitBlocked) return;
+    e.preventDefault();
+    sfx.unlock();
+    startTapCandidate(e);
+  });
+
   window.addEventListener('pointermove', (e) => {
     if (game.state !== 'PLAYING' || portraitBlocked) return;
+    if (tapCandidate && e.pointerId === tapCandidate.pointerId) {
+      if (Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) > 12) {
+        tapCandidate.moved = true;
+      }
+    }
     if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
       const loc = toLocalCoords(e.clientX, e.clientY);
       const dx = loc.x - joy.ox;
@@ -207,6 +243,18 @@ export function initInput(triggerAction) {
   });
 
   function releaseJoy(e) {
+    if (tapCandidate && e.pointerId === tapCandidate.pointerId) {
+      const elapsed = performance.now() - tapCandidate.time;
+      const dist = Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y);
+      const isQuickTap = !tapCandidate.moved && dist <= 12 && elapsed <= 260;
+      const tx = tapCandidate.x;
+      const ty = tapCandidate.y;
+      tapCandidate = null;
+      if (isQuickTap && e.type === 'pointerup' && game.state === 'PLAYING' && !portraitBlocked && typeof onCanvasTap === 'function') {
+        const w = clientToWorld(tx, ty);
+        onCanvasTap(w.x, w.y);
+      }
+    }
     if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
       joy.pointerId = null;
       joy.dx = 0;

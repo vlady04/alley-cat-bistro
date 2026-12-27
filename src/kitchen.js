@@ -217,26 +217,124 @@ export function drawTwilightSkyAndPatrons() {
     ctx.beginPath(); ctx.arc(px + 8, TILE - 8, 9, Math.PI, 0); ctx.fill();
   }
 
-  // Cute cat patrons waiting at serving pass
-  for (const p of patrons) {
+  // Cute varied-breed cat patrons waiting at serving pass
+  for (let pi = 0; pi < patrons.length; pi++) {
+    const p = patrons[pi];
+    const v = p.variant || 'tabby';
+    const phase = p.bobPhase !== undefined ? p.bobPhase : pi * 1.7;
+    const bob = Math.sin(t * 2.9 + phase) * 2.0;
+    const earTwitch = Math.sin(t * 3.4 + phase * 2.1) > 0.94 ? 0.14 : 0;
+
+    // Breed palette
+    let coat = '#f4a261';
+    let earCol = '#e76f51';
+    let innerEar = '#f497a9';
+    let eyeCol = '#1f2937';
+    let noseCol = '#f497a9';
+    if (v === 'siamese') { coat = '#f5ead6'; earCol = '#4a3529'; innerEar = '#8c6d58'; eyeCol = '#38bdf8'; noseCol = '#4a3529'; }
+    else if (v === 'tuxedo') { coat = '#1f2029'; earCol = '#1f2029'; innerEar = '#f497a9'; eyeCol = '#fcd34d'; noseCol = '#f497a9'; }
+    else if (v === 'russian_blue') { coat = '#7c8ea6'; earCol = '#64748b'; innerEar = '#d8b4fe'; eyeCol = '#4ade80'; noseCol = '#475569'; }
+    else if (v === 'tortie') { coat = '#3a2b28'; earCol = '#2a1f1d'; innerEar = '#f497a9'; eyeCol = '#fbbf24'; noseCol = '#e8833a'; }
+    else if (v === 'persian') { coat = '#fffaf0'; earCol = '#f1ece1'; innerEar = '#f497a9'; eyeCol = '#f59e0b'; noseCol = '#f497a9'; }
+
     ctx.save();
+    ctx.globalAlpha = 1.0;
     ctx.translate(p.x, p.y);
+
     // Soft patron contact shadow
     ctx.fillStyle = 'rgba(15, 10, 25, 0.35)';
-    ctx.beginPath(); ctx.ellipse(0, 17, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 17, 14.5, 5, 0, 0, Math.PI * 2); ctx.fill();
 
-    ctx.fillStyle = p.variant === 'tuxedo' ? '#1f2029' : '#fff7e6';
-    ctx.beginPath(); ctx.arc(0, 6, 14, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-11, -3); ctx.lineTo(-13, -14); ctx.lineTo(-4, -7);
-    ctx.moveTo(11, -3); ctx.lineTo(13, -14); ctx.lineTo(4, -7);
-    ctx.fill();
-    if (p.variant === 'calico') {
-      ctx.fillStyle = '#f4a261';
-      ctx.beginPath(); ctx.arc(6, 2, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(0, bob);
+
+    // White Persian fluffy cheek ruff behind face
+    if (v === 'persian') {
+      ctx.fillStyle = '#fffaf0';
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(-11, 7, 6.2, 0, Math.PI * 2);
+      ctx.arc(11, 7, 6.2, 0, Math.PI * 2);
+      ctx.arc(0, 11, 8.2, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
     }
-    ctx.fillStyle = '#fcd34d';
-    ctx.beginPath(); ctx.arc(-4.5, 4, 2, 0, Math.PI * 2); ctx.arc(4.5, 4, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Ears with subtle twitch
+    const earH = v === 'persian' ? -11.5 : -14.5;
+    ctx.save();
+    ctx.translate(-8.5, -5);
+    ctx.rotate(-0.12 - earTwitch);
+    ctx.fillStyle = earCol;
+    ctx.strokeStyle = '#241e2e';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-4, 2); ctx.lineTo(-4.5, earH + 5); ctx.lineTo(4.5, -1); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = innerEar;
+    ctx.beginPath(); ctx.moveTo(-2, 0.5); ctx.lineTo(-2.4, earH + 7.5); ctx.lineTo(2.4, -0.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(8.5, -5);
+    ctx.rotate(0.12 + earTwitch * 0.5);
+    ctx.fillStyle = v === 'tortie' ? '#e8833a' : earCol;
+    ctx.strokeStyle = '#241e2e';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-4.5, -1); ctx.lineTo(4.5, earH + 5); ctx.lineTo(4, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = innerEar;
+    ctx.beginPath(); ctx.moveTo(-2.4, -0.5); ctx.lineTo(2.4, earH + 7.5); ctx.lineTo(2, 0.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // Head base
+    ctx.fillStyle = coat;
+    ctx.strokeStyle = '#241e2e';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 6, v === 'persian' ? 14.8 : 13.8, v === 'persian' ? 12.6 : 12.4, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // Breed-specific coat patterns clipped cleanly to head
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 6, v === 'persian' ? 13.8 : 12.8, v === 'persian' ? 11.6 : 11.4, 0, 0, Math.PI * 2);
+    ctx.clip();
+    if (v === 'tabby') {
+      ctx.fillStyle = '#c2410c';
+      // Classic M forehead stripes & cheek bars
+      ctx.beginPath(); ctx.roundRect(-2, -7, 4, 8, 2); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(-7, -6, 3, 7, 1.5); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(4, -6, 3, 7, 1.5); ctx.fill();
+      ctx.fillRect(-15, 4, 5, 2); ctx.fillRect(-15, 8, 4.5, 2);
+      ctx.fillRect(10, 4, 5, 2); ctx.fillRect(10.5, 8, 4.5, 2);
+    } else if (v === 'siamese') {
+      ctx.fillStyle = '#4a3529';
+      ctx.beginPath(); ctx.ellipse(0, 7.5, 8.2, 6.2, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (v === 'tuxedo') {
+      ctx.fillStyle = '#fffaf0';
+      ctx.beginPath(); ctx.ellipse(0, 12, 7.8, 7.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-4, 6); ctx.lineTo(0, 1.5); ctx.lineTo(4, 6); ctx.closePath(); ctx.fill();
+    } else if (v === 'russian_blue') {
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 5, 11, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+    } else if (v === 'tortie') {
+      ctx.fillStyle = '#e8833a';
+      ctx.beginPath(); ctx.ellipse(-7, 2, 6.5, 5.2, -0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fcd34d';
+      ctx.beginPath(); ctx.ellipse(8, 8, 5.2, 4.5, 0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath(); ctx.ellipse(3, -1, 4.2, 3.2, 0.1, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+
+    // Eyes with crisp white catchlight
+    ctx.fillStyle = eyeCol;
+    ctx.beginPath(); ctx.arc(-4.8, 4.5, 2.2, 0, Math.PI * 2); ctx.arc(4.8, 4.5, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(-5.4, 3.8, 0.8, 0, Math.PI * 2); ctx.arc(4.2, 3.8, 0.8, 0, Math.PI * 2); ctx.fill();
+
+    // Tiny triangle nose & subtle smile
+    ctx.fillStyle = noseCol;
+    ctx.beginPath(); ctx.moveTo(-1.8, 7.2); ctx.lineTo(1.8, 7.2); ctx.lineTo(0, 9.0); ctx.closePath(); ctx.fill();
+
     if (p.heartTimer > 0) {
       ctx.font = '14px sans-serif';
       ctx.textAlign = 'center';
@@ -341,22 +439,38 @@ export function drawItemIcon(itemKey, cx, cy, sz, rot, scaleVal) {
   const ctx = dom.ctx;
   const meta = ITEM_META[itemKey];
   if (!meta) return;
+  const iconSz = sz || 24;
   ctx.save();
+  ctx.globalAlpha = 1.0;
+  ctx.globalCompositeOperation = 'source-over';
   ctx.translate(cx, cy + 2);
   if (rot) ctx.rotate(rot);
   if (scaleVal && scaleVal !== 1) ctx.scale(scaleVal, scaleVal);
   if (meta.plated) {
-    ctx.fillStyle = 'rgba(20, 12, 10, 0.18)';
-    ctx.beginPath(); ctx.ellipse(0, 3, 17, 15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(20, 12, 10, 0.28)';
+    ctx.beginPath(); ctx.ellipse(0, 3, 17.5, 15.5, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#334155';
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.arc(0, 0, 13.2, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    // Crisp opaque badge backing + dark outline so raw/chopped ingredients never look faded on wood/grills
+    const r = Math.max(11.5, iconSz * 0.62);
+    ctx.fillStyle = 'rgba(18, 10, 10, 0.26)';
+    ctx.beginPath(); ctx.ellipse(0, 3, r, r * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = meta.raw ? '#fffaf0' : '#fef3c7';
+    ctx.strokeStyle = '#3b2316';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
-  ctx.font = (sz || 24) + 'px sans-serif';
+  ctx.font = iconSz + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(meta.icon, 0, 0);
+  ctx.fillStyle = '#1f2937';
+  ctx.fillText(meta.icon, 0, 0.5);
   ctx.restore();
 }
 
@@ -532,6 +646,7 @@ export function drawStations() {
       ctx.beginPath(); ctx.arc(cx - 2.5, cy - 12 - bounceY, 2, 0, Math.PI * 2); ctx.fill();
     }
 
+    ctx.globalAlpha = 1.0;
     ctx.font = 'bold 9.5px sans-serif';
     ctx.fillStyle = '#fff9f0';
     ctx.textAlign = 'center';
