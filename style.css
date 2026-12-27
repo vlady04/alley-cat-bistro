@@ -25,6 +25,7 @@
 html, body {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
   background-color: var(--indigo);
@@ -41,6 +42,7 @@ html, body {
   left: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -59,7 +61,11 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  padding: 24px;
+  padding:
+    max(24px, env(safe-area-inset-top, 0px))
+    max(24px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px))
+    max(24px, env(safe-area-inset-left, 0px));
   text-align: center;
   background: radial-gradient(circle at 50% 45%, #231d42 0%, #131126 100%);
   color: var(--cream);
@@ -106,9 +112,13 @@ html, body {
 #hud {
   position: relative;
   z-index: 30;
-  flex: 0 0 42px;
-  height: 42px;
-  padding: 3px 8px 3px 50px;
+  flex: 0 0 calc(42px + env(safe-area-inset-top, 0px));
+  height: calc(42px + env(safe-area-inset-top, 0px));
+  padding:
+    calc(3px + env(safe-area-inset-top, 0px))
+    calc(8px + env(safe-area-inset-right, 0px))
+    3px
+    max(50px, calc(12px + env(safe-area-inset-left, 0px)));
   background: linear-gradient(180deg, rgba(16, 14, 34, 0.96) 0%, rgba(24, 20, 48, 0.92) 100%);
   border-bottom: 1.5px solid rgba(252, 211, 77, 0.24);
   display: flex;
@@ -271,7 +281,11 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px;
+  padding:
+    2px
+    2px
+    max(2px, env(safe-area-inset-bottom, 0px))
+    max(2px, env(safe-area-inset-left, 0px));
   overflow: hidden;
   background: #131126;
   z-index: 1;
@@ -371,9 +385,11 @@ html, body {
    DEDICATED RIGHT CONTROL RAIL (ZERO OVERLAP WITH KITCHEN PLAYFIELD)
    ========================================================================= */
 #right-controls {
-  width: clamp(128px, 17%, 168px);
+  width: calc(clamp(128px, 17%, 168px) + env(safe-area-inset-right, 0px));
   flex: 0 0 auto;
   height: 100%;
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   position: relative;
   z-index: 20;
   background: linear-gradient(180deg, rgba(22, 18, 42, 0.96) 0%, rgba(16, 13, 32, 0.98) 100%);
@@ -390,8 +406,8 @@ html, body {
 
 #action-arc {
   position: absolute;
-  right: 8px;
-  bottom: 10px;
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   width: 124px;
   height: 146px;
   pointer-events: none;
@@ -464,27 +480,35 @@ html, body {
    OVERLAYS & MODALS (Z-INDEX 200, GUARANTEED INTERACTIVE)
    ========================================================================= */
 .overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 200;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(16, 14, 34, 0.72);
-  padding: 10px 14px;
+  padding:
+    max(10px, env(safe-area-inset-top, 0px))
+    max(14px, env(safe-area-inset-right, 0px))
+    max(10px, env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
   pointer-events: auto;
 }
 
-.overlay.hidden {
+.overlay.hidden,
+.hidden {
   display: none !important;
   pointer-events: none;
 }
 
 .modal-card {
+  position: relative;
+  z-index: 201;
   width: 100%;
   max-width: 680px;
-  max-height: 92%;
+  max-height: 94%;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: var(--cream);
   border: 3px solid var(--amber);
   border-radius: 22px;
@@ -551,24 +575,29 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 44px;
   background: #fff;
   border: 2px solid rgba(107, 66, 38, 0.22);
   border-radius: 11px;
   padding: 6px 10px;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   text-align: left;
   color: var(--ink);
+  position: relative;
+  z-index: 2;
 }
 
 .level-btn.selected { border-color: var(--coral); background: #fff1f2; }
 .lb-name { font-size: 13px; font-weight: 800; }
 .lb-desc { font-size: 10px; color: #64748b; }
 
-.btn-row { display: flex; gap: 8px; margin-top: 8px; }
+.btn-row { display: flex; gap: 8px; margin-top: 8px; position: relative; z-index: 2; }
 
 .primary-btn {
   flex: 1;
+  min-height: 44px;
   font-size: 16px;
   font-weight: 900;
   letter-spacing: 0.6px;
@@ -579,12 +608,22 @@ html, body {
   padding: 11px 18px;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  position: relative;
+  z-index: 2;
   box-shadow: 0 6px 16px rgba(239, 71, 111, 0.34);
 }
 .primary-btn:active { transform: scale(0.97); }
+.primary-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+  box-shadow: none;
+  transform: none;
+}
 
 .secondary-btn {
   flex: 1;
+  min-height: 44px;
   font-size: 13.5px;
   font-weight: 800;
   color: var(--indigo);
@@ -594,11 +633,76 @@ html, body {
   padding: 9px 12px;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  position: relative;
+  z-index: 2;
 }
 .secondary-btn:active { transform: scale(0.97); }
 
 .stars-big { font-size: 32px; letter-spacing: 6px; margin: 6px 0; }
 .desktop-hint { margin-top: 7px; font-size: 10px; color: rgba(36, 30, 46, 0.65); }
+
+.coop-role-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  margin-bottom: 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+}
+.coop-role-badge.role-host {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1.5px solid #f59e0b;
+}
+.coop-role-badge.role-guest {
+  background: #ccfbf1;
+  color: #0f766e;
+  border: 1.5px solid #14b8a6;
+}
+
+.coop-status-box {
+  font-size: 12px;
+  font-weight: 700;
+  color: #44403c;
+  background: rgba(36, 30, 46, 0.05);
+  border: 1.5px solid rgba(36, 30, 46, 0.12);
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  line-height: 1.3;
+}
+.coop-status-box.is-waiting {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+.coop-status-box.is-connected {
+  color: #065f46;
+  background: #ecfdf5;
+  border-color: #34d399;
+}
+.coop-status-box.is-error {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.coop-start-btn {
+  background: linear-gradient(135deg, #64748b, #475569);
+}
+.coop-start-btn.ready {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.55), 0 6px 16px rgba(5, 150, 105, 0.35);
+  animation: coopReadyPulse 1.6s ease-in-out infinite;
+}
+@keyframes coopReadyPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.1); }
+}
 
 .coop-code-box {
   font-size: 28px;
@@ -610,16 +714,22 @@ html, body {
   border-radius: 12px;
   padding: 8px;
   margin: 8px 0;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .coop-input-row {
   display: flex;
   gap: 6px;
   margin-top: 8px;
+  position: relative;
+  z-index: 2;
 }
 
 .code-input {
   flex: 1;
+  min-width: 0;
+  min-height: 44px;
   font-size: 18px;
   font-weight: 800;
   text-align: center;
@@ -631,4 +741,17 @@ html, body {
   background: #fff;
   color: var(--ink);
   outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-appearance: none;
+  touch-action: manipulation;
+}
+.code-input:focus {
+  border-color: #0d9488;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.22);
+}
+
+.act-btn.coop-locked {
+  opacity: 0.55;
+  cursor: default;
 }

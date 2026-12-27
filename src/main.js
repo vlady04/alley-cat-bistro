@@ -27,9 +27,51 @@ import {
 } from './roomba.js';
 
 // =========================================================================
+// LAZY-LOADED 2-PHONE CO-OP BRIDGE (NULL IN OFFLINE SOLO MODE)
+// =========================================================================
+let coopMod = null;
+let coopRole = null; // 'host' (P1 Mochi) | 'guest' (P2 Biscuit) | null
+let coopSyncAccum = 0;
+let coopInputAccum = 0;
+let lastSentP2 = { x: 0, y: 0 };
+let guestPrevScore = 0;
+let guestPrevServed = 0;
+let guestPrevBanner = '';
+let guestTargetChefs = null;
+let guestTargetRoomba = null;
+
+function isCoopRemoteConnected() {
+  return Boolean(coopMod && coopMod.coopSession && coopMod.coopSession.remoteConnected);
+}
+
+function updateCoopHudBadge() {
+  const btn = document.getElementById('btn-coop');
+  if (!btn) return;
+  if (coopRole === 'host') btn.textContent = '📱 P1';
+  else if (coopRole === 'guest') btn.textContent = '📱 P2';
+  else btn.textContent = '📱 2P';
+}
+
+// =========================================================================
 // UI HELPERS
 // =========================================================================
 function updateSwapBadge() {
+  if (coopRole === 'host') {
+    dom.swapIcon.innerHTML = getMiniChibiSVG(true);
+    dom.swapLabel.textContent = 'P1 MOCHI';
+    dom.btnSwap.classList.add('coop-locked');
+    dom.btnSwap.disabled = true;
+    return;
+  }
+  if (coopRole === 'guest') {
+    dom.swapIcon.innerHTML = getMiniChibiSVG(false);
+    dom.swapLabel.textContent = 'P2 BISCUIT';
+    dom.btnSwap.classList.add('coop-locked');
+    dom.btnSwap.disabled = true;
+    return;
+  }
+  dom.btnSwap.classList.remove('coop-locked');
+  dom.btnSwap.disabled = false;
   if (game.activeChefIdx === 0) {
     dom.swapIcon.innerHTML = getMiniChibiSVG(false);
     dom.swapLabel.textContent = 'BISCUIT';
@@ -118,8 +160,18 @@ function spawnOrder() {
   renderOrdersDOM();
 }
 
-function startService(lvlIdx) {
+function startService(lvlIdx, opts) {
   sfx.unlock();
+
+  if (opts && opts.role) coopRole = opts.role;
+  coopSyncAccum = 0;
+  coopInputAccum = 0;
+  lastSentP2 = { x: 0, y: 0 };
+  guestPrevScore = 0;
+  guestPrevServed = 0;
+  guestPrevBanner = '';
+  guestTargetChefs = null;
+  guestTargetRoomba = null;
 
   game.selectedLevelIdx = lvlIdx;
   game.level = LEVELS[lvlIdx];
@@ -164,19 +216,36 @@ function startService(lvlIdx) {
     createChef(0, sp[0].x * TILE, sp[0].y * TILE),
     createChef(1, sp[1].x * TILE, sp[1].y * TILE)
   ];
-  game.activeChefIdx = 0;
+  // Strict role locking: Guest is ALWAYS Player 2 (Biscuit, idx 1)
+  game.activeChefIdx = coopRole === 'guest' ? 1 : 0;
 
-  spawnOrder();
-  spawnOrder();
+  if (coopRole !== 'guest') {
+    spawnOrder();
+    spawnOrder();
+  }
 
   dom.titleOverlay.classList.add('hidden');
   dom.summaryOverlay.classList.add('hidden');
+  dom.coopOverlay.classList.add('hidden');
   dom.hud.classList.remove('dimmed');
   setGameState('PLAYING');
+  updateCoopHudBadge();
   updateSwapBadge();
   updateHUD();
   renderOrdersDOM();
   updateLayoutAndCanvas();
+
+  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+    coopMod.sendStateSync(buildCoopSnapshot());
+  }
+}
+
+function showSummaryOverlay(st) {
+  document.getElementById('sum-level').textContent = game.level.name;
+  document.getElementById('sum-stars').textContent = '⭐'.repeat(st) + '☆'.repeat(3 - st);
+  document.getElementById('sum-score').textContent = 'Total Tips: $' + game.score;
+  document.getElementById('sum-stats').textContent = 'Orders Served: ' + game.ordersServed + ' • Best Streak: x' + Math.max(1, game.bestStreak);
+  dom.summaryOverlay.classList.remove('hidden');
 }
 
 function endService() {
@@ -189,11 +258,205 @@ function endService() {
   if (game.score >= game.level.stars[2]) st = 3;
   if (st > game.levelStars[game.selectedLevelIdx]) game.levelStars[game.selectedLevelIdx] = st;
 
-  document.getElementById('sum-level').textContent = game.level.name;
-  document.getElementById('sum-stars').textContent = '⭐'.repeat(st) + '☆'.repeat(3 - st);
-  document.getElementById('sum-score').textContent = 'Total Tips: $' + game.score;
-  document.getElementById('sum-stats').textContent = 'Orders Served: ' + game.ordersServed + ' • Best Streak: x' + Math.max(1, game.bestStreak);
-  dom.summaryOverlay.classList.remove('hidden');
+  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+    coopMod.sendGameOver({
+      score: game.score,
+      ordersServed: game.ordersServed,
+      bestStreak: game.bestStreak,
+      stars: st
+    });
+  }
+  showSummaryOverlay(st);
+}
+
+function buildCoopSnapshot() {
+  const r1 = (n) => Math.round((n || 0) * 10) / 10;
+  const r2 = (n) => Math.round((n || 0) * 100) / 100;
+  return {
+    t: r2(game.shiftTimer),
+    sc: game.score,
+    sv: game.ordersServed,
+    sk: game.streak,
+    bs: game.bestStreak,
+    fv: r2(game.feverTimer),
+    sh: r2(game.screenShake),
+    bb: [r2(game.bellBounce[0]), r2(game.bellBounce[1])],
+    o: game.orders.map(o => ({
+      id: o.id, r: o.recipeId, v: o.vip ? 1 : 0, tl: r1(o.timeLeft), mt: r1(o.maxTime)
+    })),
+    c: game.chefs.map(c => ({
+      x: r1(c.x), y: r1(c.y), vx: r1(c.vx), vy: r1(c.vy),
+      fx: r2(c.facingX), fy: r2(c.facingY), h: c.held,
+      dt: r2(c.dashTimer), wt: r2(c.workTimer), wp: r2(c.walkPhase),
+      bl: c.blinking ? 1 : 0, sx: r2(c.scaleX), sy: r2(c.scaleY),
+      hy: r1(c.hopY), tl: r2(c.tilt || 0)
+    })),
+    s: game.stations.map(st => ({
+      id: st.id, it: st.item, p: r2(st.progress), bp: r2(st.burnProgress), sc: st.stackCount
+    })),
+    rm: {
+      x: r1(roomba.x), y: r1(roomba.y), a: r2(roomba.angle), sp: r2(roomba.spin),
+      it: roomba.item, m: roomba.mode, tt: r2(roomba.turboTimer), lb: r2(roomba.ledBlink)
+    },
+    w: {
+      m: weather.mode, tm: r1(weather.timer), wd: weather.windDir,
+      wx: Math.round(weather.windX), wy: Math.round(weather.windY)
+    },
+    rc: raccoon.active ? {
+      a: 1, ph: raccoon.phase, x: r1(raccoon.x), y: r1(raccoon.y), fx: raccoon.facingX,
+      it: raccoon.stolenItem, st: r2(raccoon.stealTimer), sd: r2(raccoon.stealDuration),
+      hz: r1(raccoon.hopZ), at: r2(raccoon.animT)
+    } : null,
+    ls: laser.active ? {
+      x: r1(laser.x), y: r1(laser.y), tr: laser.trail.map(pt => [Math.round(pt.x), Math.round(pt.y)])
+    } : null,
+    kt: kitten.active ? { x: r1(kitten.x), y: r1(kitten.y), id: kitten.stationId } : null,
+    ti: game.tossedItems.map(it => ({
+      it: it.item, x: r1(it.x), y: r1(it.y), z: r1(it.z), a: r2(it.angle || 0), o: it.ownerIdx
+    })),
+    fi: game.floorItems.map(f => ({ it: f.item, x: r1(f.x), y: r1(f.y), z: r1(f.z) })),
+    sp: game.spills.map(sp => [Math.round(sp.x), Math.round(sp.y)]),
+    bn: game.bannerTimer > 0 ? { ic: dom.eventIcon.textContent, tx: dom.eventText.textContent } : null
+  };
+}
+
+function applyCoopSnapshot(snap) {
+  if (!snap || coopRole !== 'guest') return;
+
+  const scoreDelta = snap.sc - guestPrevScore;
+  const servedDelta = snap.sv - guestPrevServed;
+  if (scoreDelta > 0 && servedDelta > 0) {
+    sfx.playServiceBell(snap.sk >= 3);
+    spawnServeBurst(4.5 * TILE, 1.35 * TILE, scoreDelta >= 60);
+    addPopup(5.0 * TILE, 1.5 * TILE, '+$' + scoreDelta, '#fde047', 1.15);
+  } else if (scoreDelta > 0) {
+    sfx.playCatch();
+  }
+  guestPrevScore = snap.sc;
+  guestPrevServed = snap.sv;
+
+  game.shiftTimer = snap.t;
+  game.score = snap.sc;
+  game.ordersServed = snap.sv;
+  game.streak = snap.sk;
+  game.bestStreak = snap.bs;
+  game.feverTimer = snap.fv;
+  game.screenShake = Math.max(game.screenShake, snap.sh || 0);
+  if (snap.bb) { game.bellBounce[0] = snap.bb[0]; game.bellBounce[1] = snap.bb[1]; }
+
+  if (snap.bn && snap.bn.tx) {
+    if (snap.bn.tx !== guestPrevBanner) {
+      guestPrevBanner = snap.bn.tx;
+      showBanner(snap.bn.ic || '✨', snap.bn.tx, 2.8);
+    }
+  } else {
+    guestPrevBanner = '';
+  }
+
+  // Orders DOM: rebuild only when order IDs/VIP flags change
+  const prevSig = game.orders.map(o => o.id + ':' + (o.vip ? 1 : 0)).join(',');
+  const nextOrders = (snap.o || []).map(o => ({
+    id: o.id, recipeId: o.r, vip: Boolean(o.v), timeLeft: o.tl, maxTime: o.mt
+  }));
+  const nextSig = nextOrders.map(o => o.id + ':' + (o.vip ? 1 : 0)).join(',');
+  game.orders = nextOrders;
+  if (prevSig !== nextSig) renderOrdersDOM();
+  else updateOrderBarsDOM();
+
+  // Chefs (store target pos for smooth frame interpolation)
+  if (snap.c && snap.c.length === 2) {
+    guestTargetChefs = snap.c.map(c => ({ x: c.x, y: c.y }));
+    snap.c.forEach((sc, i) => {
+      const c = game.chefs[i];
+      if (!c) return;
+      if (Math.hypot(sc.x - c.x, sc.y - c.y) > 95) {
+        c.x = sc.x; c.y = sc.y;
+      }
+      c.vx = sc.vx; c.vy = sc.vy;
+      c.facingX = sc.fx; c.facingY = sc.fy;
+      c.held = sc.h;
+      c.dashTimer = sc.dt; c.workTimer = sc.wt; c.walkPhase = sc.wp;
+      c.blinking = Boolean(sc.bl);
+      c.scaleX = sc.sx; c.scaleY = sc.sy;
+      c.hopY = sc.hy; c.tilt = sc.tl;
+    });
+  }
+
+  // Stations
+  if (snap.s) {
+    const byId = new Map(game.stations.map(st => [st.id, st]));
+    for (const ss of snap.s) {
+      const st = byId.get(ss.id);
+      if (!st) continue;
+      st.item = ss.it;
+      st.progress = ss.p;
+      st.burnProgress = ss.bp;
+      st.stackCount = ss.sc;
+    }
+  }
+
+  // Roomba
+  if (snap.rm) {
+    guestTargetRoomba = { x: snap.rm.x, y: snap.rm.y };
+    if (Math.hypot(snap.rm.x - roomba.x, snap.rm.y - roomba.y) > 95) {
+      roomba.x = snap.rm.x; roomba.y = snap.rm.y;
+    }
+    roomba.angle = snap.rm.a;
+    roomba.spin = snap.rm.sp;
+    roomba.item = snap.rm.it;
+    roomba.mode = snap.rm.m;
+    roomba.turboTimer = snap.rm.tt;
+    roomba.ledBlink = snap.rm.lb;
+  }
+
+  // Weather
+  if (snap.w) {
+    weather.mode = snap.w.m;
+    weather.timer = snap.w.tm;
+    weather.windDir = snap.w.wd;
+    weather.windX = snap.w.wx;
+    weather.windY = snap.w.wy;
+  }
+
+  // Raccoon
+  if (snap.rc && snap.rc.a) {
+    raccoon.active = true;
+    raccoon.phase = snap.rc.ph;
+    raccoon.x = snap.rc.x; raccoon.y = snap.rc.y;
+    raccoon.facingX = snap.rc.fx;
+    raccoon.stolenItem = snap.rc.it;
+    raccoon.stealTimer = snap.rc.st;
+    raccoon.stealDuration = snap.rc.sd;
+    raccoon.hopZ = snap.rc.hz;
+    raccoon.animT = snap.rc.at;
+  } else {
+    raccoon.active = false;
+  }
+
+  // Laser & Kitten
+  if (snap.ls) {
+    laser.active = true;
+    laser.x = snap.ls.x; laser.y = snap.ls.y;
+    laser.trail = (snap.ls.tr || []).map(pt => ({ x: pt[0], y: pt[1] }));
+  } else {
+    laser.active = false;
+    laser.trail = [];
+  }
+  if (snap.kt) {
+    kitten.active = true;
+    kitten.x = snap.kt.x; kitten.y = snap.kt.y; kitten.stationId = snap.kt.id;
+  } else {
+    kitten.active = false;
+  }
+
+  game.tossedItems = (snap.ti || []).map(it => ({
+    item: it.it, x: it.x, y: it.y, z: it.z, angle: it.a, ownerIdx: it.o
+  }));
+  game.floorItems = (snap.fi || []).map(f => ({
+    item: f.it, x: f.x, y: f.y, z: f.z, vz: 0, bounce: 0
+  }));
+  game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1] }));
+  game.activeChefIdx = 1; // Always keep Guest locked to P2 Biscuit
 }
 
 // =========================================================================
@@ -1078,7 +1341,18 @@ function performDash(chef) {
 function triggerAction(type) {
   if (game.state !== 'PLAYING') return;
   sfx.unlock();
-  const chef = game.chefs[game.activeChefIdx];
+
+  // Guest (P2 Biscuit): never mutate authoritative state locally — forward action to Host
+  if (coopRole === 'guest') {
+    if (type === 'swap') return;
+    if (coopMod && isCoopRemoteConnected()) coopMod.sendP2Action(type);
+    return;
+  }
+
+  // Host (P1 Mochi): locked to chef 0 during 2P co-op
+  if (coopRole === 'host' && type === 'swap') return;
+
+  const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
   if (!chef) return;
   if (type === 'act') performAct(chef);
   else if (type === 'toss') performToss(chef);
@@ -1221,6 +1495,59 @@ function update(dt) {
     if (game.bannerTimer <= 0) dom.eventBanner.classList.remove('visible');
   }
 
+  // Guest (P2 Biscuit): send input to Host & smoothly render synced state
+  if (coopRole === 'guest') {
+    const mv = getLocalMoveVector();
+    coopInputAccum += dt;
+    const changed = Math.abs(mv.x - lastSentP2.x) > 0.04 || Math.abs(mv.y - lastSentP2.y) > 0.04;
+    if (coopMod && isCoopRemoteConnected() && (coopInputAccum >= 0.05 || changed)) {
+      coopInputAccum = 0;
+      lastSentP2 = { x: mv.x, y: mv.y };
+      coopMod.sendP2Input(mv.x, mv.y);
+    }
+
+    // Smooth positional interpolation for chefs & Roomba
+    const lerp = Math.min(1, dt * 18);
+    if (guestTargetChefs) {
+      for (let i = 0; i < 2; i++) {
+        const c = game.chefs[i];
+        const t = guestTargetChefs[i];
+        if (c && t) {
+          c.x += (t.x - c.x) * lerp;
+          c.y += (t.y - c.y) * lerp;
+        }
+      }
+    }
+    if (guestTargetRoomba) {
+      roomba.x += (guestTargetRoomba.x - roomba.x) * lerp;
+      roomba.y += (guestTargetRoomba.y - roomba.y) * lerp;
+    }
+
+    for (let i = game.particles.length - 1; i >= 0; i--) {
+      const p = game.particles[i];
+      if (p.drag) {
+        const damp = Math.exp(-p.drag * dt);
+        p.vx *= damp; p.vy *= damp;
+      }
+      if (p.gravity) p.vy += p.gravity * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.grow) p.size += p.grow * dt;
+      if (p.spinVel) p.spin = (p.spin || 0) + p.spinVel * dt;
+      p.life -= dt;
+      if (p.life <= 0) game.particles.splice(i, 1);
+    }
+    for (let i = game.popups.length - 1; i >= 0; i--) {
+      const pop = game.popups[i];
+      pop.y -= 28 * dt; pop.life -= dt;
+      if (pop.life <= 0) game.popups.splice(i, 1);
+    }
+
+    game.activeChefIdx = 1;
+    if (game.chefs[1]) dom.actLabel.textContent = getContextActLabel(game.chefs[1]);
+    updateHUD();
+    return;
+  }
+
   game.shiftTimer -= dt;
   if (game.shiftTimer <= 0) {
     game.shiftTimer = 0;
@@ -1231,32 +1558,40 @@ function update(dt) {
   if (game.feverTimer > 0) game.feverTimer = Math.max(0, game.feverTimer - dt);
   const cookSpeedMult = game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0;
 
-  // Chef Movement & Solo Auto-Assist
+  // Chef Movement (Host=P1 + remote P2 in co-op, or Solo + auto-assist)
   const mv = getLocalMoveVector();
-  moveChef(game.chefs[game.activeChefIdx], mv.x, mv.y, dt);
-  const idleChef = game.chefs[game.activeChefIdx === 0 ? 1 : 0];
-  moveChef(idleChef, 0, 0, dt);
+  const remoteP2Active = coopRole === 'host' && isCoopRemoteConnected();
+  if (remoteP2Active) {
+    game.activeChefIdx = 0;
+    moveChef(game.chefs[0], mv.x, mv.y, dt);
+    const ri = coopMod.getRemoteInput();
+    moveChef(game.chefs[1], ri.mx, ri.my, dt);
+  } else {
+    moveChef(game.chefs[game.activeChefIdx], mv.x, mv.y, dt);
+    const idleChef = game.chefs[game.activeChefIdx === 0 ? 1 : 0];
+    moveChef(idleChef, 0, 0, dt);
 
-  const nearSt = idleChef.autoStationId
-    ? game.stations.find(x => x.id === idleChef.autoStationId)
-    : findTargetStation(idleChef);
-  if (nearSt && !idleChef.held) {
-    if (nearSt.type === 'chop' && (nearSt.item === 'salmon_raw' || nearSt.item === 'tuna_raw')) {
-      nearSt.progress += 0.45 * cookSpeedMult * dt;
-      idleChef.workTimer = 0.2;
-      if (nearSt.progress >= 1) {
-        nearSt.item = nearSt.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
-        nearSt.progress = 0;
-        idleChef.autoStationId = null;
-      }
-    } else if (nearSt.type === 'sink' && nearSt.stackCount > 0) {
-      nearSt.progress += 0.45 * cookSpeedMult * dt;
-      idleChef.workTimer = 0.2;
-      if (nearSt.progress >= 1) {
-        nearSt.progress = 0; nearSt.stackCount--;
-        const ps = game.stations.find(x => x.type === 'plate_stack');
-        if (ps) ps.stackCount++;
-        if (nearSt.stackCount <= 0) idleChef.autoStationId = null;
+    const nearSt = idleChef.autoStationId
+      ? game.stations.find(x => x.id === idleChef.autoStationId)
+      : findTargetStation(idleChef);
+    if (nearSt && !idleChef.held) {
+      if (nearSt.type === 'chop' && (nearSt.item === 'salmon_raw' || nearSt.item === 'tuna_raw')) {
+        nearSt.progress += 0.45 * cookSpeedMult * dt;
+        idleChef.workTimer = 0.2;
+        if (nearSt.progress >= 1) {
+          nearSt.item = nearSt.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
+          nearSt.progress = 0;
+          idleChef.autoStationId = null;
+        }
+      } else if (nearSt.type === 'sink' && nearSt.stackCount > 0) {
+        nearSt.progress += 0.45 * cookSpeedMult * dt;
+        idleChef.workTimer = 0.2;
+        if (nearSt.progress >= 1) {
+          nearSt.progress = 0; nearSt.stackCount--;
+          const ps = game.stations.find(x => x.type === 'plate_stack');
+          if (ps) ps.stackCount++;
+          if (nearSt.stackCount <= 0) idleChef.autoStationId = null;
+        }
       }
     }
   }
@@ -1624,6 +1959,14 @@ function update(dt) {
     if (pop.life <= 0) game.popups.splice(i, 1);
   }
 
+  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+    coopSyncAccum += dt;
+    if (coopSyncAccum >= 0.05) {
+      coopSyncAccum = 0;
+      coopMod.sendStateSync(buildCoopSnapshot());
+    }
+  }
+
   const myChef = game.chefs[game.activeChefIdx];
   if (myChef) dom.actLabel.textContent = getContextActLabel(myChef);
   updateHUD();
@@ -1829,16 +2172,61 @@ function gameLoop(now) {
 // =========================================================================
 // MENU & OVERLAY HANDLERS (100% RESPONSIVE ON TOUCH & CLICK)
 // =========================================================================
+function leaveCoopIfActive() {
+  if (coopMod) coopMod.disconnectCoop();
+  coopRole = null;
+  guestTargetChefs = null;
+  guestTargetRoomba = null;
+  updateCoopHudBadge();
+  updateSwapBadge();
+}
+
 document.getElementById('btn-open-bistro').addEventListener('click', () => {
+  sfx.unlock();
   enterFullscreenAndLock();
+  leaveCoopIfActive();
   startService(game.selectedLevelIdx);
 });
 
 function openCoop() {
   sfx.unlock();
   enterFullscreenAndLock();
-  import('./coop.js').then(({ openCoopModal }) => {
-    openCoopModal(startService);
+  import('./coop.js').then((mod) => {
+    coopMod = mod;
+    mod.openCoopModal(startService, {
+      onRoleChange: (role) => {
+        coopRole = role;
+        updateCoopHudBadge();
+        updateSwapBadge();
+      },
+      onRemoteAction: (action) => {
+        if (coopRole !== 'host' || game.state !== 'PLAYING') return;
+        const p2 = game.chefs[1];
+        if (!p2) return;
+        if (action === 'act') performAct(p2);
+        else if (action === 'toss') performToss(p2);
+        else if (action === 'dash') performDash(p2);
+      },
+      onStateSync: (snap) => {
+        applyCoopSnapshot(snap);
+      },
+      onGameOver: (msg) => {
+        if (coopRole !== 'guest') return;
+        setGameState('SUMMARY');
+        sfx.playServiceBell(true);
+        if (typeof msg.score === 'number') game.score = msg.score;
+        if (typeof msg.ordersServed === 'number') game.ordersServed = msg.ordersServed;
+        if (typeof msg.bestStreak === 'number') game.bestStreak = msg.bestStreak;
+        const st = typeof msg.stars === 'number' ? msg.stars : 0;
+        if (st > game.levelStars[game.selectedLevelIdx]) game.levelStars[game.selectedLevelIdx] = st;
+        showSummaryOverlay(st);
+      },
+      onDisconnect: (reason) => {
+        showBanner('📡', reason || 'Co-op connection lost.', 4.0);
+      }
+    });
+  }).catch(() => {
+    showBanner('⚠️', 'Could not open 2P Co-op module.', 3.0);
   });
 }
 document.getElementById('btn-coop').addEventListener('click', openCoop);
@@ -1850,6 +2238,7 @@ document.getElementById('btn-fullscreen').addEventListener('click', () => {
 });
 
 document.getElementById('btn-menu').addEventListener('click', () => {
+  leaveCoopIfActive();
   setGameState('TITLE');
   dom.hud.classList.add('dimmed');
   renderLevels();
@@ -1857,11 +2246,22 @@ document.getElementById('btn-menu').addEventListener('click', () => {
 });
 
 document.getElementById('btn-play-again').addEventListener('click', () => {
+  sfx.unlock();
   enterFullscreenAndLock();
+  if (coopRole === 'guest') {
+    showBanner('⏳', 'Waiting for Host (P1) to start next shift...', 3.0);
+    return;
+  }
+  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+    coopMod.sendStartGame(game.selectedLevelIdx);
+    startService(game.selectedLevelIdx, { role: 'host' });
+    return;
+  }
   startService(game.selectedLevelIdx);
 });
 
 document.getElementById('btn-back-levels').addEventListener('click', () => {
+  leaveCoopIfActive();
   setGameState('TITLE');
   dom.summaryOverlay.classList.add('hidden');
   dom.hud.classList.add('dimmed');

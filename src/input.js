@@ -42,8 +42,10 @@ export function updateLayoutAndCanvas() {
   layout.shellW = window.innerWidth;
   layout.shellH = window.innerHeight;
   const rightW = Math.max(128, Math.min(168, Math.round(layout.shellW * 0.17)));
-  layout.stageW = Math.max(200, layout.shellW - rightW - 4);
-  layout.stageH = Math.max(160, layout.shellH - HUD_HEIGHT - 4);
+  const measuredW = dom.mainStageEl ? dom.mainStageEl.clientWidth : 0;
+  const measuredH = dom.mainStageEl ? dom.mainStageEl.clientHeight : 0;
+  layout.stageW = Math.max(200, measuredW > 0 ? measuredW : (layout.shellW - rightW - 4));
+  layout.stageH = Math.max(160, measuredH > 0 ? measuredH : (layout.shellH - HUD_HEIGHT - 4));
 
   layout.dpr = Math.min(window.devicePixelRatio || 1, 2);
   dom.canvas.width = Math.floor(layout.stageW * layout.dpr);
@@ -68,28 +70,24 @@ export function tryNativeLandscapeLock() {
   } catch (_) {}
 }
 
+// Fire-and-forget: never block or delay UI taps (e.g. iOS Safari lacks requestFullscreen)
 export function enterFullscreenAndLock() {
-  const el = document.documentElement;
   try {
     if (isFullscreenActive()) {
       tryNativeLandscapeLock();
-      return Promise.resolve();
+      return;
     }
+    const el = document.documentElement;
     const req = el && (el.requestFullscreen || el.webkitRequestFullscreen);
-    if (typeof req !== 'function') return Promise.resolve();
+    if (typeof req !== 'function') return;
 
     const res = req.call(el);
     if (res && typeof res.then === 'function') {
-      return res
-        .then(() => {
-          tryNativeLandscapeLock();
-        })
-        .catch(() => {});
+      res.then(() => { tryNativeLandscapeLock(); }).catch(() => {});
+    } else {
+      tryNativeLandscapeLock();
     }
-    return Promise.resolve();
-  } catch (_) {
-    return Promise.resolve();
-  }
+  } catch (_) {}
 }
 
 export function toggleFullscreenAndLock() {
@@ -101,9 +99,9 @@ export function toggleFullscreenAndLock() {
         if (res && typeof res.catch === 'function') res.catch(() => {});
       }
     } catch (_) {}
-    return Promise.resolve();
+    return;
   }
-  return enterFullscreenAndLock();
+  enterFullscreenAndLock();
 }
 
 function updateFullscreenButton() {

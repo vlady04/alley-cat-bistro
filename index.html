@@ -119,15 +119,17 @@
       <div class="modal-card compact">
         <div class="title-main" style="font-size:22px;">2-PHONE CO-OP</div>
         <div class="subtitle">P1: Mochi (Calico) &amp; P2: Biscuit (Black Cat)</div>
+        <div id="coop-role-badge" class="coop-role-badge hidden"></div>
         <div id="coop-code-display" class="coop-code-box" style="display:none;">CATS</div>
-        <div id="coop-status" style="font-size:12px;color:#44403c;margin-bottom:8px;">
+        <div id="coop-status" class="coop-status-box">
           Create a 4-letter Room Code on Phone 1, or join your partner's kitchen on Phone 2.
         </div>
-        <button class="primary-btn" id="btn-create-room" type="button" style="width:100%;">CREATE ROOM (P1: CALICO)</button>
+        <button class="primary-btn" id="btn-create-room" type="button" style="width:100%;">CREATE ROOM (P1: MOCHI)</button>
         <div class="coop-input-row">
-          <input type="text" id="input-room-code" class="code-input" maxlength="4" placeholder="CODE" autocomplete="off" />
+          <input type="text" id="input-room-code" class="code-input" maxlength="4" placeholder="CODE" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="go" />
           <button class="primary-btn" id="btn-join-room" type="button" style="flex:0 0 auto;padding:8px 16px;font-size:14px;">JOIN (P2)</button>
         </div>
+        <button class="primary-btn coop-start-btn hidden" id="btn-start-coop" type="button" disabled style="width:100%;margin-top:8px;">WAITING FOR P2...</button>
         <button class="secondary-btn" id="btn-close-coop" type="button" style="width:100%;margin-top:8px;">CLOSE</button>
       </div>
     </div>
