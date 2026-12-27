@@ -6,7 +6,8 @@ import {
 } from './levels.js';
 import { sfx, vibrate } from './audio.js';
 import {
-  dom, layout, game, clouds, patrons, roomba, laser, kitten,
+  dom, layout, game, clouds, patrons, roomba, laser, kitten, weather, raccoon,
+  resetWeather, resetRaccoon,
   spawnParticles, pushParticle, spawnServeBurst, addShake, addPopup, showBanner, updateHUD
 } from './state.js';
 import {
@@ -16,7 +17,8 @@ import {
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
   drawTwilightSkyAndPatrons, drawWoodDeck, drawItemIcon,
-  drawStations, drawStringLights
+  drawStations, drawStringLights, drawAimReticle,
+  drawWeatherEffects, drawWeatherIndicator, drawRaccoon
 } from './kitchen.js';
 import { getMiniChibiSVG, createChef, drawChef } from './cats.js';
 import {
@@ -133,6 +135,7 @@ function startService(lvlIdx) {
   game.orderSpawnTimer = 1.4;
   game.dirtyReturnTimers = [];
   game.tossedItems = [];
+  game.floorItems = [];
   game.particles = [];
   game.popups = [];
   game.spills = [];
@@ -145,6 +148,8 @@ function startService(lvlIdx) {
   kitten.active = false;
   kitten.cooldown = 16;
 
+  resetWeather(lvlIdx >= 1);
+  resetRaccoon();
   resetRoomba();
 
   if (game.level.customStations) {
@@ -192,15 +197,383 @@ function endService() {
 }
 
 // =========================================================================
+// CATCH & DROP, WEATHER EVENTS & ALLEY RACCOON THIEVES
+// =========================================================================
+function dropItemToFloor(item, x, y, initialVz = 140) {
+  const pt = { x, y, radius: 14 };
+  for (let pass = 0; pass < 2; pass++) {
+    for (const s of game.stations) resolveCircleRect(pt, s);
+    pt.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, pt.x));
+    pt.y = Math.max(2 * TILE + 18, Math.min(WORLD_H - TILE - 18, pt.y));
+  }
+  game.floorItems.push({ item, x: pt.x, y: pt.y, z: 10, vz: initialVz, bounce: 0.45 });
+}
+
+function findNearbyFloorItem(chef) {
+  let best = null, bestD = 50;
+  for (let i = 0; i < game.floorItems.length; i++) {
+    const f = game.floorItems[i];
+    const d = Math.hypot(chef.x - f.x, chef.y - f.y);
+    if (d < bestD) { bestD = d; best = { idx: i, item: f }; }
+  }
+  return best;
+}
+
+function resolveStationLanding(item, tx, ty) {
+  let best = null, bestD = 54;
+  for (const s of game.stations) {
+    const d = Math.hypot(tx - (s.x + TILE / 2), ty - (s.y + TILE / 2));
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  if (!best) return null;
+
+  // Priority smart landings
+  if (best.type === 'chop' && !best.item && (item === 'salmon_raw' || item === 'tuna_raw')) {
+    return { station: best, kind: 'good', action: 'place_chop' };
+  }
+  if (best.type === 'grill' && !best.item && item === 'salmon_sliced') {
+    return { station: best, kind: 'good', action: 'start_grill' };
+  }
+  if (best.type === 'steam' && !best.item && item === 'milk_cup') {
+    return { station: best, kind: 'good', action: 'start_steam' };
+  }
+  if (best.type === 'grill' && item === 'plate_clean' && best.item === 'salmon_grilled') {
+    return { station: best, kind: 'good', action: 'plate_salmon' };
+  }
+  if (best.type === 'counter' || best.type === 'chop') {
+    if ((item === 'herb' && best.item === 'tuna_diced') || (item === 'tuna_diced' && best.item === 'herb')) {
+      return { station: best, kind: 'good', action: 'make_tartare' };
+    }
+    if ((item === 'plate_clean' && (best.item === 'salmon_grilled' || best.item === 'tartare_ready')) ||
+        (best.item === 'plate_clean' && (item === 'salmon_grilled' || item === 'tartare_ready'))) {
+      const next = (item === 'salmon_grilled' || best.item === 'salmon_grilled') ? 'plate_salmon' : 'plate_tartare';
+      return { station: best, kind: 'good', action: next };
+    }
+    if (!best.item) {
+      return { station: best, kind: 'neutral', action: 'place' };
+    }
+  }
+  return null;
+}
+
+function applyStationLanding(landing, item) {
+  const s = landing.station;
+  if (landing.action === 'place_chop' || landing.action === 'place') {
+    s.item = item; s.progress = 0;
+    sfx.playPop();
+  } else if (landing.action === 'start_grill') {
+    s.item = 'salmon_sliced'; s.progress = 0; s.burnProgress = 0;
+    sfx.playSizzle();
+    spawnParticles(s.x + TILE / 2, s.y + 16, '#fdba74', 7, 80, 3.0, { upBias: 28, drag: 2.2 });
+    addPopup(s.x + TILE / 2, s.y + 6, 'SIZZLE!', '#fb923c', 0.95);
+  } else if (landing.action === 'start_steam') {
+    s.item = 'milk_cup'; s.progress = 0;
+    sfx.playSteam();
+    spawnParticles(s.x + TILE / 2, s.y + 16, 'rgba(255,252,245,0.82)', 6, 55, 4.2, { kind: 'steam', upBias: 32, grow: 5 });
+    addPopup(s.x + TILE / 2, s.y + 6, 'STEAMING!', '#bae6fd', 0.95);
+  } else if (landing.action === 'make_tartare') {
+    s.item = 'tartare_ready'; s.progress = 0;
+    sfx.playPop();
+    spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#34d399', 8, 95, 3.6, { kind: 'sparkle', upBias: 20, drag: 2.4 });
+    addPopup(s.x + TILE / 2, s.y + 6, 'COMBINED!', '#34d399', 1.0);
+  } else if (landing.action === 'plate_salmon' || landing.action === 'plate_tartare') {
+    s.item = landing.action; s.progress = 0; s.burnProgress = 0;
+    sfx.playPop();
+    spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fde047', 7, 95, 4.4, { kind: 'sparkle', upBias: 20, drag: 2.4 });
+    addPopup(s.x + TILE / 2, s.y + 6, 'PLATED!', '#fde047', 1.0);
+  }
+}
+
+function computeAimPreview(chef) {
+  if (!chef || !chef.held) return null;
+  const meta = ITEM_META[chef.held];
+  if (!meta || !meta.raw) return null;
+
+  let sx = chef.x, sy = chef.y;
+  let vx = chef.facingX * 370, vy = chef.facingY * 370;
+  let z = 14, vz = 225;
+  const partner = game.chefs[chef.idx === 0 ? 1 : 0];
+  const points = [];
+  const stepDt = 0.04;
+
+  for (let step = 0; step < 24; step++) {
+    points.push({ x: sx, y: sy, z: Math.max(0, z) });
+    if (partner && !partner.held && Math.hypot(sx - partner.x, sy - partner.y) < 38) {
+      return { points, x: partner.x, y: partner.y, mode: 'catch', station: null, kind: 'good' };
+    }
+    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(sx - raccoon.x, sy - raccoon.y) < 42) {
+      return { points, x: raccoon.x, y: raccoon.y, mode: 'raccoon', station: null, kind: 'good' };
+    }
+    vx += weather.windX * stepDt;
+    vy += weather.windY * stepDt;
+    sx += vx * stepDt;
+    sy += vy * stepDt;
+    z += vz * stepDt;
+    vz -= 780 * stepDt;
+    if (z <= 0) break;
+  }
+
+  points.push({ x: sx, y: sy, z: 0 });
+  const landing = resolveStationLanding(chef.held, sx, sy);
+  if (landing) {
+    return {
+      points,
+      x: landing.station.x + TILE / 2,
+      y: landing.station.y + TILE / 2,
+      mode: 'station',
+      station: landing.station,
+      kind: landing.kind
+    };
+  }
+  const dropPt = { x: sx, y: sy, radius: 14 };
+  for (let pass = 0; pass < 2; pass++) {
+    for (const s of game.stations) resolveCircleRect(dropPt, s);
+    dropPt.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, dropPt.x));
+    dropPt.y = Math.max(2 * TILE + 18, Math.min(WORLD_H - TILE - 18, dropPt.y));
+  }
+  return { points, x: dropPt.x, y: dropPt.y, mode: 'floor', station: null, kind: 'neutral' };
+}
+
+function updateWeather(dt) {
+  if (weather.mode === 'CLEAR') {
+    if (weather.eventsLeft > 0) {
+      weather.nextEventTimer -= dt;
+      if (weather.nextEventTimer <= 0) {
+        weather.eventsLeft--;
+        weather.mode = weather.nextMode;
+        weather.nextMode = weather.mode === 'WIND_GUST' ? 'LIGHT_RAIN' : 'WIND_GUST';
+        weather.timer = weather.duration;
+        weather.nextEventTimer = 30 + Math.random() * 12;
+
+        if (weather.mode === 'WIND_GUST') {
+          weather.windDir = Math.random() < 0.5 ? 1 : -1;
+          weather.windX = weather.windDir * 170;
+          weather.windY = (Math.random() - 0.5) * 44;
+          weather.streaks = Array.from({ length: 14 }, () => ({
+            x: Math.random() * WORLD_W,
+            y: Math.random() * WORLD_H,
+            len: 36 + Math.random() * 38,
+            spd: 340 + Math.random() * 180
+          }));
+          const leafColors = ['#f59e0b', '#84cc16', '#ea580c', '#fcd34d'];
+          weather.leaves = Array.from({ length: 9 }, (_, i) => ({
+            x: Math.random() * WORLD_W,
+            y: Math.random() * WORLD_H,
+            spd: 120 + Math.random() * 90,
+            rot: Math.random() * Math.PI * 2,
+            rotSpd: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4),
+            sz: 4 + Math.random() * 2.5,
+            ph: Math.random() * Math.PI * 2,
+            color: leafColors[i % leafColors.length]
+          }));
+          sfx.playWindWhoosh();
+          showBanner('💨', 'WIND GUST! THROWS CURVE ' + (weather.windDir > 0 ? 'RIGHT →' : '← LEFT'), 3.2);
+        } else {
+          weather.windX = 0;
+          weather.windY = 0;
+          weather.drops = Array.from({ length: 34 }, () => ({
+            x: Math.random() * WORLD_W,
+            y: Math.random() * WORLD_H,
+            len: 11 + Math.random() * 9,
+            spd: 360 + Math.random() * 140
+          }));
+          weather.splashes = [];
+          sfx.playRainCue();
+          showBanner('🌧️', 'LIGHT RAIN! SLIPPERY DECK • 25% SLOWER BURN', 3.2);
+        }
+      }
+    }
+    return;
+  }
+
+  weather.timer -= dt;
+  if (weather.mode === 'WIND_GUST') {
+    for (const s of weather.streaks) {
+      s.x += s.spd * weather.windDir * dt;
+      s.y += s.spd * 0.14 * dt;
+      if (weather.windDir > 0 && s.x > WORLD_W + 60) { s.x = -60; s.y = Math.random() * WORLD_H; }
+      else if (weather.windDir < 0 && s.x < -60) { s.x = WORLD_W + 60; s.y = Math.random() * WORLD_H; }
+    }
+    for (const lv of weather.leaves) {
+      lv.x += lv.spd * weather.windDir * dt;
+      lv.y += (24 + Math.sin(game.totalTime * 3.5 + lv.ph) * 28) * dt;
+      lv.rot += lv.rotSpd * dt;
+      if (weather.windDir > 0 && lv.x > WORLD_W + 30) { lv.x = -24; lv.y = Math.random() * (WORLD_H - 40); }
+      else if (weather.windDir < 0 && lv.x < -30) { lv.x = WORLD_W + 24; lv.y = Math.random() * (WORLD_H - 40); }
+    }
+  } else if (weather.mode === 'LIGHT_RAIN') {
+    for (const d of weather.drops) {
+      d.x -= 85 * dt;
+      d.y += d.spd * dt;
+      if (d.y > WORLD_H + 10) {
+        if (weather.splashes.length < 14 && Math.random() < 0.32 && d.y > TILE) {
+          weather.splashes.push({
+            x: 20 + Math.random() * (WORLD_W - 40),
+            y: TILE + 24 + Math.random() * (WORLD_H - TILE - 48),
+            life: 0.32,
+            maxLife: 0.32
+          });
+        }
+        d.y = -12 - Math.random() * 40;
+        d.x = Math.random() * (WORLD_W + 100);
+      }
+    }
+    for (let i = weather.splashes.length - 1; i >= 0; i--) {
+      weather.splashes[i].life -= dt;
+      if (weather.splashes[i].life <= 0) weather.splashes.splice(i, 1);
+    }
+  }
+
+  if (weather.timer <= 0) {
+    weather.mode = 'CLEAR';
+    weather.timer = 0;
+    weather.windX = 0;
+    weather.windY = 0;
+    weather.streaks = [];
+    weather.leaves = [];
+    weather.drops = [];
+    weather.splashes = [];
+  }
+}
+
+function scareRaccoon() {
+  if (!raccoon.active || raccoon.phase === 'ESCAPE') return;
+  if (raccoon.stolenItem) {
+    dropItemToFloor(raccoon.stolenItem, raccoon.x, raccoon.y, 160);
+    raccoon.stolenItem = null;
+  }
+  raccoon.phase = 'ESCAPE';
+  raccoon.scared = true;
+  raccoon.hopZ = 9;
+  game.score += 15;
+  sfx.playCatch();
+  vibrate([10, 14, 18]);
+  addShake(2.2);
+  spawnParticles(raccoon.x, raccoon.y - 8, '#fde047', 10, 130, 5.2, { kind: 'sparkle', upBias: 24, drag: 2.3 });
+  addPopup(raccoon.x, raccoon.y - 26, 'SHOO BONUS +$15!', '#fde047', 1.12);
+  updateHUD();
+}
+
+function updateRaccoon(dt) {
+  if (game.selectedLevelIdx < 1) return;
+
+  if (!raccoon.active) {
+    raccoon.cooldown -= dt;
+    if (raccoon.cooldown <= 0) {
+      const cands = game.stations.filter(s => s.type === 'counter' && s.item && s.item !== 'burnt');
+      if (cands.length === 0) {
+        raccoon.cooldown = 3.5;
+        return;
+      }
+      const pick = cands[Math.floor(Math.random() * cands.length)];
+      // Approach point adjacent to the counter inside walkable space
+      let tx = pick.x + TILE / 2;
+      let ty = pick.y + TILE + 18;
+      if (pick.row >= 5) ty = pick.y - 18;
+      else if (pick.row === 1) ty = pick.y + TILE + 18;
+      tx = Math.max(TILE + 20, Math.min(WORLD_W - TILE - 20, tx));
+      ty = Math.max(2 * TILE + 20, Math.min(WORLD_H - TILE - 20, ty));
+
+      const fromLeft = tx < WORLD_W / 2;
+      raccoon.active = true;
+      raccoon.phase = 'CLIMB_IN';
+      raccoon.scared = false;
+      raccoon.stolenItem = null;
+      raccoon.targetStationId = pick.id;
+      raccoon.targetX = tx;
+      raccoon.targetY = ty;
+      raccoon.x = fromLeft ? -34 : WORLD_W + 34;
+      raccoon.y = Math.max(2.3 * TILE, Math.min(5.2 * TILE, ty));
+      raccoon.exitX = fromLeft ? -48 : WORLD_W + 48;
+      raccoon.exitY = raccoon.y;
+      raccoon.facingX = fromLeft ? 1 : -1;
+      raccoon.stealTimer = 0;
+      raccoon.animT = 0;
+      raccoon.hopZ = 0;
+      sfx.playRaccoonWarning();
+      showBanner('🦝', 'ALLEY RACCOON! SHOO IT FOR +$15!', 2.8);
+    }
+    return;
+  }
+
+  raccoon.animT += dt;
+  if (raccoon.hopZ > 0) raccoon.hopZ = Math.max(0, raccoon.hopZ - dt * 36);
+
+  // Chef proximity / dash counterplay
+  if (raccoon.phase !== 'ESCAPE') {
+    for (const c of game.chefs) {
+      const triggerR = c.dashTimer > 0 ? 74 : 54;
+      if (Math.hypot(c.x - raccoon.x, c.y - raccoon.y) < triggerR) {
+        scareRaccoon();
+        break;
+      }
+    }
+  }
+
+  const targetSt = game.stations.find(s => s.id === raccoon.targetStationId);
+
+  if (raccoon.phase === 'CLIMB_IN') {
+    if (!targetSt || !targetSt.item || targetSt.item === 'burnt') {
+      raccoon.phase = 'ESCAPE';
+      return;
+    }
+    const dx = raccoon.targetX - raccoon.x;
+    const dy = raccoon.targetY - raccoon.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    raccoon.facingX = dx >= 0 ? 1 : -1;
+    if (dist < 10) {
+      raccoon.phase = 'STEALING';
+      raccoon.stealTimer = 0;
+    } else {
+      raccoon.x += (dx / dist) * 88 * dt;
+      raccoon.y += (dy / dist) * 88 * dt;
+    }
+  } else if (raccoon.phase === 'STEALING') {
+    if (!targetSt || !targetSt.item || targetSt.item === 'burnt') {
+      raccoon.phase = 'ESCAPE';
+      return;
+    }
+    raccoon.stealTimer += dt;
+    if (raccoon.stealTimer >= raccoon.stealDuration) {
+      const stolen = targetSt.item;
+      targetSt.item = null;
+      raccoon.stolenItem = stolen;
+      raccoon.phase = 'ESCAPE';
+      const meta = ITEM_META[stolen];
+      const itemLabel = meta ? meta.name.toUpperCase() : 'ITEM';
+      sfx.playRaccoonLaugh();
+      addPopup(raccoon.x, raccoon.y - 26, '-' + itemLabel + '!', '#f06565', 1.1);
+      spawnParticles(targetSt.x + TILE / 2, targetSt.y + TILE / 2, '#9ca3af', 8, 95, 3.6, { kind: 'puff', drag: 2.8 });
+    }
+  } else if (raccoon.phase === 'ESCAPE') {
+    const dx = raccoon.exitX - raccoon.x;
+    const dy = raccoon.exitY - raccoon.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    raccoon.facingX = dx >= 0 ? 1 : -1;
+    const escSpd = raccoon.scared ? 225 : 145;
+    raccoon.x += (dx / dist) * escSpd * dt;
+    raccoon.y += (dy / dist) * escSpd * dt;
+    if (dist < 14 || raccoon.x < -42 || raccoon.x > WORLD_W + 42) {
+      raccoon.active = false;
+      raccoon.stolenItem = null;
+      raccoon.scared = false;
+      raccoon.cooldown = 25 + Math.random() * 15;
+    }
+  }
+}
+
+// =========================================================================
 // STATION INTERACTIONS (ACT, TOSS, DASH, SWAP)
 // =========================================================================
 function getContextActLabel(chef) {
   if (laser.active && Math.hypot(chef.x - laser.x, chef.y - laser.y) < 58) return 'POUNCE';
   if (kitten.active && Math.hypot(chef.x - kitten.x, chef.y - kitten.y) < 64) return 'PET';
+  if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(chef.x - raccoon.x, chef.y - raccoon.y) < 68) return 'SHOO';
   if (isRoombaTargeted(chef)) {
     const rLabel = getRoombaActionLabel(chef);
     if (rLabel) return rLabel;
   }
+  if (!chef.held && findNearbyFloorItem(chef)) return 'GRAB';
   const s = findTargetStation(chef);
   if (!s) return 'ACT';
   if (s.type === 'window' && (chef.held === 'plate_salmon' || chef.held === 'plate_tartare' || chef.held === 'milk_warm')) return 'SERVE';
@@ -215,6 +588,12 @@ function getContextActLabel(chef) {
 
 function performAct(chef) {
   chef.autoStationId = null;
+
+  // 0. Shoo Alley Raccoon if within reach (+$15)
+  if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(chef.x - raccoon.x, chef.y - raccoon.y) < 68) {
+    scareRaccoon();
+    return;
+  }
 
   // 1. Pounce on Stray Laser Pointer (+$15)
   if (laser.active && Math.hypot(chef.x - laser.x, chef.y - laser.y) < 58) {
@@ -244,6 +623,18 @@ function performAct(chef) {
 
   // 3. Direct Helper Roomba Interaction (Grab, Place/Ferry, Combine, Boop Turbo)
   if (handleRoombaAct(chef)) return;
+
+  // 3.5. Pick up dropped floor item
+  if (!chef.held) {
+    const floorHit = findNearbyFloorItem(chef);
+    if (floorHit) {
+      chef.held = floorHit.item.item;
+      game.floorItems.splice(floorHit.idx, 1);
+      chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80;
+      sfx.playPop();
+      return;
+    }
+  }
 
   const s = findTargetStation(chef);
   if (!s) return;
@@ -551,8 +942,16 @@ function moveChef(chef, dx, dy, dt) {
     }
   }
 
-  chef.vx = chef.dashTimer > 0 ? chef.facingX * baseSpd : dx * baseSpd;
-  chef.vy = chef.dashTimer > 0 ? chef.facingY * baseSpd : dy * baseSpd;
+  const targetVx = chef.dashTimer > 0 ? chef.facingX * baseSpd : dx * baseSpd;
+  const targetVy = chef.dashTimer > 0 ? chef.facingY * baseSpd : dy * baseSpd;
+  if (weather.mode === 'LIGHT_RAIN' && chef.dashTimer <= 0) {
+    const grip = 1 - Math.exp(-7.5 * dt);
+    chef.vx += (targetVx - chef.vx) * grip;
+    chef.vy += (targetVy - chef.vy) * grip;
+  } else {
+    chef.vx = targetVx;
+    chef.vy = targetVy;
+  }
   const intendedX = chef.x + chef.vx * dt;
   const intendedY = chef.y + chef.vy * dt;
   chef.x = intendedX;
@@ -651,7 +1050,9 @@ function update(dt) {
     }
   }
 
-  // Helper Roomba & Floor Crumbs
+  // Helper Roomba, Weather Events, Alley Raccoon Thieves & Floor Crumbs
+  updateWeather(dt);
+  updateRaccoon(dt);
   updateRoomba(dt);
   game.spillTimer -= dt;
   if (game.spillTimer <= 0 && game.spills.length < 3) {
@@ -738,7 +1139,7 @@ function update(dt) {
           spawnParticles(s.x + TILE / 2, s.y + 12, '#fde047', 8, 120, 5.2, { kind: 'sparkle', upBias: 28, drag: 2.2 });
         }
       } else if (s.item === 'salmon_grilled') {
-        s.burnProgress += dt / 9.0;
+        s.burnProgress += (dt * (weather.mode === 'LIGHT_RAIN' ? 0.75 : 1.0)) / 9.0;
         if (Math.random() < dt * (s.burnProgress > 0.4 ? 8 : 3.2)) {
           const isWarn = s.burnProgress > 0.4;
           spawnParticles(
@@ -790,26 +1191,41 @@ function update(dt) {
     }
   }
 
-  // Tossed Flying Ingredients (smooth parabolic arc + spin rotation)
+  // Tossed Flying Ingredients (wind curve, smooth parabolic arc, smart landing & safe drop)
   for (let i = game.tossedItems.length - 1; i >= 0; i--) {
     const t = game.tossedItems[i];
+    t.vx += weather.windX * dt;
+    t.vy += weather.windY * dt;
     t.x += t.vx * dt;
     t.y += t.vy * dt;
     t.z += t.vz * dt;
     t.vz -= 780 * dt;
     t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 9.5) * dt;
 
+    // Mid-Air Cat Catch
     const partner = game.chefs[t.ownerIdx === 0 ? 1 : 0];
-    if (partner && !partner.held && Math.hypot(t.x - partner.x, t.y - partner.y) < 34) {
+    if (partner && !partner.held && Math.hypot(t.x - partner.x, t.y - partner.y) < 38) {
       partner.held = t.item;
-      partner.scaleX = 0.86; partner.scaleY = 1.17; partner.hopVy = -92;
-      sfx.playPop();
-      spawnParticles(partner.x, partner.y - 8, '#99f6e4', 6, 85, 4.4, { kind: 'sparkle', upBias: 20, drag: 2.5 });
-      addPopup(partner.x, partner.y - 26, 'CAUGHT!', '#2ec4b6', 1.0);
+      partner.scaleX = 0.84; partner.scaleY = 1.18; partner.hopVy = -98;
+      sfx.playCatch();
+      vibrate(10);
+      spawnParticles(partner.x, partner.y - 8, '#99f6e4', 7, 92, 4.6, { kind: 'sparkle', upBias: 22, drag: 2.5 });
+      addPopup(partner.x, partner.y - 26, 'CATCH!', '#2ec4b6', 1.08);
       game.tossedItems.splice(i, 1);
       continue;
     }
 
+    // Scare off Alley Raccoon Thief with tossed item
+    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(t.x - raccoon.x, t.y - raccoon.y) < 42) {
+      scareRaccoon();
+      const land = resolveStationLanding(t.item, t.x, t.y);
+      if (land) applyStationLanding(land, t.item);
+      else dropItemToFloor(t.item, t.x, t.y, 130);
+      game.tossedItems.splice(i, 1);
+      continue;
+    }
+
+    // Helper Roomba Mid-Air Catch (preserved)
     if (!roomba.item && Math.hypot(t.x - roomba.x, t.y - roomba.y) < 0.65 * TILE) {
       roomba.item = t.item;
       roomba.ferryTargetIdx = t.ownerIdx === 0 ? 1 : 0;
@@ -823,16 +1239,34 @@ function update(dt) {
       continue;
     }
 
+    // Toss-to-Station Landing or safe open-floor bounce drop
     if (t.z <= 0) {
-      for (const s of game.stations) {
-        if ((s.type === 'counter' || s.type === 'chop') && !s.item) {
-          if (Math.hypot(t.x - (s.x + TILE / 2), t.y - (s.y + TILE / 2)) < 54) {
-            s.item = t.item; break;
-          }
+      const landing = resolveStationLanding(t.item, t.x, t.y);
+      if (landing) {
+        applyStationLanding(landing, t.item);
+        spawnParticles(landing.station.x + TILE / 2, landing.station.y + TILE / 2, landing.kind === 'good' ? '#4ade80' : '#fff9f0', 6, 80, 3.4, { kind: 'puff', drag: 3.2, grow: 2.2 });
+      } else {
+        dropItemToFloor(t.item, t.x, t.y, 135);
+        spawnParticles(t.x, t.y, '#fff9f0', 6, 80, 3.4, { kind: 'puff', drag: 3.2, grow: 2.5 });
+      }
+      game.tossedItems.splice(i, 1);
+    }
+  }
+
+  // Bouncing Safe Floor Items
+  for (const f of game.floorItems) {
+    if (f.z > 0 || f.vz > 0) {
+      f.z += f.vz * dt;
+      f.vz -= 680 * dt;
+      if (f.z <= 0) {
+        f.z = 0;
+        if (Math.abs(f.vz) > 45 && f.bounce > 0.15) {
+          f.vz = -f.vz * f.bounce;
+          f.bounce *= 0.5;
+        } else {
+          f.vz = 0;
         }
       }
-      spawnParticles(t.x, t.y, '#fff9f0', 6, 80, 3.4, { kind: 'puff', drag: 3.2, grow: 2.5 });
-      game.tossedItems.splice(i, 1);
     }
   }
 
@@ -911,6 +1345,21 @@ function render() {
     ctx.beginPath(); ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2); ctx.arc(sp.x + 6, sp.y + 3, 3, 0, Math.PI * 2); ctx.fill();
   }
 
+  // Safe dropped floor items with soft contact shadows
+  for (const f of game.floorItems) {
+    const hRatio = Math.min(1, Math.max(0, f.z / 30));
+    ctx.fillStyle = 'rgba(12, 8, 22, ' + (0.28 - hRatio * 0.1).toFixed(2) + ')';
+    ctx.beginPath(); ctx.ellipse(f.x, f.y + 8, 12 * (1 - hRatio * 0.3), 5 * (1 - hRatio * 0.3), 0, 0, Math.PI * 2); ctx.fill();
+    drawItemIcon(f.item, f.x, f.y - f.z, 20);
+  }
+
+  // Dotted toss aim preview reticle when active chef holds a tossable item
+  if (game.state === 'PLAYING') {
+    const activeChef = game.chefs[game.activeChefIdx];
+    const preview = computeAimPreview(activeChef);
+    if (preview) drawAimReticle(preview);
+  }
+
   // Soft ambient drop shadow beneath Roomba for stronger 2.5D depth
   ctx.fillStyle = 'rgba(12, 8, 22, 0.26)';
   ctx.beginPath(); ctx.ellipse(roomba.x + 2, roomba.y + 9, 27, 17, 0, 0, Math.PI * 2); ctx.fill();
@@ -926,6 +1375,8 @@ function render() {
     ctx.fill();
     drawChef(c);
   }
+
+  drawRaccoon();
 
   if (kitten.active) {
     ctx.save();
@@ -1032,6 +1483,8 @@ function render() {
   }
 
   drawStringLights();
+  drawWeatherEffects();
+  drawWeatherIndicator();
 
   // Warm pulsing golden Rush Hour Fever border glow
   if (game.feverTimer > 0 && game.state === 'PLAYING') {

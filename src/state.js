@@ -77,6 +77,7 @@ export const game = {
   orderSpawnTimer: 1.6,
   dirtyReturnTimers: [],
   tossedItems: [],
+  floorItems: [],
   particles: [],
   popups: [],
   spills: [],
@@ -127,6 +128,69 @@ export const roomba = {
 
 export const laser = { active: false, x: 450, y: 260, tx: 300, ty: 300, timer: 0, cooldown: 14, trail: [] };
 export const kitten = { active: false, x: 450, y: 200, stationId: null, timer: 0, maxTimer: 9.0, cooldown: 18 };
+
+export const weather = {
+  mode: 'CLEAR', // CLEAR | WIND_GUST | LIGHT_RAIN
+  timer: 0,
+  duration: 15,
+  eventsLeft: 0,
+  nextEventTimer: 26,
+  nextMode: 'WIND_GUST',
+  windDir: 1,
+  windX: 0,
+  windY: 0,
+  streaks: [],
+  leaves: [],
+  drops: [],
+  splashes: []
+};
+
+export const raccoon = {
+  active: false,
+  phase: 'CLIMB_IN', // CLIMB_IN | STEALING | ESCAPE
+  x: -36,
+  y: 4.5 * TILE,
+  exitX: -48,
+  exitY: 4.5 * TILE,
+  targetX: 0,
+  targetY: 0,
+  targetStationId: null,
+  stealTimer: 0,
+  stealDuration: 2.5,
+  stolenItem: null,
+  scared: false,
+  cooldown: 28,
+  facingX: 1,
+  animT: 0,
+  hopZ: 0
+};
+
+export function resetWeather(hasEvents) {
+  weather.mode = 'CLEAR';
+  weather.timer = 0;
+  weather.eventsLeft = hasEvents ? (Math.random() < 0.5 ? 2 : 1) : 0;
+  weather.nextEventTimer = 22 + Math.random() * 10;
+  weather.nextMode = Math.random() < 0.5 ? 'WIND_GUST' : 'LIGHT_RAIN';
+  weather.windDir = 1;
+  weather.windX = 0;
+  weather.windY = 0;
+  weather.streaks = [];
+  weather.leaves = [];
+  weather.drops = [];
+  weather.splashes = [];
+}
+
+export function resetRaccoon() {
+  raccoon.active = false;
+  raccoon.phase = 'CLIMB_IN';
+  raccoon.stolenItem = null;
+  raccoon.targetStationId = null;
+  raccoon.stealTimer = 0;
+  raccoon.scared = false;
+  raccoon.cooldown = 25 + Math.random() * 12;
+  raccoon.animT = 0;
+  raccoon.hopZ = 0;
+}
 
 // =========================================================================
 // SHARED FEEDBACK & HUD HELPERS (60FPS MOBILE PARTICLE CAP)

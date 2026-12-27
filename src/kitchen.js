@@ -1,5 +1,5 @@
 import { TILE, WORLD_W, WORLD_H, ITEM_META } from './levels.js';
-import { dom, game, stars, clouds, patrons } from './state.js';
+import { dom, game, stars, clouds, patrons, weather, raccoon } from './state.js';
 
 // =========================================================================
 // KITCHEN LAYOUT & STATION HELPERS
@@ -582,8 +582,12 @@ export function drawStations() {
 export function drawStringLights() {
   const ctx = dom.ctx;
   const t = game.totalTime;
+  const isWind = weather.mode === 'WIND_GUST';
   ctx.save();
-  const sway = Math.sin(t * 1.15) * 5.5 + Math.sin(t * 2.1) * 1.4;
+  const swayAmp = isWind ? 13.5 : 5.5;
+  const swayFreq = isWind ? 2.6 : 1.15;
+  const windBias = isWind ? weather.windDir * 6.5 : 0;
+  const sway = Math.sin(t * swayFreq) * swayAmp + Math.sin(t * (swayFreq * 1.8)) * (isWind ? 3.5 : 1.4) + windBias * 0.4;
   const sagY = 34 + sway;
 
   // Soft shadow cord slightly below wire
@@ -591,7 +595,7 @@ export function drawStringLights() {
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(0, 11);
-  ctx.quadraticCurveTo(WORLD_W / 2, sagY + 3, WORLD_W, 13);
+  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY + 3, WORLD_W, 13);
   ctx.stroke();
 
   // Main dark festoon cable
@@ -599,12 +603,12 @@ export function drawStringLights() {
   ctx.lineWidth = 1.7;
   ctx.beginPath();
   ctx.moveTo(0, 8);
-  ctx.quadraticCurveTo(WORLD_W / 2, sagY, WORLD_W, 10);
+  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY, WORLD_W, 10);
   ctx.stroke();
 
   for (let i = 1; i <= 9; i++) {
     const u = i / 10;
-    const bx = WORLD_W * u;
+    const bx = WORLD_W * u + 2 * (1 - u) * u * windBias;
     const by = (1 - u) * (1 - u) * 8 + 2 * (1 - u) * u * sagY + u * u * 10;
     const pulse = 0.88 + 0.12 * Math.sin(t * 2.3 + i * 1.1);
 
@@ -636,4 +640,302 @@ export function drawStringLights() {
     ctx.beginPath(); ctx.arc(bx, by + 3.2, 2.4, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
+}
+
+// =========================================================================
+// TOSS AIM PREVIEW RETICLE
+// =========================================================================
+export function drawAimReticle(preview) {
+  if (!preview || !preview.points || preview.points.length < 2) return;
+  const ctx = dom.ctx;
+  const isGood = preview.kind === 'good';
+  const strokeCol = isGood ? '#4ade80' : 'rgba(255, 249, 240, 0.72)';
+  const fillCol = isGood ? 'rgba(74, 222, 128, 0.18)' : 'rgba(255, 249, 240, 0.1)';
+  const pulse = 0.85 + 0.15 * Math.sin(game.totalTime * 10);
+
+  ctx.save();
+  // Subtle dotted flight trajectory
+  ctx.fillStyle = strokeCol;
+  for (let i = 1; i < preview.points.length; i++) {
+    const pt = preview.points[i];
+    ctx.globalAlpha = 0.35 + 0.45 * (i / preview.points.length);
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y - pt.z * 0.65, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = pulse;
+
+  if (preview.mode === 'catch' || preview.mode === 'raccoon') {
+    const r = (preview.mode === 'catch' ? 24 : 22) * (0.94 + 0.08 * Math.sin(game.totalTime * 8));
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.arc(preview.x, preview.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '800 9.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4ade80';
+    ctx.fillText(preview.mode === 'catch' ? 'CATCH!' : 'BONK!', preview.x, preview.y - r - 6);
+  } else if (preview.station) {
+    const s = preview.station;
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.roundRect(s.x + 4, s.y + 4, TILE - 8, TILE - 8, 8);
+    ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    // Open floor landing reticle
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.ellipse(preview.x, preview.y + 4, 18, 10, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+// =========================================================================
+// ROOFTOP WEATHER EFFECTS & COMPACT HUD INDICATOR (CAPPED FOR 60FPS)
+// =========================================================================
+export function drawWeatherEffects() {
+  if (weather.mode === 'CLEAR') return;
+  const ctx = dom.ctx;
+  const fade = Math.min(1, weather.timer / 1.5, (weather.duration - weather.timer + 0.01) / 1.0);
+  if (fade <= 0.02) return;
+
+  ctx.save();
+  if (weather.mode === 'WIND_GUST') {
+    // Diagonal translucent wind streaks
+    ctx.strokeStyle = 'rgba(226, 232, 240, ' + (0.34 * fade).toFixed(2) + ')';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    for (const s of weather.streaks) {
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x + s.len * weather.windDir, s.y + s.len * 0.14);
+      ctx.stroke();
+    }
+    // Tumbling rooftop leaves
+    ctx.globalAlpha = 0.85 * fade;
+    for (const lv of weather.leaves) {
+      ctx.save();
+      ctx.translate(lv.x, lv.y);
+      ctx.rotate(lv.rot);
+      ctx.fillStyle = lv.color;
+      ctx.beginPath(); ctx.ellipse(0, 0, lv.sz, lv.sz * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  } else if (weather.mode === 'LIGHT_RAIN') {
+    // Soft cool twilight drizzle tint
+    ctx.fillStyle = 'rgba(56, 100, 150, ' + (0.1 * fade).toFixed(2) + ')';
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // Expanding deck splash rings
+    ctx.strokeStyle = 'rgba(186, 230, 253, ' + (0.45 * fade).toFixed(2) + ')';
+    ctx.lineWidth = 1.2;
+    for (const sp of weather.splashes) {
+      const k = 1 - sp.life / sp.maxLife;
+      ctx.globalAlpha = (1 - k) * 0.55 * fade;
+      ctx.beginPath();
+      ctx.ellipse(sp.x, sp.y, 2 + k * 9, 1 + k * 4.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Crisp diagonal raindrops
+    ctx.globalAlpha = 0.52 * fade;
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 1.25;
+    for (const d of weather.drops) {
+      ctx.beginPath();
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - 4, d.y + d.len);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function drawWeatherIndicator() {
+  if (weather.mode === 'CLEAR' || game.state !== 'PLAYING') return;
+  const ctx = dom.ctx;
+  const isWind = weather.mode === 'WIND_GUST';
+  const secs = Math.max(1, Math.ceil(weather.timer));
+  const arrow = weather.windDir > 0 ? '→' : '←';
+  const label = isWind ? ('💨 ' + arrow + ' WIND ' + secs + 's') : ('🌧️ RAIN ' + secs + 's');
+
+  ctx.save();
+  ctx.font = '800 11px sans-serif';
+  const tw = ctx.measureText(label).width + 18;
+  const bx = WORLD_W - tw - 12;
+  const by = 8;
+  ctx.fillStyle = 'rgba(19, 17, 38, 0.88)';
+  ctx.strokeStyle = isWind ? '#fcd34d' : '#38bdf8';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, tw, 22, 999);
+  ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = isWind ? '#fef08a' : '#bae6fd';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, bx + tw / 2, by + 11.5);
+  ctx.restore();
+}
+
+// =========================================================================
+// 2.5D MASKED BANDIT RACCOON THIEF
+// =========================================================================
+export function drawRaccoon() {
+  if (!raccoon.active) return;
+  const ctx = dom.ctx;
+  const t = game.totalTime;
+  const isStealing = raccoon.phase === 'STEALING';
+  const isScared = raccoon.scared;
+  const tiptoe = Math.sin(raccoon.animT * (isScared ? 22 : 12));
+  const bobY = (isStealing ? Math.sin(t * 9) * 1.4 : Math.abs(tiptoe) * -2.8) - raccoon.hopZ;
+  const outline = '#231a18';
+  const faceDir = raccoon.facingX >= 0 ? 1 : -1;
+
+  ctx.save();
+  ctx.translate(raccoon.x, raccoon.y);
+
+  // Soft ambient ground shadow
+  ctx.fillStyle = 'rgba(12, 8, 22, 0.28)';
+  ctx.beginPath(); ctx.ellipse(1, 16, 17, 7, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.translate(0, bobY);
+  if (isScared) ctx.scale(1.08, 0.94);
+
+  // Fluffy striped bushy tail swaying behind
+  const tailSide = -faceDir;
+  const tailWag = Math.sin(t * (isScared ? 18 : 7)) * 4;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(tailSide * 7, 8);
+  ctx.quadraticCurveTo(tailSide * 22, 4 + tailWag, tailSide * 23, -8 + tailWag * 0.6);
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 10.5;
+  ctx.stroke();
+  ctx.strokeStyle = '#9ca3af';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  // Alternating dark tail rings
+  ctx.strokeStyle = '#374151';
+  ctx.lineWidth = 4.2;
+  ctx.setLineDash([4.2, 4.5]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Sneaky alternating tiptoe paws
+  ctx.fillStyle = '#374151';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.8;
+  const lfY = 12 + (isStealing ? 0 : Math.max(0, tiptoe) * -3.5);
+  const rfY = 12 + (isStealing ? 0 : Math.max(0, -tiptoe) * -3.5);
+  ctx.beginPath(); ctx.ellipse(-5.5, lfY, 4.2, 3.0, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(5.5, rfY, 4.2, 3.0, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+  // Plump grey-taupe bandit body + creamy tummy
+  ctx.fillStyle = '#6b7280';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 5, 11.5, 9.5, 0, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#d1d5db';
+  ctx.beginPath();
+  ctx.ellipse(0, 6.5, 6.5, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rounded raccoon ears
+  ctx.save();
+  ctx.translate(0, -8);
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#6b7280';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath(); ctx.ellipse(s * 9.5, -8.5, 4.6, 5.2, s * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f3f4f6';
+    ctx.beginPath(); ctx.ellipse(s * 9.5, -8.2, 2.3, 2.8, s * 0.25, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Head
+  ctx.fillStyle = '#9ca3af';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(0, 0, 13.5, 10.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+  // Iconic charcoal bandit mask across eyes
+  ctx.fillStyle = '#1f2937';
+  ctx.beginPath();
+  ctx.ellipse(-5.5, -0.5, 5.8, 3.8, -0.15, 0, Math.PI * 2);
+  ctx.ellipse(5.5, -0.5, 5.8, 3.8, 0.15, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bright glowing sneaky amber eyes
+  ctx.fillStyle = isScared ? '#fef08a' : '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(-5.2 + faceDir * 0.7, -0.6, isScared ? 2.6 : 2.1, 0, Math.PI * 2);
+  ctx.arc(5.2 + faceDir * 0.7, -0.6, isScared ? 2.6 : 2.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#111827';
+  ctx.beginPath();
+  ctx.arc(-5.0 + faceDir * 1.0, -0.5, 1.0, 0, Math.PI * 2);
+  ctx.arc(5.4 + faceDir * 1.0, -0.5, 1.0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(-5.7 + faceDir * 0.7, -1.4, 0.8, 0, Math.PI * 2);
+  ctx.arc(4.7 + faceDir * 0.7, -1.4, 0.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Creamy muzzle & tiny dark nose
+  ctx.fillStyle = '#e5e7eb';
+  ctx.beginPath(); ctx.ellipse(0, 4.2, 4.8, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1f2937';
+  ctx.beginPath(); ctx.ellipse(0, 2.8, 2.0, 1.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  // Warning '!' badge & stealing progress ring
+  if (!isScared && raccoon.phase !== 'ESCAPE') {
+    const wy = -29 + Math.sin(t * 9) * 2;
+    if (isStealing) {
+      const pct = Math.min(1, raccoon.stealTimer / raccoon.stealDuration);
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(0, wy, 10, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(0, wy, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct); ctx.stroke();
+    }
+    ctx.fillStyle = isStealing ? '#ef4444' : '#f59e0b';
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, wy, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', 0, wy + 0.5);
+  } else if (isScared) {
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!!', 0, -28);
+  }
+
+  ctx.restore();
+
+  if (raccoon.stolenItem) {
+    drawItemIcon(raccoon.stolenItem, raccoon.x, raccoon.y - 24 + bobY * 0.5, 20);
+  }
 }

@@ -1,7 +1,7 @@
 import { TILE, WORLD_W, WORLD_H } from './levels.js';
 import { sfx, vibrate } from './audio.js';
-import { dom, game, roomba, spawnParticles, addPopup, updateHUD } from './state.js';
-import { drawItemIcon } from './kitchen.js';
+import { dom, game, roomba, raccoon, spawnParticles, addPopup, updateHUD } from './state.js';
+import { drawItemIcon, resolveCircleRect } from './kitchen.js';
 
 export function resetRoomba() {
   roomba.x = 7.0 * TILE;
@@ -122,8 +122,12 @@ export function updateRoomba(dt) {
 
   const ret = game.stations.find(s => s.type === 'plate_return');
   const sink = game.stations.find(s => s.type === 'sink');
+  const racDist = raccoon.active ? Math.hypot(raccoon.x - roomba.x, raccoon.y - roomba.y) : Infinity;
+  const shouldGuard = raccoon.active && raccoon.phase !== 'ESCAPE' && (isTurbo || racDist < 3.6 * TILE);
 
-  if (!roomba.item && ret && ret.stackCount > 0) {
+  if (shouldGuard) {
+    roomba.mode = 'CHASE_RACCOON';
+  } else if (!roomba.item && ret && ret.stackCount > 0) {
     roomba.mode = 'FETCH_DIRTY';
   } else if (roomba.item === 'plate_dirty' && sink) {
     roomba.mode = 'DELIVER_SINK';
@@ -134,10 +138,38 @@ export function updateRoomba(dt) {
   }
 
   let tx = roomba.x, ty = roomba.y;
-  const baseSpd = roomba.mode === 'PATROL' ? 76 : 114;
+  const baseSpd = roomba.mode === 'PATROL' ? 76 : (roomba.mode === 'CHASE_RACCOON' ? 168 : 114);
   const spd = baseSpd * (isTurbo ? 1.65 : 1.0) * (isFever ? 1.25 : 1.0);
 
-  if (roomba.mode === 'FETCH_DIRTY' && ret) {
+  if (roomba.mode === 'CHASE_RACCOON' && raccoon.active) {
+    tx = raccoon.x;
+    ty = raccoon.y;
+    if (racDist < roomba.r + 24) {
+      // Bump raccoon off the rooftop!
+      if (raccoon.stolenItem) {
+        const drop = { x: raccoon.x, y: raccoon.y, radius: 14 };
+        for (let pass = 0; pass < 2; pass++) {
+          for (const st of game.stations) resolveCircleRect(drop, st);
+          drop.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, drop.x));
+          drop.y = Math.max(2 * TILE + 18, Math.min(WORLD_H - TILE - 18, drop.y));
+        }
+        game.floorItems.push({ item: raccoon.stolenItem, x: drop.x, y: drop.y, z: 14, vz: 150, bounce: 0.45 });
+        raccoon.stolenItem = null;
+      }
+      raccoon.phase = 'ESCAPE';
+      raccoon.scared = true;
+      raccoon.hopZ = 8;
+      game.score += 15;
+      roomba.ledBlink = 0.45;
+      roomba.spinBoost = 1.0;
+      roomba.mode = 'PATROL';
+      sfx.playRoombaAngry();
+      vibrate([12, 16, 20]);
+      spawnParticles(raccoon.x, raccoon.y - 6, '#fde047', 10, 130, 5.2, { kind: 'sparkle', upBias: 24, drag: 2.4 });
+      addPopup(roomba.x, roomba.y - 26, 'ROOMBA GUARD +$15!', '#38bdf8', 1.1);
+      updateHUD();
+    }
+  } else if (roomba.mode === 'FETCH_DIRTY' && ret) {
     tx = ret.x + TILE / 2;
     ty = ret.y + TILE + 26;
     if (Math.hypot(roomba.x - tx, roomba.y - ty) < 18) {
