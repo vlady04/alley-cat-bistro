@@ -21,6 +21,10 @@
         <div class="hud-pill static score-val" id="hud-score">$0</div>
         <div class="hud-pill static combo-pill" id="hud-combo">x2</div>
         <div class="hud-pill static timer-pill" id="hud-timer">2:30</div>
+        <button class="hud-pill hud-swap-pill" id="btn-swap" type="button" aria-label="Swap Chef" title="Swap Chef (Tab)">
+          <span id="swap-icon" class="hud-swap-icon"></span>
+          <span id="swap-label">STELLA</span>
+        </button>
         <button class="hud-pill" id="btn-coop" type="button" aria-label="2-Phone Co-op">📱 2P</button>
         <button class="hud-pill" id="btn-mute" type="button" aria-label="Toggle Sound">🔊</button>
         <button class="hud-pill hud-icon-btn" id="btn-fullscreen" type="button" aria-label="Enter Fullscreen" aria-pressed="false" title="Fullscreen">
@@ -41,7 +45,7 @@
       </div>
     </header>
 
-    <!-- NON-OVERLAPPING MAIN ROW: CENTER PLAYFIELD + RIGHT CONTROL RAIL -->
+    <!-- FULL-WIDTH, FULL-HEIGHT PLAYFIELD WITH SPLIT-ZONE GESTURE CONTROLS -->
     <div id="main-row">
       <main id="main-stage">
         <canvas id="game-canvas"></canvas>
@@ -51,76 +55,97 @@
           <span id="event-text">STRAY LASER! POUNCE FOR +$15</span>
         </div>
 
-        <!-- FLOATING LEFT-HALF JOYSTICK ZONE (ACTIVE ONLY WHILE PLAYING) -->
+        <!-- LEFT HALF: FLOATING VIRTUAL JOYSTICK (ACTIVE ONLY WHILE PLAYING) -->
         <div id="joystick-zone" aria-label="Movement Area">
           <div id="floating-joy"><div id="joy-knob"></div></div>
         </div>
-      </main>
 
-      <!-- DEDICATED RIGHT CONTROL RAIL (COMPLETELY OUTSIDE CANVAS) -->
-      <aside id="right-controls" aria-label="Action Controls">
-        <div id="action-arc">
-          <button class="act-btn" id="btn-swap" type="button" aria-label="Swap Chef">
-            <span id="swap-icon" style="width:22px;height:22px;display:flex;align-items:center;justify-content:center;"></span>
-            <span id="swap-label">SWAP</span>
-          </button>
-          <button class="act-btn" id="btn-toss" type="button" aria-label="Toss Ingredient">
-            <span style="font-size:14px;line-height:1;">🐟</span>
-            <span>TOSS</span>
-          </button>
-          <button class="act-btn" id="btn-dash" type="button" aria-label="Dash">
-            <span style="font-size:13px;line-height:1;">💨</span>
-            <span>DASH</span>
-          </button>
-          <button class="act-btn" id="btn-act" type="button" aria-label="Act">
-            <span style="font-size:18px;line-height:1;">🐾</span>
-            <span id="act-label">ACT</span>
-          </button>
+        <!-- RIGHT HALF: GESTURE ZONE (TAP: ACT • SLIDE: DASH • DOUBLE-TAP: TOSS) -->
+        <div id="gesture-zone" aria-label="Action Gesture Zone">
+          <div id="gesture-feedback" aria-hidden="true"></div>
         </div>
-      </aside>
+      </main>
     </div>
 
-    <!-- TITLE & LEVEL SELECT OVERLAY (Z-INDEX 200) -->
+    <!-- MAIN MENU OVERLAY (DARK-MODE ROOFTOP, Z-INDEX 200) -->
     <div class="overlay" id="title-overlay">
-      <div class="modal-card">
-        <div class="title-main">
-          <span id="title-ofelia-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
-          <span>Alley Cat Bistro</span>
-          <span id="title-stella-icon" style="width:34px;height:34px;display:inline-flex;align-items:center;"></span>
-        </div>
-        <div class="subtitle">Ofelia (Calico) &amp; Stella (Black Cat) • 2.5D Rooftop Kitchen</div>
-
-        <div class="title-grid">
-          <div class="recipe-guide">
-            <div class="rg-card">
-              <span style="font-size:19px;">🍣</span>
-              <div><div class="rg-title">Grilled Salmon ($35)</div>Salmon → Chop → Grill → Plate → Serve</div>
-            </div>
-            <div class="rg-card">
-              <span style="font-size:19px;">🥗</span>
-              <div><div class="rg-title">Tuna Tartare ($40)</div>Tuna → Chop + 🌿Herb → Plate → Serve</div>
-            </div>
-            <div class="rg-card">
-              <span style="font-size:19px;">🥛</span>
-              <div><div class="rg-title">Warm Milk Saucer ($25)</div>Saucer → Milk Steamer → Serve</div>
-            </div>
+      <div class="modal-card dark-rooftop title-card">
+        <div class="rooftop-eyebrow">NIGHT SHIFT • 2.5D ROOFTOP KITCHEN</div>
+        <div class="title-hero">
+          <span id="title-ofelia-icon" class="hero-cat"></span>
+          <div class="title-heading">
+            <h1>Alley Cat Bistro</h1>
+            <div class="subtitle">Ofelia (Calico) &amp; Stella (Black Cat)</div>
           </div>
-
-          <div class="level-list" id="level-list"></div>
+          <span id="title-stella-icon" class="hero-cat"></span>
         </div>
+
+        <div class="menu-actions">
+          <button class="primary-btn menu-cta" id="btn-play-levels" type="button">PLAY</button>
+          <button class="secondary-btn menu-coop-btn" id="btn-open-coop-title" type="button">📱 2P CO-OP</button>
+        </div>
+
+        <div class="menu-meta-row">
+          <button class="controls-badge" id="btn-controls-hint" type="button" aria-expanded="false" aria-controls="controls-drawer">
+            🎮 CONTROLS
+          </button>
+          <span class="roomba-tag">🤖 Helper Roomba Included</span>
+        </div>
+
+        <div id="controls-drawer" class="controls-drawer hidden">
+          <div class="ctrl-chip"><span class="ctrl-key">Left Half</span><span>Move Joystick</span></div>
+          <div class="ctrl-chip"><span class="ctrl-key">Right Tap</span><span>Act / Chop / Serve</span></div>
+          <div class="ctrl-chip"><span class="ctrl-key">Right Slide</span><span>Dash</span></div>
+          <div class="ctrl-chip"><span class="ctrl-key">Double-Tap</span><span>Toss / Aim</span></div>
+          <div class="ctrl-chip"><span class="ctrl-key">Keyboard</span><span>WASD • Space • Shift • Q/F • Tab</span></div>
+        </div>
+
+        <div id="ios-pwa-tip" class="ios-pwa-tip hidden">iPhone tip: Tap Share → Add to Home Screen for Fullscreen</div>
+      </div>
+    </div>
+
+    <!-- DEDICATED LEVEL SELECT OVERLAY (Z-INDEX 200) -->
+    <div class="overlay hidden" id="level-select-overlay">
+      <div class="modal-card dark-rooftop level-select-card">
+        <div class="screen-header">
+          <button class="back-pill" id="btn-levels-back" type="button">← MENU</button>
+          <div class="screen-title-wrap">
+            <h2>Select Rooftop Shift</h2>
+            <div class="subtitle">Pick a kitchen to review recipes &amp; start</div>
+          </div>
+          <div class="screen-spacer" aria-hidden="true"></div>
+        </div>
+
+        <div class="level-grid" id="level-grid"></div>
+      </div>
+    </div>
+
+    <!-- PRE-LEVEL SHIFT BRIEFING & RECIPES OVERLAY (Z-INDEX 200) -->
+    <div class="overlay hidden" id="briefing-overlay">
+      <div class="modal-card dark-rooftop briefing-card">
+        <div class="screen-header">
+          <button class="back-pill" id="btn-briefing-back" type="button">← LEVELS</button>
+          <div class="screen-title-wrap">
+            <h2 id="briefing-title">Shift Briefing &amp; Recipes</h2>
+            <div class="subtitle" id="briefing-subtitle">Level 1 • Sunset Rooftop</div>
+          </div>
+          <div id="briefing-stars" class="briefing-stars">☆☆☆</div>
+        </div>
+
+        <div id="briefing-targets" class="briefing-targets"></div>
+        <div id="briefing-recipes" class="briefing-recipes"></div>
+
+        <div class="gesture-cheat-line">Left: Move • Right Tap: Act • Right Slide: Dash • Right Double-Tap: Toss</div>
 
         <div class="btn-row">
-          <button class="primary-btn" id="btn-open-bistro" type="button">OPEN BISTRO</button>
-          <button class="secondary-btn" id="btn-open-coop-title" type="button" style="flex:0.65;">📱 2P CO-OP</button>
+          <button class="primary-btn" id="btn-start-shift" type="button">START SHIFT</button>
         </div>
-        <div class="desktop-hint">Helper Roomba auto-hauls dirty plates to Sink &amp; sweeps crumbs! • Tap a station/chef to toss! • Desktop: WASD/Arrows • Space/E Act • Q/F Toss • Shift Dash • Tab/C Swap</div>
-        <div id="ios-pwa-tip" class="ios-pwa-tip hidden">iPhone tip: Tap Share → Add to Home Screen for Fullscreen</div>
       </div>
     </div>
 
     <!-- 2-PHONE CO-OP ROOM CODE MODAL (Z-INDEX 200) -->
     <div class="overlay hidden" id="coop-overlay">
-      <div class="modal-card compact">
+      <div class="modal-card dark-rooftop compact">
         <div class="title-main" style="font-size:22px;">2-PHONE CO-OP</div>
         <div class="subtitle">P1: Ofelia (Calico) &amp; P2: Stella (Black Cat)</div>
         <div id="coop-role-badge" class="coop-role-badge hidden"></div>
@@ -140,13 +165,13 @@
 
     <!-- END OF SERVICE SUMMARY OVERLAY (Z-INDEX 200) -->
     <div class="overlay hidden" id="summary-overlay">
-      <div class="modal-card compact">
+      <div class="modal-card dark-rooftop compact">
         <div style="font-size:30px;line-height:1;">🐾✨🌃</div>
         <div class="title-main" style="font-size:25px;">SERVICE COMPLETE!</div>
         <div class="subtitle" id="sum-level">Sunset Rooftop</div>
         <div class="stars-big" id="sum-stars">⭐⭐⭐</div>
-        <div style="font-size:15px;font-weight:800;color:#15803d;margin-bottom:4px;" id="sum-score">Total Tips: $280</div>
-        <div style="font-size:12px;color:#44403c;margin-bottom:10px;" id="sum-stats">Orders Served: 9 • Best Streak: x4</div>
+        <div style="font-size:15px;font-weight:800;color:#4ade80;margin-bottom:4px;" id="sum-score">Total Tips: $280</div>
+        <div style="font-size:12px;color:rgba(255,249,240,0.78);margin-bottom:10px;" id="sum-stats">Orders Served: 9 • Best Streak: x4</div>
         <div id="sum-coop-status" class="coop-status-box hidden" style="margin-bottom:10px;"></div>
         <div class="btn-row">
           <button class="primary-btn" id="btn-play-again" type="button">PLAY AGAIN</button>

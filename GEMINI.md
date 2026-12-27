@@ -6,10 +6,12 @@
 - 2-Phone Co-op (`src/coop.js`) must remain lazy-loaded only when the user opens the 2P modal.
 
 ## Non-Negotiable UI & Input Invariants
-- **Zero-Overlap Layout:** The top HUD bar (`42px`, `48px` left clearance for mobile preview close buttons), center kitchen canvas (`#main-stage`), and right-hand action rail (`#right-controls`) sit in separate flex containers. Action buttons (**ACT, TOSS, DASH, SWAP**) must NEVER float over kitchen counters.
+- **Full-Screen Split-Zone Gesture Controls:** The ultra-slim top HUD bar (`42px`, `48px` left clearance for mobile preview close buttons) sits above a full-width, full-height kitchen canvas (`#main-stage`, 100% viewport width/height below the HUD). Do NOT re-add a right-side on-screen button rail (`#right-controls`).
+  - **Left Half (`#joystick-zone`):** Floating virtual joystick spawned dynamically on touch, with `window`-level `pointerup`/`pointercancel` cleanup so it never sticks.
+  - **Right Half (`#gesture-zone`):** Single Tap = `ACT`, Swipe/Slide (`> 28px`) = `DASH`, Double Tap (within `240ms`) = `TOSS`.
+  - **Solo Swap Pill:** The Ofelia/Stella swap toggle lives as a compact pill button inside the top HUD bar (hidden during 2P Co-op).
 - **Portrait Rotate Prompt:** Require native landscape on mobile/touch viewports. Do NOT use CSS 90° rotation (`.force-landscape`). Show the full-screen `#rotate-overlay` prompt and pause/block input whenever `window.innerHeight > window.innerWidth` on mobile/touch viewports, map pointer coordinates directly through `toLocalCoords()` in `src/input.js`, and keep `tryNativeLandscapeLock()` when entering gameplay/fullscreen if supported.
-- **Floating Left Joystick:** Spawns dynamically wherever the player touches on the left half of the screen, with `window`-level `pointerup`/`pointercancel` cleanup so it never sticks.
-- **Menu Blocking Prevention:** `#controls-layer` must stay `display: none; pointer-events: none` whenever `state !== 'PLAYING'`.
+- **Menu Blocking Prevention:** `#joystick-zone` and `#gesture-zone` must stay `display: none; pointer-events: none` whenever `state !== 'PLAYING'`.
 
 ## Art & Gameplay Invariants
 - **Playable Chefs (`src/cats.js`):**

@@ -102,29 +102,78 @@ function updateCoopHudBadge() {
 // =========================================================================
 // UI HELPERS
 // =========================================================================
+const STARS_STORAGE_KEY = 'acb_level_stars_v1';
+
+function loadSavedStars() {
+  try {
+    const raw = window.localStorage && window.localStorage.getItem(STARS_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (let i = 0; i < LEVELS.length; i++) {
+        const val = Number(parsed[i]) || 0;
+        game.levelStars[i] = Math.max(0, Math.min(3, Math.floor(val)));
+      }
+    }
+  } catch (_) {}
+}
+
+function saveStars() {
+  try {
+    if (window.localStorage) {
+      window.localStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(game.levelStars));
+    }
+  } catch (_) {}
+}
+
+const RECIPE_TUTORIAL_STEPS = {
+  salmon: [
+    { icon: '🍣', label: 'Salmon' },
+    { icon: '🔪', label: 'Chop' },
+    { icon: '🔥', label: 'Grill' },
+    { icon: '🍽️', label: 'Plate' },
+    { icon: '🔔', label: 'Serve' }
+  ],
+  tartare: [
+    { icon: '🐟', label: 'Tuna' },
+    { icon: '🔪', label: 'Chop' },
+    { icon: '🌿', label: '+Herb' },
+    { icon: '🍽️', label: 'Plate' },
+    { icon: '🔔', label: 'Serve' }
+  ],
+  milk: [
+    { icon: '🥣', label: 'Saucer' },
+    { icon: '💨', label: 'Steam' },
+    { icon: '🔔', label: 'Serve' }
+  ]
+};
+
+const levelSelectOverlay = document.getElementById('level-select-overlay');
+const levelGridEl = document.getElementById('level-grid');
+const briefingOverlay = document.getElementById('briefing-overlay');
+
+function showMenuOverlay(which) {
+  dom.titleOverlay.classList.toggle('hidden', which !== 'title');
+  if (levelSelectOverlay) levelSelectOverlay.classList.toggle('hidden', which !== 'levels');
+  if (briefingOverlay) briefingOverlay.classList.toggle('hidden', which !== 'briefing');
+  if (which !== 'none') dom.summaryOverlay.classList.add('hidden');
+}
+
 function updateSwapBadge() {
-  if (coopRole === 'host') {
-    dom.swapIcon.innerHTML = getMiniChibiSVG(true);
-    dom.swapLabel.textContent = 'P1 OFELIA';
-    dom.btnSwap.classList.add('coop-locked');
-    dom.btnSwap.disabled = true;
+  if (!dom.btnSwap) return;
+  // Hide solo swap pill during 2P Co-op
+  if (coopRole) {
+    dom.btnSwap.classList.add('hidden');
     return;
   }
-  if (coopRole === 'guest') {
-    dom.swapIcon.innerHTML = getMiniChibiSVG(false);
-    dom.swapLabel.textContent = 'P2 STELLA';
-    dom.btnSwap.classList.add('coop-locked');
-    dom.btnSwap.disabled = true;
-    return;
-  }
-  dom.btnSwap.classList.remove('coop-locked');
+  dom.btnSwap.classList.remove('hidden', 'coop-locked');
   dom.btnSwap.disabled = false;
   if (game.activeChefIdx === 0) {
-    dom.swapIcon.innerHTML = getMiniChibiSVG(false);
-    dom.swapLabel.textContent = 'STELLA';
+    if (dom.swapIcon) dom.swapIcon.innerHTML = getMiniChibiSVG(false);
+    if (dom.swapLabel) dom.swapLabel.textContent = 'STELLA';
   } else {
-    dom.swapIcon.innerHTML = getMiniChibiSVG(true);
-    dom.swapLabel.textContent = 'OFELIA';
+    if (dom.swapIcon) dom.swapIcon.innerHTML = getMiniChibiSVG(true);
+    if (dom.swapLabel) dom.swapLabel.textContent = 'OFELIA';
   }
 }
 
@@ -166,22 +215,86 @@ function updateOrderBarsDOM() {
 }
 
 function renderLevels() {
-  dom.levelListEl.innerHTML = '';
+  if (!levelGridEl) return;
+  levelGridEl.innerHTML = '';
   LEVELS.forEach((lv, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'level-btn' + (idx === game.selectedLevelIdx ? ' selected' : '');
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'level-card' + (idx === game.selectedLevelIdx ? ' selected' : '');
     const st = game.levelStars[idx] || 0;
-    btn.innerHTML =
-      '<div><div class="lb-name">' + (idx + 1) + '. ' + lv.name + '</div>' +
-      '<div class="lb-desc">' + lv.desc + '</div></div>' +
-      '<div style="font-size:13px;">' + '⭐'.repeat(st) + '☆'.repeat(3 - st) + '</div>';
-    btn.addEventListener('click', () => {
+    const recipeIcons = lv.recipes.map(id => (RECIPES[id] ? RECIPES[id].icon : '')).join(' ');
+    card.innerHTML =
+      '<div class="lc-top">' +
+        '<div>' +
+          '<div class="lc-num">Shift ' + (idx + 1) + '</div>' +
+          '<div class="lc-name">' + lv.name + '</div>' +
+        '</div>' +
+        '<div class="lc-stars">' + '⭐'.repeat(st) + '☆'.repeat(3 - st) + '</div>' +
+      '</div>' +
+      '<div class="lc-desc">' + lv.desc + '</div>' +
+      '<div class="lc-bottom">' +
+        '<div class="lc-targets"><span>★$' + lv.stars[0] + '</span><span>★★$' + lv.stars[1] + '</span><span>★★★$' + lv.stars[2] + '</span></div>' +
+        '<div class="lc-recipes">' + recipeIcons + '</div>' +
+      '</div>';
+    card.addEventListener('click', () => {
+      sfx.unlock();
       game.selectedLevelIdx = idx;
-      renderLevels();
+      openBriefing(idx);
     });
-    dom.levelListEl.appendChild(btn);
+    levelGridEl.appendChild(card);
   });
+}
+
+function openBriefing(lvlIdx) {
+  const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, lvlIdx));
+  game.selectedLevelIdx = safeIdx;
+  const lv = LEVELS[safeIdx];
+  const st = game.levelStars[safeIdx] || 0;
+
+  const subEl = document.getElementById('briefing-subtitle');
+  const starsEl = document.getElementById('briefing-stars');
+  const targetsEl = document.getElementById('briefing-targets');
+  const recipesEl = document.getElementById('briefing-recipes');
+  const startBtn = document.getElementById('btn-start-shift');
+
+  if (subEl) subEl.textContent = 'Level ' + (safeIdx + 1) + ' • ' + lv.name;
+  if (starsEl) starsEl.textContent = '⭐'.repeat(st) + '☆'.repeat(3 - st);
+  if (targetsEl) {
+    targetsEl.innerHTML =
+      '<span class="target-chip">★ $' + lv.stars[0] + '</span>' +
+      '<span class="target-chip">★★ $' + lv.stars[1] + '</span>' +
+      '<span class="target-chip">★★★ $' + lv.stars[2] + '</span>';
+  }
+  if (recipesEl) {
+    recipesEl.innerHTML = lv.recipes.map((rId) => {
+      const rec = RECIPES[rId];
+      const steps = RECIPE_TUTORIAL_STEPS[rId] || [];
+      if (!rec) return '';
+      const flowHtml = steps.map((step, i) =>
+        '<span class="rf-step">' + step.icon + ' ' + step.label + '</span>' +
+        (i < steps.length - 1 ? '<span class="rf-arrow">→</span>' : '')
+      ).join('');
+      return (
+        '<div class="recipe-flow-card">' +
+          '<div class="rf-head">' +
+            '<span class="rf-icon">' + rec.icon + '</span>' +
+            '<div><div class="rf-name">' + rec.name + '</div><div class="rf-price">$' + rec.price + ' tip</div></div>' +
+          '</div>' +
+          '<div class="rf-steps">' + flowHtml + '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+  if (startBtn) {
+    if (coopRole === 'guest') {
+      startBtn.disabled = true;
+      startBtn.textContent = 'WAITING FOR HOST...';
+    } else {
+      startBtn.disabled = false;
+      startBtn.textContent = (coopRole === 'host' && isCoopRemoteConnected()) ? 'START SHIFT (2P)' : 'START SHIFT';
+    }
+  }
+  showMenuOverlay('briefing');
 }
 
 // =========================================================================
@@ -276,8 +389,7 @@ function startService(lvlIdx, opts) {
     spawnOrder();
   }
 
-  dom.titleOverlay.classList.add('hidden');
-  dom.summaryOverlay.classList.add('hidden');
+  showMenuOverlay('none');
   dom.coopOverlay.classList.add('hidden');
   dom.hud.classList.remove('dimmed');
   setGameState('PLAYING');
@@ -329,7 +441,10 @@ function endService() {
   if (game.score >= game.level.stars[0]) st = 1;
   if (game.score >= game.level.stars[1]) st = 2;
   if (game.score >= game.level.stars[2]) st = 3;
-  if (st > game.levelStars[game.selectedLevelIdx]) game.levelStars[game.selectedLevelIdx] = st;
+  if (st > game.levelStars[game.selectedLevelIdx]) {
+    game.levelStars[game.selectedLevelIdx] = st;
+    saveStars();
+  }
 
   if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
     coopMod.sendGameOver({
@@ -1588,21 +1703,44 @@ function performTossToTarget(chef, wx, wy) {
   return true;
 }
 
-function handleCanvasTap(wx, wy) {
+function handleDoubleTapToss(wx, wy) {
   if (game.state !== 'PLAYING') return;
   if (coopRole === 'guest') {
     const p2 = game.chefs[1];
-    if (!p2 || !p2.held || !ITEM_META[p2.held] || !ITEM_META[p2.held].raw) return;
-    if (coopMod && isCoopRemoteConnected()) coopMod.sendP2TossTarget(wx, wy);
+    if (!p2 || !canTossNow(p2)) return;
+    if (coopMod && isCoopRemoteConnected()) {
+      const mv = getLocalMoveVector();
+      lastSentP2 = { x: mv.x, y: mv.y };
+      coopInputAccum = 0;
+      coopMod.sendP2Input(mv.x, mv.y);
+      // Try targeted toss first if a valid partner/station/raccoon/Roomba is under the double-tap
+      const hasPartner = game.chefs[0] && Math.hypot(wx - game.chefs[0].x, wy - game.chefs[0].y) <= 44;
+      const hasRaccoon = raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(wx - raccoon.x, wy - raccoon.y) <= 44;
+      const hasRoomba = !roomba.item && Math.hypot(wx - roomba.x, wy - roomba.y) <= 42;
+      const hasStation = game.stations.some(s => wx >= s.x - 10 && wx <= s.x + TILE + 10 && wy >= s.y - 10 && wy <= s.y + TILE + 10 && getStationLandingFor(p2.held, s));
+      if (hasPartner || hasRaccoon || hasRoomba || hasStation) {
+        coopMod.sendP2TossTarget(wx, wy);
+      } else {
+        coopMod.sendP2Action('toss');
+      }
+    }
     return;
   }
   const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
   if (!chef) return;
-  performTossToTarget(chef, wx, wy);
+  // Double-tap tries direct target lock first; falls back to green-reticle/facing toss
+  if (!performTossToTarget(chef, wx, wy)) {
+    performToss(chef);
+  }
 }
 
-function performDash(chef) {
+function performDash(chef, dirOverride) {
   if (chef.dashCooldown > 0) return;
+  if (dirOverride && (Math.abs(dirOverride.dx) > 0.05 || Math.abs(dirOverride.dy) > 0.05)) {
+    const len = Math.hypot(dirOverride.dx, dirOverride.dy) || 1;
+    chef.facingX = dirOverride.dx / len;
+    chef.facingY = dirOverride.dy / len;
+  }
   chef.dashTimer = 0.18;
   chef.dashCooldown = 0.85;
   chef.dashBumpDone = false;
@@ -1611,7 +1749,7 @@ function performDash(chef) {
   chef.hopVy = -62;
   sfx.playDash();
   vibrate(10);
-  // Flour/crumb puff burst opposite dash direction
+  // Crisp flour/crumb puff burst opposite dash direction
   const backAng = Math.atan2(-chef.facingY, -chef.facingX);
   spawnParticles(chef.x, chef.y + 12, 'rgba(255, 245, 224, 0.88)', 8, 120, 4.8, {
     kind: 'puff',
@@ -1692,21 +1830,22 @@ function updateChefAutoChop(chef, cookSpeedMult, dt) {
   }
 }
 
-function triggerAction(type) {
+function triggerAction(type, opts) {
   if (game.state !== 'PLAYING') return;
   sfx.unlock();
 
-  // Guest (P2 Stella): flush latest input immediately + forward action reliably to Host
+  // Guest (P2 Stella): flush latest input (or swipe dash vector) + forward action reliably to Host
   if (coopRole === 'guest') {
     if (type === 'swap') return;
+    const isSwipeDash = type === 'dash' && opts && Number.isFinite(opts.dx) && Number.isFinite(opts.dy);
     if (coopMod && isCoopRemoteConnected()) {
-      const mv = getLocalMoveVector();
+      const mv = isSwipeDash ? { x: opts.dx, y: opts.dy } : getLocalMoveVector();
       lastSentP2 = { x: mv.x, y: mv.y };
       coopInputAccum = 0;
       coopMod.sendP2Input(mv.x, mv.y);
       coopMod.sendP2Action(type);
     }
-    if (type === 'dash' && game.chefs[1]) performDash(game.chefs[1]);
+    if (type === 'dash' && game.chefs[1]) performDash(game.chefs[1], isSwipeDash ? opts : null);
     return;
   }
 
@@ -1731,7 +1870,7 @@ function triggerAction(type) {
       actionBuffer.type = 'toss';
       actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
     }
-  } else if (type === 'dash') performDash(chef);
+  } else if (type === 'dash') performDash(chef, opts || null);
   else if (type === 'swap') {
     actionBuffer.type = null;
     game.activeChefIdx = game.activeChefIdx === 0 ? 1 : 0;
@@ -1964,7 +2103,7 @@ function update(dt) {
     }
 
     game.activeChefIdx = 1;
-    if (game.chefs[1]) dom.actLabel.textContent = getContextActLabel(game.chefs[1]);
+    if (dom.actLabel && game.chefs[1]) dom.actLabel.textContent = getContextActLabel(game.chefs[1]);
     updateHUD();
     return;
   }
@@ -2401,7 +2540,7 @@ function update(dt) {
   }
 
   const myChef = game.chefs[game.activeChefIdx];
-  if (myChef) dom.actLabel.textContent = getContextActLabel(myChef);
+  if (dom.actLabel && myChef) dom.actLabel.textContent = getContextActLabel(myChef);
   updateHUD();
 }
 
@@ -2622,9 +2761,52 @@ function leaveCoopIfActive() {
   updateSwapBadge();
 }
 
-document.getElementById('btn-open-bistro').addEventListener('click', () => {
+// Main Menu -> Level Select
+document.getElementById('btn-play-levels').addEventListener('click', () => {
   sfx.unlock();
   enterFullscreenAndLock();
+  leaveCoopIfActive();
+  renderLevels();
+  showMenuOverlay('levels');
+});
+
+// Controls hint drawer toggle on Main Menu
+const btnControlsHint = document.getElementById('btn-controls-hint');
+const controlsDrawer = document.getElementById('controls-drawer');
+if (btnControlsHint && controlsDrawer) {
+  btnControlsHint.addEventListener('click', () => {
+    sfx.unlock();
+    const isHidden = controlsDrawer.classList.toggle('hidden');
+    btnControlsHint.setAttribute('aria-expanded', String(!isHidden));
+  });
+}
+
+// Level Select -> Back to Main Menu
+document.getElementById('btn-levels-back').addEventListener('click', () => {
+  sfx.unlock();
+  showMenuOverlay('title');
+});
+
+// Pre-Level Briefing -> Back to Level Select
+document.getElementById('btn-briefing-back').addEventListener('click', () => {
+  sfx.unlock();
+  renderLevels();
+  showMenuOverlay('levels');
+});
+
+// Pre-Level Briefing -> START SHIFT (Host launches both players in 2P Co-op)
+document.getElementById('btn-start-shift').addEventListener('click', () => {
+  sfx.unlock();
+  enterFullscreenAndLock();
+  if (coopRole === 'guest') {
+    showBanner('⏳', 'Waiting for Host (P1) to start shift...', 3.0);
+    return;
+  }
+  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+    coopMod.sendStartGame(game.selectedLevelIdx);
+    startService(game.selectedLevelIdx, { role: 'host' });
+    return;
+  }
   leaveCoopIfActive();
   startService(game.selectedLevelIdx);
 });
@@ -2667,7 +2849,10 @@ function openCoop() {
         if (typeof msg.ordersServed === 'number') game.ordersServed = msg.ordersServed;
         if (typeof msg.bestStreak === 'number') game.bestStreak = msg.bestStreak;
         const st = typeof msg.stars === 'number' ? msg.stars : 0;
-        if (st > game.levelStars[game.selectedLevelIdx]) game.levelStars[game.selectedLevelIdx] = st;
+        if (st > game.levelStars[game.selectedLevelIdx]) {
+          game.levelStars[game.selectedLevelIdx] = st;
+          saveStars();
+        }
         showSummaryOverlay(st);
       },
       onRestartShift: (levelIdx) => {
@@ -2710,7 +2895,7 @@ document.getElementById('btn-menu').addEventListener('click', () => {
   setGameState('TITLE');
   dom.hud.classList.add('dimmed');
   renderLevels();
-  dom.titleOverlay.classList.remove('hidden');
+  showMenuOverlay('title');
 });
 
 function handleSummaryStart(targetIdx, isNext) {
@@ -2749,10 +2934,9 @@ document.getElementById('btn-next-level').addEventListener('click', () => {
 document.getElementById('btn-back-levels').addEventListener('click', () => {
   leaveCoopIfActive();
   setGameState('TITLE');
-  dom.summaryOverlay.classList.add('hidden');
   dom.hud.classList.add('dimmed');
   renderLevels();
-  dom.titleOverlay.classList.remove('hidden');
+  showMenuOverlay('levels');
 });
 
 dom.btnMute.addEventListener('click', () => {
@@ -2763,7 +2947,14 @@ dom.btnMute.addEventListener('click', () => {
 // =========================================================================
 // IMMEDIATE SYNCHRONOUS BOOT
 // =========================================================================
-initInput(triggerAction, handleCanvasTap);
+loadSavedStars();
+initInput(triggerAction, {
+  onDoubleTapToss: handleDoubleTapToss,
+  canDoubleTapToss: () => {
+    const idx = coopRole === 'guest' ? 1 : (coopRole === 'host' ? 0 : game.activeChefIdx);
+    return canTossNow(game.chefs[idx]);
+  }
+});
 document.getElementById('title-ofelia-icon').innerHTML = getMiniChibiSVG(true);
 document.getElementById('title-stella-icon').innerHTML = getMiniChibiSVG(false);
 try {

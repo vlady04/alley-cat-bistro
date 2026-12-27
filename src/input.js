@@ -9,8 +9,18 @@ export const keys = {};
 export const STICK_MAX_R = 44;
 export const joy = { pointerId: null, ox: 0, oy: 0, dx: 0, dy: 0 };
 
+const SWIPE_DASH_PX = 28;
+const DOUBLE_TAP_MS = 240;
+const TAP_MAX_DURATION_MS = 300;
+
 let portraitBlocked = false;
+let rightGesture = null;
+let lastRightTapTime = 0;
+let singleTapTimer = null;
+
 const rotateOverlayEl = document.getElementById('rotate-overlay');
+const gestureZoneEl = document.getElementById('gesture-zone');
+const gestureFeedbackEl = document.getElementById('gesture-feedback');
 
 function isMobileTouchViewport() {
   const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -29,7 +39,7 @@ function updateRotateOverlay() {
 }
 
 // =========================================================================
-// NATIVE LANDSCAPE COORDINATE MAPPING & LAYOUT
+// NATIVE LANDSCAPE COORDINATE MAPPING & FULL-WIDTH LAYOUT
 // =========================================================================
 export function toLocalCoords(clientX, clientY) {
   return { x: clientX, y: clientY };
@@ -41,11 +51,10 @@ export function updateLayoutAndCanvas() {
 
   layout.shellW = window.innerWidth;
   layout.shellH = window.innerHeight;
-  const rightW = Math.max(128, Math.min(168, Math.round(layout.shellW * 0.17)));
   const measuredW = dom.mainStageEl ? dom.mainStageEl.clientWidth : 0;
   const measuredH = dom.mainStageEl ? dom.mainStageEl.clientHeight : 0;
-  layout.stageW = Math.max(200, measuredW > 0 ? measuredW : (layout.shellW - rightW - 4));
-  layout.stageH = Math.max(160, measuredH > 0 ? measuredH : (layout.shellH - HUD_HEIGHT - 4));
+  layout.stageW = Math.max(200, measuredW > 0 ? measuredW : layout.shellW);
+  layout.stageH = Math.max(160, measuredH > 0 ? measuredH : (layout.shellH - HUD_HEIGHT));
 
   layout.dpr = Math.min(window.devicePixelRatio || 1, 2);
   dom.canvas.width = Math.floor(layout.stageW * layout.dpr);
@@ -114,12 +123,22 @@ function updateFullscreenButton() {
   btn.setAttribute('title', active ? 'Exit Fullscreen' : 'Fullscreen');
 }
 
+function clearPendingTap() {
+  if (singleTapTimer) {
+    clearTimeout(singleTapTimer);
+    singleTapTimer = null;
+  }
+  lastRightTapTime = 0;
+}
+
 export function resetInputs() {
   joy.pointerId = null;
   joy.dx = 0;
   joy.dy = 0;
   dom.floatingJoy.classList.remove('active');
   dom.joyKnob.style.transform = 'translate(0px, 0px)';
+  rightGesture = null;
+  clearPendingTap();
   for (const k in keys) keys[k] = false;
 }
 
@@ -141,26 +160,45 @@ export function getLocalMoveVector() {
   return { x: mx, y: my };
 }
 
-function bindActionBtn(el, type, triggerAction) {
-  el.addEventListener('pointerdown', (e) => {
-    if (game.state !== 'PLAYING' || portraitBlocked) return;
-    e.preventDefault();
-    e.stopPropagation();
-    el.classList.add('pressed');
-    triggerAction(type);
-  });
-  const unpress = () => el.classList.remove('pressed');
-  el.addEventListener('pointerup', unpress);
-  el.addEventListener('pointercancel', unpress);
-  el.addEventListener('pointerleave', unpress);
+function showRipple(clientX, clientY, isToss) {
+  if (!gestureFeedbackEl || !gestureZoneEl) return;
+  const rect = gestureZoneEl.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'gesture-ripple' + (isToss ? ' toss' : '');
+  el.style.left = (clientX - rect.left) + 'px';
+  el.style.top = (clientY - rect.top) + 'px';
+  gestureFeedbackEl.appendChild(el);
+  setTimeout(() => el.remove(), 340);
+}
+
+function showSwipeTrail(x1, y1, x2, y2) {
+  if (!gestureFeedbackEl || !gestureZoneEl) return;
+  const rect = gestureZoneEl.getBoundingClientRect();
+  const sx = x1 - rect.left;
+  const sy = y1 - rect.top;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.min(120, Math.max(36, Math.hypot(dx, dy)));
+  const deg = Math.atan2(dy, dx) * (180 / Math.PI);
+
+  const el = document.createElement('div');
+  el.className = 'gesture-swipe-trail';
+  el.style.left = sx + 'px';
+  el.style.top = sy + 'px';
+  el.style.width = len + 'px';
+  el.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
+  gestureFeedbackEl.appendChild(el);
+  setTimeout(() => el.remove(), 300);
 }
 
 // =========================================================================
-// FLOATING LEFT JOYSTICK + THUMB-ARC BUTTONS + KEYBOARD
-// (Never calls preventDefault on window/document when overlays are open)
+// FULL-SCREEN SPLIT-ZONE GESTURE CONTROLS + KEYBOARD
+// Left Half: Floating Joystick  |  Right Half: Tap=ACT, Slide=DASH, 2xTap=TOSS
 // =========================================================================
-export function initInput(triggerAction, onCanvasTap) {
-  let tapCandidate = null;
+export function initInput(triggerAction, opts) {
+  const options = typeof opts === 'function' ? { onDoubleTapToss: opts } : (opts || {});
+  const onDoubleTapToss = options.onDoubleTapToss || null;
+  const canDoubleTapToss = options.canDoubleTapToss || (() => false);
 
   function clientToWorld(clientX, clientY) {
     const rect = dom.canvas.getBoundingClientRect();
@@ -169,27 +207,6 @@ export function initInput(triggerAction, onCanvasTap) {
     return {
       x: (sx - layout.offsetX) / (layout.scale || 1),
       y: (sy - layout.offsetY) / (layout.scale || 1)
-    };
-  }
-
-  function isInLeftJoystickSafeZone(clientX) {
-    const rect = dom.canvas.getBoundingClientRect();
-    const w = rect.width || layout.stageW || 1;
-    return (clientX - rect.left) / w < 0.35;
-  }
-
-  function startTapCandidate(e) {
-    // Ignore taps inside the left 35% of the canvas (joystick repositioning zone)
-    if (isInLeftJoystickSafeZone(e.clientX)) {
-      tapCandidate = null;
-      return;
-    }
-    tapCandidate = {
-      pointerId: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      time: performance.now(),
-      moved: false
     };
   }
 
@@ -204,12 +221,12 @@ export function initInput(triggerAction, onCanvasTap) {
   document.addEventListener('webkitfullscreenchange', onFullscreenChange);
   updateFullscreenButton();
 
+  // LEFT HALF: Floating Virtual Joystick
   dom.joystickZone.addEventListener('pointerdown', (e) => {
     if (game.state !== 'PLAYING' || portraitBlocked) return;
     if (joy.pointerId === null) {
       e.preventDefault();
       sfx.unlock();
-      startTapCandidate(e);
       const loc = toLocalCoords(e.clientX, e.clientY);
       joy.pointerId = e.pointerId;
       joy.ox = loc.x;
@@ -223,21 +240,27 @@ export function initInput(triggerAction, onCanvasTap) {
     }
   });
 
-  // Right-side canvas taps (outside #joystick-zone) for Direct Tap-to-Toss
-  dom.canvas.addEventListener('pointerdown', (e) => {
-    if (game.state !== 'PLAYING' || portraitBlocked) return;
-    e.preventDefault();
-    sfx.unlock();
-    startTapCandidate(e);
-  });
+  // RIGHT HALF: Full-Screen Gesture Zone (Tap=ACT, Slide >28px=DASH, Double-Tap=TOSS)
+  if (gestureZoneEl) {
+    gestureZoneEl.addEventListener('pointerdown', (e) => {
+      if (game.state !== 'PLAYING' || portraitBlocked) return;
+      if (rightGesture !== null) return;
+      e.preventDefault();
+      sfx.unlock();
+      rightGesture = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startTime: performance.now(),
+        swiped: false
+      };
+    });
+  }
 
   window.addEventListener('pointermove', (e) => {
     if (game.state !== 'PLAYING' || portraitBlocked) return;
-    if (tapCandidate && e.pointerId === tapCandidate.pointerId) {
-      if (Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) > 12) {
-        tapCandidate.moved = true;
-      }
-    }
+
+    // Left Joystick Drag
     if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
       const loc = toLocalCoords(e.clientX, e.clientY);
       const dx = loc.x - joy.ox;
@@ -251,21 +274,25 @@ export function initInput(triggerAction, onCanvasTap) {
       joy.dx = mag > 7 ? kx / STICK_MAX_R : 0;
       joy.dy = mag > 7 ? ky / STICK_MAX_R : 0;
     }
-  });
 
-  function releaseJoy(e) {
-    if (tapCandidate && e.pointerId === tapCandidate.pointerId) {
-      const elapsed = performance.now() - tapCandidate.time;
-      const dist = Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y);
-      const isQuickTap = !tapCandidate.moved && dist <= 12 && elapsed <= 260 && !isInLeftJoystickSafeZone(tapCandidate.x);
-      const tx = tapCandidate.x;
-      const ty = tapCandidate.y;
-      tapCandidate = null;
-      if (isQuickTap && e.type === 'pointerup' && game.state === 'PLAYING' && !portraitBlocked && typeof onCanvasTap === 'function') {
-        const w = clientToWorld(tx, ty);
-        onCanvasTap(w.x, w.y);
+    // Right Gesture Slide -> DASH (>28px)
+    if (rightGesture && e.pointerId === rightGesture.pointerId && !rightGesture.swiped) {
+      const dx = e.clientX - rightGesture.startX;
+      const dy = e.clientY - rightGesture.startY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > SWIPE_DASH_PX) {
+        rightGesture.swiped = true;
+        clearPendingTap();
+        const nx = dx / dist;
+        const ny = dy / dist;
+        showSwipeTrail(rightGesture.startX, rightGesture.startY, e.clientX, e.clientY);
+        triggerAction('dash', { dx: nx, dy: ny });
       }
     }
+  });
+
+  function handlePointerEnd(e) {
+    // Cleanup left floating joystick
     if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
       joy.pointerId = null;
       joy.dx = 0;
@@ -273,15 +300,60 @@ export function initInput(triggerAction, onCanvasTap) {
       dom.floatingJoy.classList.remove('active');
       dom.joyKnob.style.transform = 'translate(0px, 0px)';
     }
+
+    // Resolve right gesture zone
+    if (rightGesture && e.pointerId === rightGesture.pointerId) {
+      const g = rightGesture;
+      rightGesture = null;
+      if (e.type !== 'pointerup' || g.swiped || game.state !== 'PLAYING' || portraitBlocked) return;
+
+      const now = performance.now();
+      const elapsed = now - g.startTime;
+      if (elapsed > TAP_MAX_DURATION_MS) return;
+
+      if (now - lastRightTapTime <= DOUBLE_TAP_MS) {
+        // Double-Tap within 240ms -> TOSS
+        clearPendingTap();
+        showRipple(e.clientX, e.clientY, true);
+        const w = clientToWorld(e.clientX, e.clientY);
+        if (typeof onDoubleTapToss === 'function') onDoubleTapToss(w.x, w.y);
+        else triggerAction('toss');
+      } else if (canDoubleTapToss()) {
+        // Holding a tossable raw item: brief 240ms window prevents accidental ACT before double-tap TOSS
+        lastRightTapTime = now;
+        const rx = e.clientX;
+        const ry = e.clientY;
+        singleTapTimer = setTimeout(() => {
+          singleTapTimer = null;
+          lastRightTapTime = 0;
+          if (game.state === 'PLAYING' && !portraitBlocked) {
+            showRipple(rx, ry, false);
+            triggerAction('act');
+          }
+        }, DOUBLE_TAP_MS);
+      } else {
+        // Not holding a tossable item -> instant 0ms ACT
+        lastRightTapTime = now;
+        showRipple(e.clientX, e.clientY, false);
+        triggerAction('act');
+      }
+    }
   }
-  window.addEventListener('pointerup', releaseJoy);
-  window.addEventListener('pointercancel', releaseJoy);
+  window.addEventListener('pointerup', handlePointerEnd);
+  window.addEventListener('pointercancel', handlePointerEnd);
 
-  bindActionBtn(dom.btnAct, 'act', triggerAction);
-  bindActionBtn(dom.btnToss, 'toss', triggerAction);
-  bindActionBtn(dom.btnDash, 'dash', triggerAction);
-  bindActionBtn(dom.btnSwap, 'swap', triggerAction);
+  // Solo compact Swap pill in top HUD bar
+  if (dom.btnSwap) {
+    dom.btnSwap.addEventListener('click', (e) => {
+      if (game.state !== 'PLAYING' || portraitBlocked) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sfx.unlock();
+      triggerAction('swap');
+    });
+  }
 
+  // Desktop keyboard controls preserved
   window.addEventListener('keydown', (e) => {
     if (portraitBlocked) return;
     if (game.state === 'PLAYING' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
