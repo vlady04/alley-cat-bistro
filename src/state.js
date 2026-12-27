@@ -83,17 +83,27 @@ export const game = {
   bellBounce: [0, 0]
 };
 
-export const stars = Array.from({ length: 34 }, () => ({
-  x: Math.random() * WORLD_W,
-  y: 6 + Math.random() * 44,
-  r: 0.8 + Math.random() * 1.4,
-  ph: Math.random() * Math.PI * 2
-}));
+export const MAX_PARTICLES = 140;
+
+export const stars = Array.from({ length: 38 }, (_, i) => {
+  const depth = i % 3 === 0 ? 0.35 : (i % 3 === 1 ? 0.65 : 1.0);
+  return {
+    x: Math.random() * WORLD_W,
+    y: 5 + Math.random() * 44,
+    r: (0.65 + Math.random() * 1.1) * (0.75 + depth * 0.35),
+    ph: Math.random() * Math.PI * 2,
+    depth,
+    bright: i % 7 === 0
+  };
+});
 
 export const clouds = [
-  { x: 110, y: 24, w: 96, spd: 8 },
-  { x: 460, y: 18, w: 120, spd: 6 },
-  { x: 780, y: 28, w: 88, spd: 9 }
+  { x: 90,  y: 26, w: 112, h: 11, spd: 4.5, layer: 0 },
+  { x: 420, y: 17, w: 136, h: 12, spd: 3.5, layer: 0 },
+  { x: 740, y: 24, w: 102, h: 10, spd: 5.0, layer: 0 },
+  { x: 240, y: 31, w: 88,  h: 9,  spd: 9.5, layer: 1 },
+  { x: 610, y: 20, w: 108, h: 11, spd: 8.0, layer: 1 },
+  { x: 890, y: 30, w: 80,  h: 9,  spd: 10.5, layer: 1 }
 ];
 
 export const patrons = [
@@ -118,23 +128,93 @@ export const laser = { active: false, x: 450, y: 260, tx: 300, ty: 300, timer: 0
 export const kitten = { active: false, x: 450, y: 200, stationId: null, timer: 0, maxTimer: 9.0, cooldown: 18 };
 
 // =========================================================================
-// SHARED FEEDBACK & HUD HELPERS
+// SHARED FEEDBACK & HUD HELPERS (60FPS MOBILE PARTICLE CAP)
 // =========================================================================
-export function spawnParticles(x, y, color, count, speed, size) {
-  const cnt = count || 10, spdMax = speed || 130, sz = size || 3.5;
+export function addShake(amount) {
+  game.screenShake = Math.min(7, Math.max(game.screenShake, amount));
+}
+
+export function pushParticle(p, isAmbient = false) {
+  if (game.particles.length >= MAX_PARTICLES) {
+    if (isAmbient) return false;
+    // Evict oldest ambient particle first, or oldest overall for crisp feedback bursts
+    const ambIdx = game.particles.findIndex(item => item.ambient);
+    game.particles.splice(ambIdx !== -1 ? ambIdx : 0, 1);
+  }
+  game.particles.push(p);
+  return true;
+}
+
+export function spawnParticles(x, y, color, count, speed, size, opts) {
+  const o = opts || {};
+  const cnt = count || 10;
+  const spdMax = speed || 130;
+  const sz = size || 3.5;
+  const kind = o.kind || 'dot';
+  const gravity = o.gravity || 0;
+  const drag = o.drag || 0;
+  const grow = o.grow || 0;
+  const upBias = o.upBias !== undefined ? o.upBias : 18;
+  const lifeMin = o.lifeMin !== undefined ? o.lifeMin : 0.35;
+  const lifeVar = o.lifeVar !== undefined ? o.lifeVar : 0.3;
+  const ambient = Boolean(o.ambient);
+
   for (let i = 0; i < cnt; i++) {
-    const ang = Math.random() * Math.PI * 2;
+    const ang = o.dir !== undefined
+      ? o.dir + (Math.random() - 0.5) * (o.spread !== undefined ? o.spread : Math.PI * 2)
+      : Math.random() * Math.PI * 2;
     const spd = (0.3 + Math.random() * 0.7) * spdMax;
-    game.particles.push({
+    const life = lifeMin + Math.random() * lifeVar;
+    pushParticle({
       x, y,
       vx: Math.cos(ang) * spd,
-      vy: Math.sin(ang) * spd - 18,
+      vy: Math.sin(ang) * spd - upBias,
       color,
       size: sz * (0.6 + Math.random() * 0.8),
-      life: 0.35 + Math.random() * 0.3,
-      maxLife: 0.65
+      life,
+      maxLife: life,
+      kind,
+      gravity,
+      drag,
+      grow,
+      spin: Math.random() * Math.PI * 2,
+      spinVel: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 8),
+      ambient
+    }, ambient);
+  }
+}
+
+export function spawnServeBurst(x, y, isBig) {
+  const coinCount = isBig ? 9 : 5;
+  for (let i = 0; i < coinCount; i++) {
+    const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.45;
+    const spd = 85 + Math.random() * (isBig ? 110 : 75);
+    const life = 0.65 + Math.random() * 0.35;
+    pushParticle({
+      x: x + (Math.random() - 0.5) * 18,
+      y: y - 4,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 45,
+      color: i % 3 === 0 ? '#fde047' : '#f59e0b',
+      size: isBig ? 6.2 : 5.4,
+      life,
+      maxLife: life,
+      kind: 'coin',
+      gravity: 340,
+      drag: 1.4,
+      grow: 0,
+      spin: Math.random() * Math.PI * 2,
+      spinVel: 10 + Math.random() * 8,
+      ambient: false
     });
   }
+  spawnParticles(x, y - 6, '#fef9c3', isBig ? 10 : 6, 130, isBig ? 6.5 : 5.2, {
+    kind: 'sparkle',
+    upBias: 36,
+    drag: 2.2,
+    lifeMin: 0.4,
+    lifeVar: 0.3
+  });
 }
 
 export function addPopup(x, y, text, color, scaleVal) {

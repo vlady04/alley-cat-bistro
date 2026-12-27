@@ -2,7 +2,7 @@ import { TILE, WORLD_W, WORLD_H, SHIFT_DURATION, ITEM_META, RECIPES, LEVELS } fr
 import { sfx, vibrate } from './audio.js';
 import {
   dom, layout, game, clouds, patrons, roomba, laser, kitten,
-  spawnParticles, addPopup, showBanner, updateHUD
+  spawnParticles, pushParticle, spawnServeBurst, addShake, addPopup, showBanner, updateHUD
 } from './state.js';
 import {
   setGameState, getLocalMoveVector, enterFullscreenAndLock,
@@ -244,12 +244,17 @@ function performAct(chef) {
 
         sfx.playServiceBell(game.streak >= 3);
         vibrate([14, 18, 24]);
-        spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fcd34d', 16, 160, 4);
-        addPopup(s.x + TILE / 2, s.y + 8, '+$' + earned + '!', '#fcd34d', 1.25);
+        const isHighValue = ord.vip || earned >= 50 || game.streak >= 3;
+        spawnServeBurst(s.x + TILE / 2, s.y + TILE / 2 - 4, isHighValue);
+        spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fcd34d', isHighValue ? 12 : 8, 150, 3.8);
+        if (isHighValue) addShake(earned >= 65 ? 3.8 : 2.6);
+        chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -95;
+        addPopup(s.x + TILE / 2, s.y + 8, '+$' + earned + '!', '#fcd34d', isHighValue ? 1.32 : 1.2);
         if (game.orders.length < 2) spawnOrder();
         updateHUD();
         renderOrdersDOM();
       } else {
+        chef.scaleX = 1.1; chef.scaleY = 0.92;
         addPopup(s.x + TILE / 2, s.y + 8, 'NO ORDER!', '#f06565', 1.0);
       }
     }
@@ -260,46 +265,49 @@ function performAct(chef) {
   if (s.type === 'trash') {
     if (chef.held && chef.held !== 'plate_clean' && chef.held !== 'plate_dirty') {
       chef.held = null;
+      chef.scaleX = 1.12; chef.scaleY = 0.9;
       sfx.playPop();
-      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#94a3b8', 8, 90, 3);
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#94a3b8', 8, 90, 3.2, { kind: 'puff', drag: 3.0 });
     }
     return;
   }
 
   // 6. Ingredient Bins
-  if (s.type === 'salmon_bin' && !chef.held) { chef.held = 'salmon_raw'; sfx.playPop(); return; }
-  if (s.type === 'tuna_bin' && !chef.held) { chef.held = 'tuna_raw'; sfx.playPop(); return; }
-  if (s.type === 'herb_bin' && !chef.held) { chef.held = 'herb'; sfx.playPop(); return; }
-  if (s.type === 'milk_bin' && !chef.held) { chef.held = 'milk_cup'; sfx.playPop(); return; }
+  if (s.type === 'salmon_bin' && !chef.held) { chef.held = 'salmon_raw'; chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -85; sfx.playPop(); return; }
+  if (s.type === 'tuna_bin' && !chef.held) { chef.held = 'tuna_raw'; chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -85; sfx.playPop(); return; }
+  if (s.type === 'herb_bin' && !chef.held) { chef.held = 'herb'; chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -85; sfx.playPop(); return; }
+  if (s.type === 'milk_bin' && !chef.held) { chef.held = 'milk_cup'; chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -85; sfx.playPop(); return; }
 
   // 7. Plates & Dirty Return
   if (s.type === 'plate_stack') {
-    if (!chef.held && s.stackCount > 0) { s.stackCount--; chef.held = 'plate_clean'; sfx.playPop(); }
-    else if (chef.held === 'plate_clean') { s.stackCount++; chef.held = null; sfx.playPop(); }
+    if (!chef.held && s.stackCount > 0) { s.stackCount--; chef.held = 'plate_clean'; chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80; sfx.playPop(); }
+    else if (chef.held === 'plate_clean') { s.stackCount++; chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playPop(); }
     return;
   }
   if (s.type === 'plate_return') {
-    if (!chef.held && s.stackCount > 0) { s.stackCount--; chef.held = 'plate_dirty'; sfx.playPop(); }
+    if (!chef.held && s.stackCount > 0) { s.stackCount--; chef.held = 'plate_dirty'; chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80; sfx.playPop(); }
     return;
   }
 
   // 8. Wash Sink
   if (s.type === 'sink') {
     if (chef.held === 'plate_dirty') {
-      s.stackCount++; chef.held = null; sfx.playBubble(); return;
+      s.stackCount++; chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playBubble(); return;
     }
     if (!chef.held && s.stackCount > 0) {
       s.progress += 0.34;
       chef.workTimer = 0.24;
       chef.autoStationId = s.id;
+      chef.scaleX = 1.12; chef.scaleY = 0.89; chef.hopVy = -45;
       sfx.playBubble();
-      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#bae6fd', 6, 85, 3);
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#bae6fd', 6, 85, 3.4, { kind: 'puff', upBias: 30, drag: 2.5 });
       if (s.progress >= 1) {
         s.progress = 0;
         s.stackCount--;
         const ps = game.stations.find(st => st.type === 'plate_stack');
         if (ps) ps.stackCount++;
         addPopup(s.x + TILE / 2, s.y + 8, 'CLEAN PLATE!', '#2ec4b6', 1.0);
+        spawnParticles(s.x + TILE / 2, s.y + 12, '#e0f2fe', 6, 110, 4.8, { kind: 'sparkle', upBias: 24, drag: 2.4 });
       }
     }
     return;
@@ -309,14 +317,18 @@ function performAct(chef) {
   if (s.type === 'grill') {
     if (!s.item && chef.held === 'salmon_sliced') {
       s.item = 'salmon_sliced'; s.progress = 0; s.burnProgress = 0;
-      chef.held = null; sfx.playSizzle(); return;
+      chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playSizzle();
+      spawnParticles(s.x + TILE / 2, s.y + 16, '#fdba74', 6, 75, 2.8, { upBias: 28, drag: 2.2 });
+      return;
     }
     if (chef.held === 'plate_clean' && s.item === 'salmon_grilled') {
       chef.held = 'plate_salmon'; s.item = null; s.progress = 0; s.burnProgress = 0;
+      chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80;
       sfx.playPop(); return;
     }
     if (!chef.held && (s.item === 'salmon_grilled' || s.item === 'burnt')) {
       chef.held = s.item; s.item = null; s.progress = 0; s.burnProgress = 0;
+      chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80;
       sfx.playPop(); return;
     }
     return;
@@ -325,10 +337,15 @@ function performAct(chef) {
   // 10. Milk Steamer
   if (s.type === 'steam') {
     if (!s.item && chef.held === 'milk_cup') {
-      s.item = 'milk_cup'; s.progress = 0; chef.held = null; sfx.playSteam(); return;
+      s.item = 'milk_cup'; s.progress = 0; chef.held = null;
+      chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playSteam();
+      spawnParticles(s.x + TILE / 2, s.y + 16, 'rgba(255,252,245,0.8)', 5, 50, 4.2, { kind: 'steam', upBias: 32, grow: 5, lifeMin: 0.45, lifeVar: 0.25 });
+      return;
     }
     if (!chef.held && s.item === 'milk_warm') {
-      chef.held = 'milk_warm'; s.item = null; s.progress = 0; sfx.playPop(); return;
+      chef.held = 'milk_warm'; s.item = null; s.progress = 0;
+      chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80;
+      sfx.playPop(); return;
     }
     return;
   }
@@ -339,35 +356,39 @@ function performAct(chef) {
       s.progress += 0.34;
       chef.workTimer = 0.24;
       chef.autoStationId = s.id;
+      chef.scaleX = 1.15; chef.scaleY = 0.86; chef.hopVy = -58;
       sfx.playChop();
-      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fff9f0', 5, 80, 3);
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fff9f0', 5, 85, 3.2, { kind: 'puff', drag: 3.0 });
       if (s.progress >= 1) {
         s.item = s.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
         s.progress = 0;
+        spawnParticles(s.x + TILE / 2, s.y + 14, '#fef08a', 6, 95, 4.6, { kind: 'sparkle', upBias: 24, drag: 2.5 });
         addPopup(s.x + TILE / 2, s.y + 8, 'CHOPPED!', '#fcd34d', 0.95);
       }
       return;
     }
 
     if ((chef.held === 'herb' && s.item === 'tuna_diced') || (chef.held === 'tuna_diced' && s.item === 'herb')) {
-      s.item = 'tartare_ready'; chef.held = null; sfx.playPop();
-      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#34d399', 8, 90, 3);
+      s.item = 'tartare_ready'; chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playPop();
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#34d399', 8, 90, 3.4, { drag: 2.5 });
       return;
     }
 
     if (chef.held === 'plate_clean' && (s.item === 'salmon_grilled' || s.item === 'tartare_ready')) {
       s.item = s.item === 'salmon_grilled' ? 'plate_salmon' : 'plate_tartare';
-      chef.held = null; sfx.playPop(); return;
+      chef.held = null; chef.scaleX = 1.1; chef.scaleY = 0.92; sfx.playPop(); return;
     }
     if ((chef.held === 'salmon_grilled' || chef.held === 'tartare_ready') && s.item === 'plate_clean') {
       s.item = chef.held === 'salmon_grilled' ? 'plate_salmon' : 'plate_tartare';
-      chef.held = null; sfx.playPop(); return;
+      chef.held = null; chef.scaleX = 1.1; chef.scaleY = 0.92; sfx.playPop(); return;
     }
 
     if (!s.item && chef.held) {
-      s.item = chef.held; s.progress = 0; chef.held = null; sfx.playPop();
+      s.item = chef.held; s.progress = 0; chef.held = null;
+      chef.scaleX = 1.11; chef.scaleY = 0.91; sfx.playPop();
     } else if (s.item && !chef.held) {
-      chef.held = s.item; s.item = null; s.progress = 0; sfx.playPop();
+      chef.held = s.item; s.item = null; s.progress = 0;
+      chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80; sfx.playPop();
     }
   }
 }
@@ -376,20 +397,25 @@ function performToss(chef) {
   if (!chef.held) return;
   const meta = ITEM_META[chef.held];
   if (!meta || !meta.raw) {
+    chef.scaleX = 1.08; chef.scaleY = 0.93;
     addPopup(chef.x, chef.y - 24, 'RAW ONLY!', '#f06565', 0.9);
     return;
   }
   const item = chef.held;
   chef.held = null;
+  chef.scaleX = 1.2; chef.scaleY = 0.82; chef.hopVy = -70;
   sfx.playPop();
   vibrate(10);
+  spawnParticles(chef.x + chef.facingX * 12, chef.y - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
 
   game.tossedItems.push({
     item,
     x: chef.x, y: chef.y,
     vx: chef.facingX * 370,
     vy: chef.facingY * 370,
-    z: 14, vz: 220,
+    z: 14, vz: 225,
+    angle: 0,
+    spinVel: (chef.facingX >= 0 ? 1 : -1) * 10.5,
     ownerIdx: chef.idx
   });
 }
@@ -398,11 +424,24 @@ function performDash(chef) {
   if (chef.dashCooldown > 0) return;
   chef.dashTimer = 0.18;
   chef.dashCooldown = 0.85;
-  chef.scaleX = 1.24;
-  chef.scaleY = 0.8;
+  chef.dashBumpDone = false;
+  chef.scaleX = 1.3;
+  chef.scaleY = 0.74;
+  chef.hopVy = -62;
   sfx.playDash();
   vibrate(10);
-  spawnParticles(chef.x, chef.y + 10, 'rgba(255,249,240,0.85)', 8, 110, 4);
+  // Flour/crumb puff burst opposite dash direction
+  const backAng = Math.atan2(-chef.facingY, -chef.facingX);
+  spawnParticles(chef.x, chef.y + 12, 'rgba(255, 245, 224, 0.88)', 8, 120, 4.8, {
+    kind: 'puff',
+    dir: backAng,
+    spread: 1.3,
+    drag: 3.4,
+    grow: 3.5,
+    upBias: 8,
+    lifeMin: 0.28,
+    lifeVar: 0.22
+  });
 }
 
 function triggerAction(type) {
@@ -416,6 +455,7 @@ function triggerAction(type) {
   else if (type === 'swap') {
     game.activeChefIdx = game.activeChefIdx === 0 ? 1 : 0;
     const next = game.chefs[game.activeChefIdx];
+    next.scaleX = 0.88; next.scaleY = 1.15; next.hopVy = -90;
     updateSwapBadge();
     sfx.playPop();
     vibrate(10);
@@ -428,6 +468,7 @@ function triggerAction(type) {
 // =========================================================================
 function moveChef(chef, dx, dy, dt) {
   if (chef.workTimer > 0) chef.workTimer -= dt;
+  const wasDashing = chef.dashTimer > 0;
   if (chef.dashTimer > 0) chef.dashTimer -= dt;
   if (chef.dashCooldown > 0) chef.dashCooldown -= dt;
 
@@ -444,20 +485,34 @@ function moveChef(chef, dx, dy, dt) {
     chef.facingY = dy / moveMag;
     chef.walkPhase += dt * 14;
     chef.autoStationId = null;
-    if (Math.random() < 0.14) {
-      game.particles.push({
+    if (chef.dashTimer > 0) {
+      pushParticle({
+        x: chef.x + (Math.random() - 0.5) * 10,
+        y: chef.y + 13,
+        vx: -chef.facingX * 35 + (Math.random() - 0.5) * 20,
+        vy: -12 - Math.random() * 14,
+        color: Math.random() < 0.35 ? 'rgba(245, 219, 178, 0.72)' : 'rgba(255, 249, 238, 0.65)',
+        size: 3.8 + Math.random() * 2.4,
+        life: 0.3, maxLife: 0.3,
+        kind: 'puff', gravity: 0, drag: 3.2, grow: 4.0, spin: 0, spinVel: 0, ambient: true
+      }, true);
+    } else if (Math.random() < 0.14) {
+      pushParticle({
         x: chef.x, y: chef.y + 14,
         vx: -chef.facingX * 25, vy: -10,
-        color: 'rgba(255, 249, 240, 0.5)',
-        size: 3, life: 0.25, maxLife: 0.25
-      });
+        color: 'rgba(255, 249, 240, 0.45)',
+        size: 3.0, life: 0.25, maxLife: 0.25,
+        kind: 'puff', gravity: 0, drag: 2.5, grow: 2.2, spin: 0, spinVel: 0, ambient: true
+      }, true);
     }
   }
 
   chef.vx = chef.dashTimer > 0 ? chef.facingX * baseSpd : dx * baseSpd;
   chef.vy = chef.dashTimer > 0 ? chef.facingY * baseSpd : dy * baseSpd;
-  chef.x += chef.vx * dt;
-  chef.y += chef.vy * dt;
+  const intendedX = chef.x + chef.vx * dt;
+  const intendedY = chef.y + chef.vy * dt;
+  chef.x = intendedX;
+  chef.y = intendedY;
 
   for (let pass = 0; pass < 2; pass++) {
     for (const s of game.stations) resolveCircleRect(chef, s);
@@ -465,8 +520,34 @@ function moveChef(chef, dx, dy, dt) {
     chef.y = Math.max(2 * TILE + chef.radius, Math.min(WORLD_H - TILE - chef.radius, chef.y));
   }
 
+  // Subtle screen micro-shake & opposite squash when dashing into a counter/wall
+  if ((chef.dashTimer > 0 || wasDashing) && !chef.dashBumpDone) {
+    const pushed = Math.hypot(chef.x - intendedX, chef.y - intendedY);
+    if (pushed > 1.8) {
+      chef.dashBumpDone = true;
+      chef.scaleX = 0.78;
+      chef.scaleY = 1.22;
+      addShake(2.8);
+      vibrate(8);
+      spawnParticles(chef.x + chef.facingX * 14, chef.y + chef.facingY * 10, 'rgba(255, 245, 224, 0.85)', 6, 95, 4.0, {
+        kind: 'puff', drag: 3.5, grow: 3.0, lifeMin: 0.22, lifeVar: 0.18
+      });
+    }
+  }
+
+  // Smooth spring recovery for squash-and-stretch, hop bounce, and subtle movement lean
   chef.scaleX += (1 - chef.scaleX) * 12 * dt;
   chef.scaleY += (1 - chef.scaleY) * 12 * dt;
+  if (chef.hopY < 0 || chef.hopVy < 0) {
+    chef.hopVy += 680 * dt;
+    chef.hopY += chef.hopVy * dt;
+    if (chef.hopY >= 0) {
+      chef.hopY = 0;
+      chef.hopVy = 0;
+    }
+  }
+  const targetTilt = Math.max(-0.12, Math.min(0.12, chef.vx * 0.00032));
+  chef.tilt = (chef.tilt || 0) + (targetTilt - (chef.tilt || 0)) * Math.min(1, 14 * dt);
 }
 
 function update(dt) {
@@ -589,31 +670,65 @@ function update(dt) {
     }
   }
 
-  // Grill & Milk Steamer Timers
+  // Grill & Milk Steamer Timers + dt-paced steam/sizzle/smoke particles
   for (const s of game.stations) {
     if (s.type === 'grill' && s.item) {
       if (s.item === 'salmon_sliced') {
         s.progress += dt / 5.2;
-        if (Math.random() < 0.16) spawnParticles(s.x + TILE / 2, s.y + 18, '#fb923c', 1, 50, 2.5);
+        if (Math.random() < dt * 7.5) {
+          spawnParticles(s.x + TILE / 2 + (Math.random() - 0.5) * 18, s.y + 20, '#fb923c', 1, 46, 2.5, {
+            upBias: 34, lifeMin: 0.25, lifeVar: 0.2, ambient: true
+          });
+        }
+        if (Math.random() < dt * 4.5) {
+          spawnParticles(s.x + TILE / 2 + (Math.random() - 0.5) * 16, s.y + 18, 'rgba(255, 248, 236, 0.52)', 1, 18, 4.0, {
+            kind: 'steam', upBias: 36, grow: 5.5, lifeMin: 0.55, lifeVar: 0.28, ambient: true
+          });
+        }
         if (s.progress >= 1) {
           s.item = 'salmon_grilled'; s.progress = 1;
           sfx.playReadyDing();
-          spawnParticles(s.x + TILE / 2, s.y + 12, '#fcd34d', 10, 120, 3.5);
+          spawnParticles(s.x + TILE / 2, s.y + 12, '#fde047', 8, 120, 5.2, { kind: 'sparkle', upBias: 28, drag: 2.2 });
         }
       } else if (s.item === 'salmon_grilled') {
         s.burnProgress += dt / 9.0;
+        if (Math.random() < dt * (s.burnProgress > 0.4 ? 8 : 3.2)) {
+          const isWarn = s.burnProgress > 0.4;
+          spawnParticles(
+            s.x + TILE / 2 + (Math.random() - 0.5) * 14,
+            s.y + 16,
+            isWarn ? 'rgba(71, 85, 105, 0.65)' : 'rgba(255, 245, 224, 0.42)',
+            1, 20, isWarn ? 4.8 : 3.8,
+            { kind: isWarn ? 'smoke' : 'steam', upBias: 38, grow: 6.0, lifeMin: 0.55, lifeVar: 0.3, ambient: true }
+          );
+        }
         if (s.burnProgress >= 1) {
           s.item = 'burnt'; s.burnProgress = 0;
-          spawnParticles(s.x + TILE / 2, s.y + 12, '#475569', 12, 100, 5);
+          addShake(4.2);
+          vibrate([18, 24, 28]);
+          spawnParticles(s.x + TILE / 2, s.y + 12, '#475569', 14, 105, 5.8, {
+            kind: 'smoke', upBias: 42, grow: 7.0, drag: 1.8, lifeMin: 0.6, lifeVar: 0.35
+          });
+          addPopup(s.x + TILE / 2, s.y + 4, 'BURNT!', '#ef4444', 1.12);
         }
       }
-    } else if (s.type === 'steam' && s.item === 'milk_cup') {
-      s.progress += dt / 3.6;
-      if (Math.random() < 0.18) spawnParticles(s.x + TILE / 2, s.y + 16, 'rgba(255,255,255,0.8)', 1, 40, 3);
-      if (s.progress >= 1) {
-        s.item = 'milk_warm'; s.progress = 1;
-        sfx.playReadyDing();
-        spawnParticles(s.x + TILE / 2, s.y + 12, '#fff9f0', 8, 100, 3.5);
+    } else if (s.type === 'steam' && (s.item === 'milk_cup' || s.item === 'milk_warm')) {
+      if (s.item === 'milk_cup') {
+        s.progress += dt / 3.6;
+        if (Math.random() < dt * 8.0) {
+          spawnParticles(s.x + TILE / 2 + (Math.random() - 0.5) * 14, s.y + 16, 'rgba(255, 255, 255, 0.68)', 1, 22, 4.2, {
+            kind: 'steam', upBias: 42, grow: 6.0, lifeMin: 0.55, lifeVar: 0.32, ambient: true
+          });
+        }
+        if (s.progress >= 1) {
+          s.item = 'milk_warm'; s.progress = 1;
+          sfx.playReadyDing();
+          spawnParticles(s.x + TILE / 2, s.y + 12, '#fff9f0', 7, 100, 4.8, { kind: 'sparkle', upBias: 28, drag: 2.2 });
+        }
+      } else if (Math.random() < dt * 2.5) {
+        spawnParticles(s.x + TILE / 2 + (Math.random() - 0.5) * 10, s.y + 16, 'rgba(255, 252, 245, 0.45)', 1, 14, 3.6, {
+          kind: 'steam', upBias: 30, grow: 4.5, lifeMin: 0.5, lifeVar: 0.25, ambient: true
+        });
       }
     }
   }
@@ -628,18 +743,21 @@ function update(dt) {
     }
   }
 
-  // Tossed Flying Ingredients
+  // Tossed Flying Ingredients (smooth parabolic arc + spin rotation)
   for (let i = game.tossedItems.length - 1; i >= 0; i--) {
     const t = game.tossedItems[i];
     t.x += t.vx * dt;
     t.y += t.vy * dt;
     t.z += t.vz * dt;
     t.vz -= 780 * dt;
+    t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 9.5) * dt;
 
     const partner = game.chefs[t.ownerIdx === 0 ? 1 : 0];
     if (partner && !partner.held && Math.hypot(t.x - partner.x, t.y - partner.y) < 34) {
       partner.held = t.item;
+      partner.scaleX = 0.86; partner.scaleY = 1.17; partner.hopVy = -92;
       sfx.playPop();
+      spawnParticles(partner.x, partner.y - 8, '#99f6e4', 6, 85, 4.4, { kind: 'sparkle', upBias: 20, drag: 2.5 });
       addPopup(partner.x, partner.y - 26, 'CAUGHT!', '#2ec4b6', 1.0);
       game.tossedItems.splice(i, 1);
       continue;
@@ -652,7 +770,7 @@ function update(dt) {
       roomba.ledBlink = 0.35;
       sfx.playRoombaChirp();
       vibrate(12);
-      spawnParticles(roomba.x, roomba.y - 6, '#fcd34d', 12, 130, 3.8);
+      spawnParticles(roomba.x, roomba.y - 6, '#fcd34d', 10, 125, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
       addPopup(roomba.x, roomba.y - 24, 'CAUGHT!', '#38bdf8', 1.05);
       game.tossedItems.splice(i, 1);
       continue;
@@ -666,7 +784,7 @@ function update(dt) {
           }
         }
       }
-      spawnParticles(t.x, t.y, '#fff9f0', 6, 80, 3);
+      spawnParticles(t.x, t.y, '#fff9f0', 6, 80, 3.4, { kind: 'puff', drag: 3.2, grow: 2.5 });
       game.tossedItems.splice(i, 1);
     }
   }
@@ -690,10 +808,20 @@ function update(dt) {
   if (ordersChanged) renderOrdersDOM();
   else updateOrderBarsDOM();
 
-  // Particles & Popups
+  // Particles & Popups (gravity, drag, expansion & spin)
   for (let i = game.particles.length - 1; i >= 0; i--) {
     const p = game.particles[i];
-    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    if (p.drag) {
+      const damp = Math.exp(-p.drag * dt);
+      p.vx *= damp;
+      p.vy *= damp;
+    }
+    if (p.gravity) p.vy += p.gravity * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.grow) p.size += p.grow * dt;
+    if (p.spinVel) p.spin = (p.spin || 0) + p.spinVel * dt;
+    p.life -= dt;
     if (p.life <= 0) game.particles.splice(i, 1);
   }
   for (let i = game.popups.length - 1; i >= 0; i--) {
@@ -730,14 +858,27 @@ function render() {
   drawStations();
 
   for (const sp of game.spills) {
+    ctx.fillStyle = 'rgba(20, 12, 8, 0.2)';
+    ctx.beginPath(); ctx.ellipse(sp.x + 2, sp.y + 3, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#d6b48c';
     ctx.beginPath(); ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2); ctx.arc(sp.x + 6, sp.y + 3, 3, 0, Math.PI * 2); ctx.fill();
   }
 
+  // Soft ambient drop shadow beneath Roomba for stronger 2.5D depth
+  ctx.fillStyle = 'rgba(12, 8, 22, 0.26)';
+  ctx.beginPath(); ctx.ellipse(roomba.x + 2, roomba.y + 9, 27, 17, 0, 0, Math.PI * 2); ctx.fill();
   drawRoomba();
 
   const sortedChefs = [...game.chefs].sort((a, b) => a.y - b.y);
-  for (const c of sortedChefs) drawChef(c);
+  for (const c of sortedChefs) {
+    // Soft ambient outer contact shadow beneath each chef
+    const sFactor = Math.max(0.75, 1 + (c.hopY || 0) * 0.025);
+    ctx.fillStyle = 'rgba(12, 8, 22, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(c.x + 2, c.y + 19, 21 * sFactor, 9.5 * sFactor, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawChef(c);
+  }
 
   if (kitten.active) {
     ctx.save();
@@ -760,16 +901,54 @@ function render() {
   }
 
   for (const t of game.tossedItems) {
-    ctx.fillStyle = 'rgba(0,0,0,0.24)';
-    ctx.beginPath(); ctx.ellipse(t.x, t.y + 8, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
-    drawItemIcon(t.item, t.x, t.y - t.z, 22);
+    const heightRatio = Math.min(1, Math.max(0, t.z / 56));
+    const shScale = 1.0 - heightRatio * 0.42;
+    ctx.fillStyle = 'rgba(12, 8, 22, ' + (0.28 - heightRatio * 0.1).toFixed(2) + ')';
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y + 9, 13 * shScale, 5.5 * shScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const airScale = 1.0 + heightRatio * 0.18;
+    drawItemIcon(t.item, t.x, t.y - t.z, 22, t.angle || 0, airScale);
   }
 
   for (const p of game.particles) {
+    const ratio = Math.max(0, p.life / p.maxLife);
     ctx.save();
-    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-    ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    if (p.kind === 'coin') {
+      ctx.globalAlpha = Math.min(1, ratio * 1.4);
+      ctx.translate(p.x, p.y);
+      const rx = Math.max(1.2, Math.abs(Math.cos(p.spin || 0)) * p.size);
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(0, 0, rx, p.size, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 240, 0.85)';
+      ctx.beginPath(); ctx.ellipse(-rx * 0.25, -p.size * 0.25, rx * 0.28, p.size * 0.25, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (p.kind === 'sparkle') {
+      ctx.globalAlpha = ratio;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.spin * 0.25);
+      const rOuter = p.size * (0.55 + ratio * 0.55);
+      const rInner = rOuter * 0.3;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        const r = k % 2 === 0 ? rOuter : rInner;
+        if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+    } else if (p.kind === 'steam' || p.kind === 'smoke' || p.kind === 'puff') {
+      ctx.globalAlpha = ratio * (p.kind === 'smoke' ? 0.72 : 0.62);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.globalAlpha = ratio;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
   }
 

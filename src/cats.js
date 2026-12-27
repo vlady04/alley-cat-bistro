@@ -54,6 +54,8 @@ export function createChef(idx, x, y) {
     blinkTimer: 2 + Math.random() * 2,
     blinking: false,
     scaleX: 1, scaleY: 1,
+    hopY: 0, hopVy: 0,
+    tilt: 0,
     workTimer: 0,
     autoStationId: null
   };
@@ -71,11 +73,16 @@ export function drawChef(c) {
   const apronCol = isCalico ? '#d97742' : '#0d9488';
   const ringCol = isCalico ? '#f59e0b' : '#14b8a6';
 
-  const isMoving = Math.hypot(c.vx, c.vy) > 12 || c.dashTimer > 0;
+  const speed = Math.hypot(c.vx, c.vy);
+  const isMoving = speed > 12 || c.dashTimer > 0;
   const walkSin = isMoving ? Math.sin(c.walkPhase) : 0;
-  const bobY = isMoving ? Math.abs(walkSin) * -3.0 : Math.sin(game.totalTime * 3 + c.idx) * 0.8;
+  const breath = isMoving ? 0 : Math.sin(game.totalTime * 2.8 + c.idx) * 0.018;
+  const bobY = (isMoving ? Math.abs(walkSin) * -3.0 : Math.sin(game.totalTime * 3 + c.idx) * 0.8) + (c.hopY || 0);
   const headBob = isMoving ? Math.sin(c.walkPhase * 2) * 1.0 : 0;
   const hatBob = isMoving ? Math.sin(c.walkPhase * 2 - 0.5) * 1.4 : 0;
+  const animScaleX = c.scaleX * (1 + breath);
+  const animScaleY = c.scaleY * (1 - breath);
+  const shadowShrink = Math.max(0.75, 1 + (c.hopY || 0) * 0.025);
 
   ctx.save();
   ctx.translate(c.x, c.y);
@@ -83,7 +90,7 @@ export function drawChef(c) {
   // Soft ground shadow
   ctx.fillStyle = 'rgba(15, 10, 25, 0.34)';
   ctx.beginPath();
-  ctx.ellipse(0, 17, 16, 6.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 17, 16 * shadowShrink, 6.5 * shadowShrink, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Active chef glowing ring + directional floor arrow
@@ -108,7 +115,8 @@ export function drawChef(c) {
   }
 
   ctx.translate(0, bobY);
-  ctx.scale(c.scaleX, c.scaleY);
+  if (c.tilt) ctx.rotate(c.tilt);
+  ctx.scale(animScaleX, animScaleY);
 
   // Smooth curved swaying tail behind
   const tailWag = Math.sin(game.totalTime * (isMoving ? 10 : 5) + c.idx * 2) * 4.5;
