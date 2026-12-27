@@ -7,32 +7,36 @@ import { drawItemIcon } from './kitchen.js';
 export function getMiniChibiSVG(isCalico) {
   if (isCalico) {
     return '<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true">' +
-      '<path d="M9 17 L7 7 L16 12 Z" fill="#e87d35" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
-      '<path d="M31 17 L33 7 L24 12 Z" fill="#3a2e2b" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
-      '<path d="M10 15 L9.5 10 L14 12.5 Z" fill="#f497a9"/>' +
-      '<path d="M30 15 L30.5 10 L26 12.5 Z" fill="#f497a9"/>' +
-      '<ellipse cx="20" cy="23" rx="13" ry="11" fill="#fff8ee" stroke="#231715" stroke-width="2"/>' +
-      '<path d="M9 19 C10 13 17 12 19 15 C16 19 13 21 9 20 Z" fill="#e87d35"/>' +
-      '<path d="M31 20 C31 15 26 13 23 15 C25 18 28 21 31 20 Z" fill="#3a2e2b"/>' +
+      '<path d="M9 17 L7 7 L16 12 Z" fill="#1A191D" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
+      '<path d="M31 17 L33 7 L24 12 Z" fill="#1A191D" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
+      '<path d="M10 15 L9.5 10 L14 12.5 Z" fill="#F4A7B9"/>' +
+      '<path d="M30 15 L30.5 10 L26 12.5 Z" fill="#F4A7B9"/>' +
+      '<ellipse cx="20" cy="23" rx="13" ry="11" fill="#FDFBF7" stroke="#231715" stroke-width="2"/>' +
+      '<path d="M7.6 22.5 C7.5 15 14 12.4 18.8 14.5 C18.2 19 16.8 26.8 12.2 26.8 C9.5 26.8 7.8 24.8 7.6 22.5 Z" fill="#1A191D"/>' +
+      '<path d="M32.4 22.5 C32.5 15 26 12.4 21.2 14.5 C21.8 19 23.2 26.8 27.8 26.8 C30.5 26.8 32.2 24.8 32.4 22.5 Z" fill="#1A191D"/>' +
+      '<ellipse cx="20" cy="14.2" rx="4.2" ry="3.1" fill="#D97A2E"/>' +
       '<path d="M14 11 C13 6 17 4 20 6 C23 4 27 6 26 11 Z" fill="#ffffff" stroke="#231715" stroke-width="1.8"/>' +
-      '<ellipse cx="15" cy="23" rx="2.1" ry="2.5" fill="#1b2e26"/><circle cx="14.3" cy="22" r="0.9" fill="#fff"/>' +
-      '<ellipse cx="25" cy="23" rx="2.1" ry="2.5" fill="#1b2e26"/><circle cx="24.3" cy="22" r="0.9" fill="#fff"/>' +
-      '<polygon points="18.6,25.5 21.4,25.5 20,27.3" fill="#f497a9"/>' +
+      '<ellipse cx="14.8" cy="22.4" rx="2.4" ry="2.7" fill="#8BAA6F"/><ellipse cx="14.8" cy="23" rx="1.6" ry="1.5" fill="#A3BE88"/><ellipse cx="14.8" cy="22.6" rx="1.05" ry="1.45" fill="#18181b"/><circle cx="14.1" cy="21.4" r="0.85" fill="#fff"/>' +
+      '<ellipse cx="25.2" cy="22.4" rx="2.4" ry="2.7" fill="#8BAA6F"/><ellipse cx="25.2" cy="23" rx="1.6" ry="1.5" fill="#A3BE88"/><ellipse cx="25.2" cy="22.6" rx="1.05" ry="1.45" fill="#18181b"/><circle cx="24.5" cy="21.4" r="0.85" fill="#fff"/>' +
+      '<polygon points="18.6,25.5 21.4,25.5 20,27.3" fill="#F4A7B9"/>' +
       '<path d="M17.2 28.2 Q18.6 29.8 20 28.2 Q21.4 29.8 22.8 28.2" fill="none" stroke="#231715" stroke-width="1.4" stroke-linecap="round"/>' +
+      '<path d="M12 32.8 Q20 35.6 28 32.8" fill="none" stroke="#F7B8C8" stroke-width="2.6" stroke-linecap="round"/>' +
       '</svg>';
   }
   return '<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true">' +
-    '<path d="M9 17 L7 7 L16 12 Z" fill="#24242c" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
-    '<path d="M31 17 L33 7 L24 12 Z" fill="#24242c" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
-    '<path d="M10 15 L9.5 10 L14 12.5 Z" fill="#f497a9"/>' +
-    '<path d="M30 15 L30.5 10 L26 12.5 Z" fill="#f497a9"/>' +
-    '<ellipse cx="20" cy="23" rx="13" ry="11" fill="#24242c" stroke="#231715" stroke-width="2"/>' +
-    '<path d="M12 16 Q20 12 28 16" fill="none" stroke="#3a3d4d" stroke-width="2.2" stroke-linecap="round"/>' +
+    '<path d="M9 17 L7 7 L16 12 Z" fill="#1A191D" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
+    '<path d="M31 17 L33 7 L24 12 Z" fill="#1A191D" stroke="#231715" stroke-width="2" stroke-linejoin="round"/>' +
+    '<path d="M10 15 L9.5 10 L14 12.5 Z" fill="#6b5d66"/>' +
+    '<path d="M30 15 L30.5 10 L26 12.5 Z" fill="#6b5d66"/>' +
+    '<ellipse cx="20" cy="23" rx="13" ry="11" fill="#1A191D" stroke="#231715" stroke-width="2"/>' +
+    '<path d="M12 16 Q20 12 28 16" fill="none" stroke="#2D2B33" stroke-width="2.2" stroke-linecap="round"/>' +
     '<path d="M14 11 C13 6 17 4 20 6 C23 4 27 6 26 11 Z" fill="#ffffff" stroke="#231715" stroke-width="1.8"/>' +
-    '<ellipse cx="15" cy="23" rx="2.3" ry="2.6" fill="#fbbf24"/><ellipse cx="15.2" cy="23.2" rx="1.1" ry="1.6" fill="#18181b"/><circle cx="14.3" cy="22" r="0.9" fill="#fff"/>' +
-    '<ellipse cx="25" cy="23" rx="2.3" ry="2.6" fill="#fbbf24"/><ellipse cx="25.2" cy="23.2" rx="1.1" ry="1.6" fill="#18181b"/><circle cx="24.3" cy="22" r="0.9" fill="#fff"/>' +
-    '<polygon points="18.6,25.5 21.4,25.5 20,27.3" fill="#f497a9"/>' +
+    '<ellipse cx="15" cy="22.8" rx="2.4" ry="2.7" fill="#A8D66A"/><ellipse cx="15" cy="23.4" rx="1.6" ry="1.5" fill="#BCE67E"/><ellipse cx="15.1" cy="23.1" rx="1.1" ry="1.55" fill="#18181b"/><circle cx="14.3" cy="21.8" r="0.85" fill="#fff"/>' +
+    '<ellipse cx="25" cy="22.8" rx="2.4" ry="2.7" fill="#A8D66A"/><ellipse cx="25" cy="23.4" rx="1.6" ry="1.5" fill="#BCE67E"/><ellipse cx="25.1" cy="23.1" rx="1.1" ry="1.55" fill="#18181b"/><circle cx="24.3" cy="21.8" r="0.85" fill="#fff"/>' +
+    '<polygon points="18.6,25.5 21.4,25.5 20,27.3" fill="#2E2C33"/>' +
     '<path d="M17.2 28.2 Q18.6 29.8 20 28.2 Q21.4 29.8 22.8 28.2" fill="none" stroke="#cbd5e1" stroke-width="1.3" stroke-linecap="round"/>' +
+    '<path d="M12 32.8 Q20 35.6 28 32.8" fill="none" stroke="#F4F6F8" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<circle cx="20" cy="35.6" r="2.3" fill="#F4F6F8"/><circle cx="20" cy="35.6" r="1.0" fill="#F4C430"/>' +
     '</svg>';
 }
 
@@ -85,13 +89,78 @@ function drawChefTail(ctx, isCalico, outline, ca, sa, wag) {
   ctx.strokeStyle = outline;
   ctx.lineWidth = 7.2;
   ctx.stroke();
-  ctx.strokeStyle = isCalico ? '#e8833a' : '#23222b';
+  ctx.strokeStyle = '#1A191D';
   ctx.lineWidth = 4.0;
   ctx.stroke();
-  ctx.fillStyle = isCalico ? '#382e2c' : '#3c3b4c';
+
+  if (isCalico) {
+    // Subtle mottled ginger-orange flecks along Ofelia's dark tail
+    ctx.fillStyle = '#D97A2E';
+    ctx.beginPath();
+    ctx.arc(baseX * 0.45 + c1x * 0.55, baseY * 0.45 + c1y * 0.55, 1.85, 0, Math.PI * 2);
+    ctx.arc(c2x * 0.65 + tipX * 0.35, c2y * 0.65 + tipY * 0.35, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2D2B33';
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Subtle dark charcoal sheen on Stella's sleek black tail
+    ctx.fillStyle = '#2D2B33';
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDaisyCharm(ctx, cx, cy, scale = 1) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  // Crisp white daisy petals
+  ctx.fillStyle = '#F4F6F8';
+  ctx.strokeStyle = '#2b1d19';
+  ctx.lineWidth = 0.75;
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * 1.9, Math.sin(a) * 1.9, 1.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // Golden-yellow daisy center
+  ctx.fillStyle = '#F4C430';
   ctx.beginPath();
-  ctx.arc(tipX, tipY, 2.2, 0, Math.PI * 2);
+  ctx.arc(0, 0, 1.25, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+function drawCollarBow(ctx, cx, cy, outline) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = '#F7B8C8';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.2;
+  ctx.lineJoin = 'round';
+  // Left & right ribbon loops
+  ctx.beginPath();
+  ctx.ellipse(-3.3, -0.2, 3.0, 2.0, -0.32, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(3.3, -0.2, 3.0, 2.0, 0.32, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
+  // Little trailing ribbon tails
+  ctx.beginPath();
+  ctx.moveTo(-1.0, 0.8); ctx.lineTo(-2.7, 4.2); ctx.lineTo(-0.4, 3.3); ctx.closePath();
+  ctx.moveTo(1.0, 0.8); ctx.lineTo(2.7, 4.2); ctx.lineTo(0.4, 3.3); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // Center knot
+  ctx.fillStyle = '#F7B8C8';
+  ctx.beginPath();
+  ctx.arc(0, 0, 1.65, 0, Math.PI * 2);
+  ctx.fill(); ctx.stroke();
   ctx.restore();
 }
 
@@ -104,9 +173,10 @@ export function drawChef(c) {
   const isCalico = c.idx === 0;
   const isMine = c.idx === game.activeChefIdx;
   const outline = '#2b1d19';
-  const furBase = isCalico ? '#fff8ee' : '#23222b';
+  const furBase = isCalico ? '#FDFBF7' : '#1A191D';
   const apronCol = isCalico ? '#d97742' : '#0d9488';
   const ringCol = isCalico ? '#f59e0b' : '#14b8a6';
+  const collarCol = isCalico ? '#F7B8C8' : '#F4F6F8';
 
   const ang = Number.isFinite(c.facingAngle) ? c.facingAngle : Math.atan2(c.facingY, c.facingX);
   const ca = Math.cos(ang); // +1 right, -1 left
@@ -194,7 +264,7 @@ export function drawChef(c) {
     drawChefTail(ctx, isCalico, outline, ca, sa, tailWag);
   }
 
-  // Two cute alternating bouncing feet at bottom (subtle 360° stride orientation)
+  // Two cute alternating bouncing feet at bottom (white for Ofelia, dark for Stella)
   const strideSideX = -sa * 5.8;
   const strideSideY = ca * 1.4;
   const leftFootX = -Math.abs(sa) * 5.8 + (1 - Math.abs(sa)) * (walkSin * 3.8);
@@ -257,22 +327,36 @@ export function drawChef(c) {
   ctx.clip();
 
   if (isCalico) {
-    // Rotating calico body patch
     const patchShift = -ca * 5.2;
-    ctx.fillStyle = '#e8833a';
-    ctx.beginPath(); ctx.ellipse(-7.5 + patchShift * 0.55, 6, 5.8, 6.2, 0.2, 0, Math.PI * 2); ctx.fill();
-    if (backAlpha > 0.05) {
+    // Front & side view: white chest/bib/belly with black & ginger patches on shoulders/flanks
+    ctx.fillStyle = '#1A191D';
+    ctx.beginPath(); ctx.ellipse(-8.6 + patchShift * 0.48, 3.8, 5.2, 5.6, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#D97A2E';
+    ctx.beginPath(); ctx.ellipse(8.8 + patchShift * 0.45, 5.6, 4.8, 5.0, 0.22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1A191D';
+    ctx.beginPath(); ctx.ellipse(9.2 + patchShift * 0.42, 1.8, 4.0, 3.5, 0.15, 0, Math.PI * 2); ctx.fill();
+
+    // Back view (225°, 270°, 315°): mostly dark jet-black mottled back with ginger flecks on lower back/flanks
+    if (backAlpha > 0.02) {
       ctx.save();
       ctx.globalAlpha = backAlpha;
-      ctx.fillStyle = '#382e2c';
-      ctx.beginPath(); ctx.ellipse(6.2 - patchShift * 0.45, 7.5, 5.5, 5.4, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1A191D';
+      ctx.fillRect(-14, -4, 28, 20);
+      // Subtle ginger-orange flecks/patches along lower back and flanks
+      ctx.fillStyle = '#D97A2E';
+      ctx.beginPath(); ctx.ellipse(-6.2 - ca * 2.2, 9.8, 4.5, 3.4, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(5.8 - ca * 2.2, 10.6, 3.8, 2.7, 0.22, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(3.6 - ca * 1.8, 4.2, 2.5, 1.9, -0.35, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-3.5 - ca * 2.0, 6.8, 1.9, 1.4, 0.3, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
   } else {
-    // Cool slate rim highlight on Stella's torso
-    ctx.strokeStyle = 'rgba(165, 180, 205, 0.34)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.ellipse(-ca * 4.5, 6, 9.5, 8.2, 0, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    // Sleek dark charcoal sheen on Stella's solid jet-black torso
+    ctx.fillStyle = '#2D2B33';
+    ctx.beginPath(); ctx.ellipse(-ca * 3.8, 5.2, 5.8, 6.6, -0.15, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.ellipse(-ca * 4.2, 6, 9.5, 8.2, 0, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
   }
 
   // Apron waist strap wraps around body at all angles
@@ -327,11 +411,11 @@ export function drawChef(c) {
   const earSpread = 9.5 - Math.abs(ca) * 2.1;
   const earShift = -ca * 1.1;
 
-  // Left triangular pointed ear
+  // Left triangular pointed ear (jet-black for both real-life Ofelia & Stella)
   ctx.save();
   ctx.translate(-earSpread + earShift, -8.5);
   ctx.rotate(-0.18 - twitch);
-  ctx.fillStyle = isCalico ? '#e8833a' : furBase;
+  ctx.fillStyle = '#1A191D';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 2.1;
   ctx.beginPath(); ctx.moveTo(-5.5, 3); ctx.lineTo(-1, -9.8); ctx.lineTo(5.5, 1.5); ctx.closePath();
@@ -339,18 +423,18 @@ export function drawChef(c) {
   if (faceAlpha > 0.05) {
     ctx.save();
     ctx.globalAlpha = faceAlpha;
-    ctx.fillStyle = '#f497a9';
+    ctx.fillStyle = isCalico ? '#F4A7B9' : '#6b5d66';
     ctx.beginPath(); ctx.moveTo(-2.8, 1.5); ctx.lineTo(-0.8, -5.8); ctx.lineTo(2.6, 0.8); ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
   ctx.restore();
 
-  // Right triangular pointed ear
+  // Right triangular pointed ear (jet-black for both real-life Ofelia & Stella)
   ctx.save();
   ctx.translate(earSpread + earShift, -8.5);
   ctx.rotate(0.18 + twitch * 0.5);
-  ctx.fillStyle = isCalico ? '#382e2c' : furBase;
+  ctx.fillStyle = '#1A191D';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 2.1;
   ctx.beginPath(); ctx.moveTo(-5.5, 1.5); ctx.lineTo(1, -9.8); ctx.lineTo(5.5, 3); ctx.closePath();
@@ -358,7 +442,7 @@ export function drawChef(c) {
   if (faceAlpha > 0.05) {
     ctx.save();
     ctx.globalAlpha = faceAlpha;
-    ctx.fillStyle = '#f497a9';
+    ctx.fillStyle = isCalico ? '#F4A7B9' : '#6b5d66';
     ctx.beginPath(); ctx.moveTo(-2.6, 0.8); ctx.lineTo(0.8, -5.8); ctx.lineTo(2.8, 1.5); ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -369,66 +453,105 @@ export function drawChef(c) {
   ctx.fillStyle = furBase;
   ctx.strokeStyle = outline;
   ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.ellipse(0, 0, 15.2, 12.8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, 15.2, 12.8, 0, 0, Math.PI * 2); ctx.fill();
+  if (isCalico && backAlpha > 0.02) {
+    // Eliminate 1px white rim sliver along back-of-head jaw edges (225°, 270°, 315°)
+    ctx.save();
+    ctx.globalAlpha = backAlpha;
+    ctx.fillStyle = '#1A191D';
+    ctx.beginPath(); ctx.ellipse(0, 0, 15.2, 12.8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.beginPath(); ctx.ellipse(0, 0, 15.2, 12.8, 0, 0, Math.PI * 2); ctx.stroke();
+
+  // Precompute dynamic 360° face coordinates (keeps solid 0°/180° far-eye foreshortening)
+  const sideAmt = Math.abs(ca);
+  const fx = ca * 6.0;
+  const fy = sa * 1.6;
+  const nearEyeDist = 5.8 - sideAmt * 0.6;
+  const farEyeDist = 5.8 - sideAmt * 1.45;
+  const farScaleX = 1 - sideAmt * 0.25; // smoothly foreshortens to 0.75x at pure side (0°/180°)
+  const nearBlushDist = 8.6 - sideAmt * 1.2;
+  const farBlushDist = 8.6 - sideAmt * 3.6;
+
+  const leftIsFar = ca < 0;
+  const rightIsFar = ca >= 0;
+  const leftEyeX = fx - (leftIsFar ? farEyeDist : nearEyeDist);
+  const rightEyeX = fx + (rightIsFar ? farEyeDist : nearEyeDist);
+  const leftEyeScale = leftIsFar ? farScaleX : 1;
+  const rightEyeScale = rightIsFar ? farScaleX : 1;
+  const leftBlushX = fx - (leftIsFar ? farBlushDist : nearBlushDist);
+  const rightBlushX = fx + (rightIsFar ? farBlushDist : nearBlushDist);
 
   // Clipped head markings & rotating 360° face
   ctx.save();
   ctx.beginPath(); ctx.ellipse(0, 0, 14.1, 11.7, 0, 0, Math.PI * 2); ctx.clip();
   const markShift = -ca * 5.6;
+
   if (isCalico) {
-    ctx.fillStyle = '#e8833a';
-    ctx.beginPath(); ctx.ellipse(-9 + markShift * 0.65, -7, 9.5, 7.5, -0.25, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#382e2c';
-    ctx.beginPath(); ctx.ellipse(11 + markShift * 0.65, -4, 7.5, 6.5, 0.3, 0, Math.PI * 2); ctx.fill();
-    if (backAlpha > 0.05) {
+    // Symmetric jet-black mask patches framing both eyes & ears, leaving a crisp
+    // snow-white (#FDFBF7) inverted-V blaze down forehead, nose bridge, muzzle & cheeks
+    ctx.fillStyle = '#1A191D';
+    // Left mask patch
+    ctx.beginPath();
+    ctx.moveTo(fx - 0.85, -14);
+    ctx.lineTo(-18, -14);
+    ctx.lineTo(-18, 4.6 + fy);
+    ctx.quadraticCurveTo(leftEyeX - 3.0 * leftEyeScale, 5.4 + fy, leftEyeX + 0.6 * leftEyeScale, 4.5 + fy);
+    ctx.quadraticCurveTo(fx - 2.3, 1.4 + fy, fx - 0.85, -6.8 + fy * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    // Right mask patch
+    ctx.beginPath();
+    ctx.moveTo(fx + 0.85, -14);
+    ctx.lineTo(18, -14);
+    ctx.lineTo(18, 4.6 + fy);
+    ctx.quadraticCurveTo(rightEyeX + 3.0 * rightEyeScale, 5.4 + fy, rightEyeX - 0.6 * rightEyeScale, 4.5 + fy);
+    ctx.quadraticCurveTo(fx + 2.3, 1.4 + fy, fx + 0.85, -6.8 + fy * 0.35);
+    ctx.closePath();
+    ctx.fill();
+
+    // Small ginger-orange (#D97A2E) patch at top center of forehead between the ears
+    ctx.fillStyle = '#D97A2E';
+    ctx.beginPath();
+    ctx.ellipse(fx * 0.58, -9.2 + fy * 0.25, 4.8, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Back-of-head view (225°, 270°, 315°): mostly dark jet-black with subtle ginger flecks
+    if (backAlpha > 0.02) {
       ctx.save();
       ctx.globalAlpha = backAlpha;
-      ctx.fillStyle = '#e8833a';
-      ctx.beginPath(); ctx.ellipse(-5.5 + markShift * 0.3, 2.5, 6.5, 5.2, 0.15, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#382e2c';
-      ctx.beginPath(); ctx.ellipse(6.5 + markShift * 0.3, -1.5, 7.0, 6.0, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1A191D';
+      ctx.fillRect(-16, -14, 32, 28);
+      ctx.fillStyle = '#D97A2E';
+      ctx.beginPath(); ctx.ellipse(-5.4 + markShift * 0.25, 3.4, 4.2, 3.0, -0.22, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(5.8 + markShift * 0.25, -2.6, 3.0, 2.2, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-0.6 + markShift * 0.2, -7.8, 4.4, 2.8, 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
   } else {
-    ctx.fillStyle = '#3c3b4c';
-    ctx.beginPath(); ctx.ellipse(markShift * 0.35, -8.8, 11.2, 4.4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(165, 180, 205, 0.42)';
-    ctx.lineWidth = 1.6;
+    // Sleek dark charcoal sheen on Stella's solid jet-black head
+    ctx.fillStyle = '#2D2B33';
+    ctx.beginPath(); ctx.ellipse(markShift * 0.35, -8.6, 11.2, 4.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(0, 0, 13.4, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
   }
 
-  // Expressive kawaii face shifting dynamically with cos/sin(facingAngle)
+  // Expressive kawaii face (100% solid through 0°/180° side profiles with 3/4 eye foreshortening)
   if (faceAlpha > 0.02) {
-    const sideAmt = Math.abs(ca);
-    const fx = ca * 6.0;
-    const fy = sa * 1.6;
-    const nearEyeDist = 5.8 - sideAmt * 0.6;
-    const farEyeDist = 5.8 - sideAmt * 1.45;
-    const farScaleX = 1 - sideAmt * 0.25; // smoothly foreshortens to 0.75x at pure side (0°/180°)
-    const nearBlushDist = 8.6 - sideAmt * 1.2;
-    const farBlushDist = 8.6 - sideAmt * 3.6;
-
-    const leftIsFar = ca < 0;
-    const rightIsFar = ca >= 0;
-    const leftEyeX = fx - (leftIsFar ? farEyeDist : nearEyeDist);
-    const rightEyeX = fx + (rightIsFar ? farEyeDist : nearEyeDist);
-    const leftEyeScale = leftIsFar ? farScaleX : 1;
-    const rightEyeScale = rightIsFar ? farScaleX : 1;
-    const leftBlushX = fx - (leftIsFar ? farBlushDist : nearBlushDist);
-    const rightBlushX = fx + (rightIsFar ? farBlushDist : nearBlushDist);
-
     ctx.save();
     ctx.globalAlpha = faceAlpha;
 
-    // Rosy peach cheek blush circles
-    ctx.fillStyle = isCalico ? 'rgba(244, 151, 169, 0.58)' : 'rgba(244, 151, 169, 0.36)';
+    // Rosy peach cheek blush circles (subtle on Stella's dark coat, soft on Ofelia's white cheeks)
+    ctx.fillStyle = isCalico ? 'rgba(244, 167, 185, 0.56)' : 'rgba(244, 151, 169, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(leftBlushX, 3.3 + fy, 3.0 * leftEyeScale, 1.8, 0, 0, Math.PI * 2);
-    ctx.ellipse(rightBlushX, 3.3 + fy, 3.0 * rightEyeScale, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(leftBlushX, 3.6 + fy, 2.9 * leftEyeScale, 1.7, 0, 0, Math.PI * 2);
+    ctx.ellipse(rightBlushX, 3.6 + fy, 2.9 * rightEyeScale, 1.7, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (c.blinking) {
-      ctx.strokeStyle = isCalico ? outline : '#f7c948';
+      ctx.strokeStyle = isCalico ? '#A3BE88' : '#A8D66A';
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -447,11 +570,19 @@ export function drawChef(c) {
         ctx.translate(eye.ex, 0 + fy);
         ctx.scale(eye.sx, 1);
         if (isCalico) {
-          ctx.fillStyle = '#1b1716';
-          ctx.beginPath(); ctx.ellipse(0, 0, 2.8, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+          // Pale olive-green irises (#8BAA6F / #A3BE88) with dark pupil & white catchlight
+          ctx.fillStyle = '#8BAA6F';
+          ctx.beginPath(); ctx.ellipse(0, 0, 2.85, 3.45, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#A3BE88';
+          ctx.beginPath(); ctx.ellipse(0, 0.85, 2.0, 1.85, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#18181b';
+          ctx.beginPath(); ctx.ellipse(ca * 0.42, 0.2, 1.25, 1.95, 0, 0, Math.PI * 2); ctx.fill();
         } else {
-          ctx.fillStyle = '#f7c948';
+          // Vibrant lime-green irises (#A8D66A / #BCE67E) with dark pupil & white catchlight
+          ctx.fillStyle = '#A8D66A';
           ctx.beginPath(); ctx.ellipse(0, 0, 2.9, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#BCE67E';
+          ctx.beginPath(); ctx.ellipse(0, 0.85, 2.05, 1.9, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#18181b';
           ctx.beginPath(); ctx.ellipse(ca * 0.45, 0.2, 1.3, 2.0, 0, 0, Math.PI * 2); ctx.fill();
         }
@@ -462,8 +593,8 @@ export function drawChef(c) {
       }
     }
 
-    // Tiny pink triangle nose & cute ':3' cat smile
-    ctx.fillStyle = '#f497a9';
+    // Nose (soft pink #F4A7B9 for Ofelia, dark charcoal #2E2C33 for Stella) & ':3' cat smile
+    ctx.fillStyle = isCalico ? '#F4A7B9' : '#2E2C33';
     ctx.beginPath();
     ctx.moveTo(-1.8 + fx, 2.3 + fy); ctx.lineTo(1.8 + fx, 2.3 + fy); ctx.lineTo(0 + fx, 4.1 + fy); ctx.closePath();
     ctx.fill();
@@ -524,6 +655,39 @@ export function drawChef(c) {
   ctx.restore();
 
   ctx.restore(); // head
+
+  // Collars wrapped neatly around the neck under the chin & above the apron
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-9.3, -0.1);
+  ctx.quadraticCurveTo(0, 2.5, 9.3, -0.1);
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+  ctx.strokeStyle = collarCol;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  if (isCalico) {
+    // Soft pastel pink ribbon bow on the back of Ofelia's neck in back / 3-4-back views
+    if (backAlpha > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = backAlpha;
+      drawCollarBow(ctx, -ca * 3.8, 1.35, outline);
+      ctx.restore();
+    }
+  } else {
+    // Small white daisy flower charm hanging on Stella's front chest just above her teal apron
+    if (faceAlpha > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = faceAlpha;
+      drawDaisyCharm(ctx, ca * 4.4, 2.65, 1.0);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+
   ctx.restore(); // chef
 
   // Held item drawn in front of the cat when facing side/down (2.5D depth)
