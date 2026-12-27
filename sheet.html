@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alley Cat Bistro — Character Sheet (Dev Only)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bar: rgba(15, 23, 42, 0.94);
+      --border: rgba(148, 163, 184, 0.24);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --teal: #14b8a6;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 50% 0%, #1e293b 0%, var(--bg) 62%);
+      color: var(--text);
+      font-family: 'Fredoka', 'Nunito', 'Trebuchet MS', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      height: 52px;
+      padding: 0 16px;
+      background: var(--bar);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      flex: 0 0 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2px;
+    }
+
+    .brand-text {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-badge {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: 999px;
+      padding: 2px 8px;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    button {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 34px;
+      padding: 0 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover {
+      background: #283548;
+      border-color: rgba(252, 211, 77, 0.5);
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      border-color: rgba(254, 243, 199, 0.35);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.25);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #fbbf24, #f97316);
+    }
+
+    .btn-primary.is-stella {
+      background: linear-gradient(135deg, #14b8a6, #0d9488);
+      box-shadow: 0 4px 12px rgba(20, 184, 166, 0.28);
+    }
+
+    .btn-primary.is-stella:hover {
+      background: linear-gradient(135deg, #2dd4bf, #14b8a6);
+    }
+
+    .stage {
+      padding: 20px 16px 32px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .sheet-frame {
+      width: 100%;
+      max-width: 1040px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      background: #0f172a;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span id="brand-cat-icon" class="brand-icon" aria-hidden="true"></span>
+      <div class="brand-text">
+        <span id="brand-title" class="brand-title">Ofelia — Character Sheet</span>
+        <span class="brand-badge">Dev Only</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btn-toggle-cat" type="button">Switch to Stella</button>
+      <button id="btn-download-png" class="btn-primary" type="button">Download PNG</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="sheet-frame">
+      <!-- id="game-canvas" lets src/state.js bind dom.canvas & dom.ctx without modifying any game file -->
+      <canvas id="game-canvas"></canvas>
+    </div>
+  </main>
+
+  <script type="module">
+    import { dom, game } from './src/state.js';
+    import { createChef, drawChef, getMiniChibiSVG } from './src/cats.js';
+
+    const SHEET_W = 1040;
+    const SHEET_H = 842;
+    const EXPORT_SCALE = Math.max(2, Math.min(3, Math.round(window.devicePixelRatio || 2)));
+
+    const COLS = 4;
+    const PAD_X = 36;
+    const GAP_X = 18;
+    const GAP_Y = 18;
+    const CELL_W = (SHEET_W - PAD_X * 2 - GAP_X * (COLS - 1)) / COLS;
+    const CELL_H = 208;
+
+    const ROW1_Y = 114;
+    const ROW2_Y = ROW1_Y + CELL_H + GAP_Y;
+    const ROW3_LABEL_Y = ROW2_Y + CELL_H + 34;
+    const ROW3_Y = ROW3_LABEL_Y + 12;
+
+    const CAT_META = [
+      {
+        name: 'Ofelia',
+        subtitle: 'Calico Chef • Emerald/Dark Eyes • Terracotta Apron',
+        filename: 'ofelia-sheet.png',
+        accent: '#f59e0b',
+        accentSoft: 'rgba(245, 158, 11, 0.16)',
+        swatches: ['#fff8ee', '#e8833a', '#382e2c', '#d97742', '#f59e0b']
+      },
+      {
+        name: 'Stella',
+        subtitle: 'Black Cat Chef • Golden-Amber Eyes • Teal Apron',
+        filename: 'stella-sheet.png',
+        accent: '#14b8a6',
+        accentSoft: 'rgba(20, 184, 166, 0.18)',
+        swatches: ['#23222b', '#3c3b4c', '#f7c948', '#0d9488', '#14b8a6']
+      }
+    ];
+
+    const ANGLE_LABELS = [
+      { deg: 0, note: 'Right' },
+      { deg: 45, note: 'Front-Right' },
+      { deg: 90, note: 'Front' },
+      { deg: 135, note: 'Front-Left' },
+      { deg: 180, note: 'Left' },
+      { deg: 225, note: 'Back-Left' },
+      { deg: 270, note: 'Back' },
+      { deg: 315, note: 'Back-Right' }
+    ];
+
+    const KEY_STATES = [
+      { id: 'idle', label: 'Idle', note: 'Relaxed Stance (90°)' },
+      { id: 'holding', label: 'Holding', note: 'Raw Salmon (45°)' },
+      { id: 'dashing', label: 'Dashing', note: 'Squash & Lean (0°)' },
+      { id: 'chopping', label: 'Chopping', note: 'Active Paws (90°)' }
+    ];
+
+    let currentIdx = 0; // 0 = Ofelia, 1 = Stella
+
+    const brandCatIcon = document.getElementById('brand-cat-icon');
+    const brandTitle = document.getElementById('brand-title');
+    const btnToggle = document.getElementById('btn-toggle-cat');
+    const btnDownload = document.getElementById('btn-download-png');
+
+    function roundedRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+    }
+
+    function drawSheetBackground(ctx, meta) {
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, SHEET_H);
+      bgGrad.addColorStop(0, '#172033');
+      bgGrad.addColorStop(0.5, '#0f172a');
+      bgGrad.addColorStop(1, '#0b1120');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, SHEET_W, SHEET_H);
+
+      // Subtle architectural grid dots
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+      for (let gx = 20; gx < SHEET_W; gx += 28) {
+        for (let gy = 20; gy < SHEET_H; gy += 28) {
+          ctx.fillRect(gx, gy, 1.5, 1.5);
+        }
+      }
+
+      // Header accent line
+      ctx.fillStyle = meta.accent;
+      ctx.fillRect(PAD_X, 24, 5, 48);
+
+      // Header title & subtitle
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 28px Fredoka, Nunito, Trebuchet MS, sans-serif';
+      ctx.fillText(meta.name + ' — Turnaround & State Sheet', PAD_X + 16, 48);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '700 13px Nunito, Trebuchet MS, sans-serif';
+      ctx.fillText(meta.subtitle, PAD_X + 16, 68);
+
+      // Palette swatches on the top right
+      const swSize = 20;
+      const swGap = 8;
+      const totalSwW = meta.swatches.length * swSize + (meta.swatches.length - 1) * swGap;
+      let sx = SHEET_W - PAD_X - totalSwW;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '800 10px Nunito, Trebuchet MS, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('PALETTE', sx - 10, 52);
+
+      for (const hex of meta.swatches) {
+        ctx.fillStyle = hex;
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.25)';
+        ctx.lineWidth = 1.5;
+        roundedRect(ctx, sx, 38, swSize, swSize, 6);
+        ctx.fill();
+        ctx.stroke();
+        sx += swSize + swGap;
+      }
+
+      // Section headings
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '800 11.5px Nunito, Trebuchet MS, sans-serif';
+      ctx.fillText('360° FACING ANGLES  (0°–315°)', PAD_X, ROW1_Y - 12);
+      ctx.fillText('KEY STATES', PAD_X, ROW3_LABEL_Y);
+
+      // Divider rule above Key States
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(PAD_X + 92, ROW3_LABEL_Y - 4);
+      ctx.lineTo(SHEET_W - PAD_X, ROW3_LABEL_Y - 4);
+      ctx.stroke();
+    }
+
+    function drawCellFrame(ctx, x, y, w, h, meta, primaryLabel, secondaryLabel, pillText) {
+      // Cell card background
+      ctx.fillStyle = '#182235';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 1.5;
+      roundedRect(ctx, x, y, w, h, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle inner spotlight behind cat
+      const cx = x + w / 2;
+      const cy = y + h * 0.48;
+      const rad = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.42);
+      rad.addColorStop(0, meta.accentSoft);
+      rad.addColorStop(1, 'rgba(24, 34, 53, 0)');
+      ctx.fillStyle = rad;
+      roundedRect(ctx, x + 1, y + 1, w - 2, h - 2, 13);
+      ctx.fill();
+
+      // Floor baseline guide tick
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 28, y + 117);
+      ctx.lineTo(x + w - 28, y + 117);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Optional top-right index/degree pill
+      if (pillText) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = 1;
+        roundedRect(ctx, x + w - 52, y + 10, 42, 20, 999);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = meta.accent;
+        ctx.font = '800 10.5px Nunito, Trebuchet MS, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pillText, x + w - 31, y + 20.5);
+      }
+
+      // Label bar at bottom of cell
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
+      ctx.beginPath();
+      ctx.roundRect(x + 1, y + h - 46, w - 2, 45, [0, 0, 13, 13]);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 1, y + h - 46);
+      ctx.lineTo(x + w - 1, y + h - 46);
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 16px Fredoka, Nunito, Trebuchet MS, sans-serif';
+      ctx.fillText(primaryLabel, x + w / 2, y + h - 25);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '700 11px Nunito, Trebuchet MS, sans-serif';
+      ctx.fillText(secondaryLabel, x + w / 2, y + h - 10);
+    }
+
+    function drawDashFX(ctx, cx, cy) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      // Motion streaks behind dashing cat
+      ctx.strokeStyle = 'rgba(255, 249, 240, 0.42)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      for (const [ox, oy, len] of [[-78, -28, 30], [-88, 0, 38], [-74, 24, 24]]) {
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(ox + len, oy);
+        ctx.stroke();
+      }
+      // Flour/crumb puffs
+      const puffs = [[-54, 28, 11, 0.72], [-72, 20, 8, 0.54], [-86, 26, 6, 0.36]];
+      for (const [px, py, r, alpha] of puffs) {
+        ctx.fillStyle = 'rgba(255, 245, 224, ' + alpha + ')';
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawChopFX(ctx, cx, cy, accent) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      // Subtle chop spark ticks flanking the chef paws
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-48, 2); ctx.lineTo(-56, -4);
+      ctx.moveTo(-50, 14); ctx.lineTo(-59, 15);
+      ctx.moveTo(48, 2); ctx.lineTo(56, -4);
+      ctx.moveTo(50, 14); ctx.lineTo(59, 15);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawScaledChef(ctx, chef, cx, cy, zoom = 2.25) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(zoom, zoom);
+      chef.x = 0;
+      chef.y = 0;
+      drawChef(chef);
+      ctx.restore();
+    }
+
+    function renderSheet() {
+      const meta = CAT_META[currentIdx];
+      const canvas = dom.canvas;
+      const ctx = dom.ctx;
+
+      canvas.width = SHEET_W * EXPORT_SCALE;
+      canvas.height = SHEET_H * EXPORT_SCALE;
+      ctx.setTransform(EXPORT_SCALE, 0, 0, EXPORT_SCALE, 0, 0);
+      ctx.clearRect(0, 0, SHEET_W, SHEET_H);
+
+      // Configure global game state for drawChef()
+      game.state = 'PLAYING';
+      game.activeChefIdx = currentIdx;
+      game.totalTime = 0.28;
+
+      drawSheetBackground(ctx, meta);
+
+      // Row 1 & Row 2: 8 facing angles (0°, 45°, 90°, 135°, 180°, 225°, 270°, 315°)
+      ANGLE_LABELS.forEach((info, i) => {
+        const col = i % COLS;
+        const row = Math.floor(i / COLS);
+        const x = PAD_X + col * (CELL_W + GAP_X);
+        const y = row === 0 ? ROW1_Y : ROW2_Y;
+        const rad = (info.deg * Math.PI) / 180;
+
+        drawCellFrame(ctx, x, y, CELL_W, CELL_H, meta, info.deg + '°', info.note, info.deg + '°');
+
+        const chef = createChef(currentIdx, 0, 0);
+        chef.facingAngle = rad;
+        chef.facingX = Math.cos(rad);
+        chef.facingY = Math.sin(rad);
+        chef.blinkTimer = 99;
+        chef.blinking = false;
+
+        drawScaledChef(ctx, chef, x + CELL_W / 2, y + 84, 1.92);
+      });
+
+      // Row 3: Key states (Idle, Holding, Dashing, Chopping)
+      KEY_STATES.forEach((st, col) => {
+        const x = PAD_X + col * (CELL_W + GAP_X);
+        const y = ROW3_Y;
+        const cx = x + CELL_W / 2;
+        const cy = y + 84;
+
+        drawCellFrame(ctx, x, y, CELL_W, CELL_H, meta, st.label, st.note, '');
+
+        const chef = createChef(currentIdx, 0, 0);
+        chef.blinkTimer = 99;
+        chef.blinking = false;
+
+        if (st.id === 'idle') {
+          chef.facingAngle = Math.PI / 2;
+          chef.facingX = 0;
+          chef.facingY = 1;
+          game.totalTime = 0.28;
+          drawScaledChef(ctx, chef, cx, cy, 1.92);
+        } else if (st.id === 'holding') {
+          const ang = Math.PI / 4;
+          chef.facingAngle = ang;
+          chef.facingX = Math.cos(ang);
+          chef.facingY = Math.sin(ang);
+          chef.held = 'salmon_raw';
+          game.totalTime = 0.28;
+          drawScaledChef(ctx, chef, cx, cy, 1.92);
+        } else if (st.id === 'dashing') {
+          chef.facingAngle = 0;
+          chef.facingX = 1;
+          chef.facingY = 0;
+          chef.vx = 440;
+          chef.vy = 0;
+          chef.dashTimer = 0.14;
+          chef.walkPhase = 1.1;
+          chef.scaleX = 1.28;
+          chef.scaleY = 0.76;
+          chef.hopY = -6;
+          chef.tilt = 0.11;
+          game.totalTime = 0.16;
+          drawDashFX(ctx, cx, cy);
+          drawScaledChef(ctx, chef, cx + 6, cy, 1.92);
+        } else if (st.id === 'chopping') {
+          chef.facingAngle = Math.PI / 2;
+          chef.facingX = 0;
+          chef.facingY = 1;
+          chef.workTimer = 0.25;
+          chef.scaleX = 1.07;
+          chef.scaleY = 0.93;
+          // Choose time where sin(totalTime * 28) is near +1 so alternating paws show clear chopping motion
+          game.totalTime = (Math.PI / 2) / 28;
+          drawChopFX(ctx, cx, cy, meta.accent);
+          drawScaledChef(ctx, chef, cx, cy, 1.92);
+        }
+      });
+
+      // Footer note
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#475569';
+      ctx.font = '700 10.5px Nunito, Trebuchet MS, sans-serif';
+      ctx.fillText('Rendered directly via src/cats.js drawChef() • ' + (SHEET_W * EXPORT_SCALE) + '×' + (SHEET_H * EXPORT_SCALE) + 'px', SHEET_W - PAD_X, SHEET_H - 12);
+
+      // Update top bar chrome
+      brandCatIcon.innerHTML = getMiniChibiSVG(currentIdx === 0);
+      brandTitle.textContent = meta.name + ' — Character Sheet';
+      btnToggle.textContent = currentIdx === 0 ? 'Switch to Stella' : 'Switch to Ofelia';
+      btnDownload.classList.toggle('is-stella', currentIdx === 1);
+      document.title = meta.name + ' — Alley Cat Bistro Character Sheet';
+    }
+
+    btnToggle.addEventListener('click', () => {
+      currentIdx = currentIdx === 0 ? 1 : 0;
+      renderSheet();
+    });
+
+    btnDownload.addEventListener('click', () => {
+      const meta = CAT_META[currentIdx];
+      dom.canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = meta.filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, 'image/png');
+    });
+
+    // Render immediately (never blocked on web fonts), then crisp re-render once fonts settle
+    renderSheet();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => renderSheet());
+    }
+  </script>
+</body>
+</html>
