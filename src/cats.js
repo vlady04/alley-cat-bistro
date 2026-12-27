@@ -46,6 +46,7 @@ export function createChef(idx, x, y) {
     x, y,
     vx: 0, vy: 0,
     radius: 19,
+    facingAngle: Math.PI / 2,
     facingX: 0, facingY: 1,
     held: null,
     walkPhase: 0,
@@ -61,8 +62,42 @@ export function createChef(idx, x, y) {
   };
 }
 
+function drawChefTail(ctx, isCalico, outline, ca, sa, wag) {
+  // Attach tail smoothly opposite the facing angle (ang + PI)
+  const dirX = -ca;
+  const dirY = -sa;
+  const perpX = -dirY;
+  const perpY = dirX;
+  const baseX = dirX * 8.5;
+  const baseY = 8.5 + dirY * 2.5;
+  const c1x = dirX * 19 + perpX * wag * 0.35;
+  const c1y = 6.5 + dirY * 5 + perpY * wag * 0.3;
+  const c2x = dirX * 22 + perpX * wag * 0.65;
+  const c2y = -6.5 + dirY * 3;
+  const tipX = dirX * 14.5 + perpX * wag;
+  const tipY = -12 + dirY * 2;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(baseX, baseY);
+  ctx.bezierCurveTo(c1x, c1y, c2x, c2y, tipX, tipY);
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 7.2;
+  ctx.stroke();
+  ctx.strokeStyle = isCalico ? '#e8833a' : '#23222b';
+  ctx.lineWidth = 4.0;
+  ctx.stroke();
+  ctx.fillStyle = isCalico ? '#382e2c' : '#3c3b4c';
+  ctx.beginPath();
+  ctx.arc(tipX, tipY, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 // =========================================================================
 // UPRIGHT CHIBI STANDING CAT MODELS (OFELIA CALICO & STELLA BLACK CAT)
+// Smooth 360° rotation preserving upright 2.5D silhouette, colors & outfits
 // =========================================================================
 export function drawChef(c) {
   const ctx = dom.ctx;
@@ -72,6 +107,14 @@ export function drawChef(c) {
   const furBase = isCalico ? '#fff8ee' : '#23222b';
   const apronCol = isCalico ? '#d97742' : '#0d9488';
   const ringCol = isCalico ? '#f59e0b' : '#14b8a6';
+
+  const ang = Number.isFinite(c.facingAngle) ? c.facingAngle : Math.atan2(c.facingY, c.facingX);
+  const ca = Math.cos(ang); // +1 right, -1 left
+  const sa = Math.sin(ang); // +1 down/front, -1 up/back
+  const faceAlpha = Math.max(0, Math.min(1, (sa + 0.34) / 0.56));
+  const backAlpha = Math.max(0, Math.min(1, (-sa - 0.14) / 0.44));
+  const itemBehind = sa < -0.15;
+  const tailInFront = sa < -0.18;
 
   const speed = Math.hypot(c.vx, c.vy);
   const isMoving = speed > 12 || c.dashTimer > 0;
@@ -83,6 +126,14 @@ export function drawChef(c) {
   const animScaleX = c.scaleX * (1 + breath);
   const animScaleY = c.scaleY * (1 - breath);
   const shadowShrink = Math.max(0.75, 1 + (c.hopY || 0) * 0.025);
+  const tailWag = Math.sin(game.totalTime * (isMoving ? 10 : 5) + c.idx * 2) * 4.5;
+
+  // Held item drawn behind the cat when facing up (2.5D depth)
+  const holdWorldX = c.x + ca * 19;
+  const holdWorldY = c.y + sa * 11 - 2;
+  if (c.held && itemBehind) {
+    drawItemIcon(c.held, holdWorldX, holdWorldY, 22);
+  }
 
   ctx.save();
   ctx.translate(c.x, c.y);
@@ -93,23 +144,41 @@ export function drawChef(c) {
   ctx.ellipse(0, 17, 16 * shadowShrink, 6.5 * shadowShrink, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Active chef glowing ring + directional floor arrow
-  if (isMine && game.state === 'PLAYING') {
+  // 360° ground shadow ring + directional arc/chevron so exact aim angle is always readable
+  if (game.state === 'PLAYING') {
     ctx.save();
+    ctx.globalAlpha = isMine ? 1 : 0.48;
     ctx.strokeStyle = ringCol;
-    ctx.lineWidth = 2.6;
-    ctx.shadowColor = ringCol;
-    ctx.shadowBlur = 9;
+    ctx.lineWidth = isMine ? 2.4 : 1.6;
+    if (isMine) {
+      ctx.shadowColor = ringCol;
+      ctx.shadowBlur = 9;
+    }
     ctx.beginPath();
     ctx.ellipse(0, 17, 22, 9.5, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    const ang = Math.atan2(c.facingY, c.facingX);
-    ctx.translate(Math.cos(ang) * 25, 17 + Math.sin(ang) * 11);
+    // Subtle highlighted directional arc centered on facingAngle
+    if (isMine) {
+      ctx.strokeStyle = '#fff9f0';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.ellipse(0, 17, 22, 9.5, 0, ang - 0.42, ang + 0.42);
+      ctx.stroke();
+    }
+
+    // Orbiting directional chevron pointing along exact 360° facingAngle
+    ctx.shadowBlur = isMine ? 6 : 0;
+    ctx.translate(ca * 25.5, 17 + sa * 11.2);
     ctx.rotate(ang);
     ctx.fillStyle = ringCol;
     ctx.beginPath();
-    ctx.moveTo(5.5, 0); ctx.lineTo(-3, -3.8); ctx.lineTo(-3, 3.8); ctx.closePath();
+    ctx.moveTo(6.0, 0);
+    ctx.lineTo(-2.8, -4.0);
+    ctx.lineTo(-1.0, 0);
+    ctx.lineTo(-2.8, 4.0);
+    ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
@@ -118,38 +187,50 @@ export function drawChef(c) {
   if (c.tilt) ctx.rotate(c.tilt);
   ctx.scale(animScaleX, animScaleY);
 
-  // Smooth curved swaying tail behind
-  const tailWag = Math.sin(game.totalTime * (isMoving ? 10 : 5) + c.idx * 2) * 4.5;
-  const tailSide = c.facingX >= 0 ? -1 : 1;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(tailSide * 7, 9);
-  ctx.bezierCurveTo(
-    tailSide * 20, 7 + tailWag * 0.35,
-    tailSide * 24 + tailWag * 0.5, -7,
-    tailSide * 15 + tailWag, -12
-  );
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 7.2;
-  ctx.stroke();
-  ctx.strokeStyle = isCalico ? '#e8833a' : '#23222b';
-  ctx.lineWidth = 4.0;
-  ctx.stroke();
-  ctx.fillStyle = isCalico ? '#382e2c' : '#3c3b4c';
-  ctx.beginPath();
-  ctx.arc(tailSide * 15 + tailWag, -12, 2.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // Smooth tail behind body when facing down/side
+  if (!tailInFront) {
+    drawChefTail(ctx, isCalico, outline, ca, sa, tailWag);
+  }
 
-  // Two cute alternating bouncing feet at bottom
-  const leftFootY = 14 + (isMoving ? Math.max(0, walkSin) * -4.0 : 0);
-  const rightFootY = 14 + (isMoving ? Math.max(0, -walkSin) * -4.0 : 0);
+  // Two cute alternating bouncing feet at bottom (subtle 360° stride orientation)
+  const strideSideX = -sa * 5.8;
+  const strideSideY = ca * 1.4;
+  const leftFootX = -Math.abs(sa) * 5.8 + (1 - Math.abs(sa)) * (walkSin * 3.8);
+  const rightFootX = Math.abs(sa) * 5.8 - (1 - Math.abs(sa)) * (walkSin * 3.8);
+  const footLX = Math.abs(sa) > 0.35 ? -strideSideX : leftFootX;
+  const footRX = Math.abs(sa) > 0.35 ? strideSideX : rightFootX;
+  const leftFootY = 14 - strideSideY * 0.3 + (isMoving ? Math.max(0, walkSin) * -4.0 : 0);
+  const rightFootY = 14 + strideSideY * 0.3 + (isMoving ? Math.max(0, -walkSin) * -4.0 : 0);
   ctx.fillStyle = furBase;
   ctx.strokeStyle = outline;
   ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(-5.8, leftFootY, 4.4, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(5.8, rightFootY, 4.4, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(footLX, leftFootY, 4.4, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(footRX, rightFootY, 4.4, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+  // Orbiting paws behind torso when holding upward
+  const workOff = c.workTimer > 0 ? Math.sin(game.totalTime * 28) * 3.2 : 0;
+  const drawPaws = () => {
+    ctx.fillStyle = furBase;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.8;
+    if (c.held) {
+      const px = ca * 10.5;
+      const py = 2.8 + sa * 3.2;
+      const perpX = -sa * 6.5;
+      const perpY = ca * 2.2;
+      ctx.beginPath(); ctx.ellipse(px - perpX, py - perpY, 3.8, 2.9, ang * 0.2 - 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(px + perpX, py + perpY, 3.8, 2.9, ang * 0.2 + 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      const armSpread = 10.8 - Math.abs(ca) * 3.8;
+      const leftArmX = -armSpread + ca * 1.4;
+      const rightArmX = armSpread + ca * 1.4;
+      const leftArmY = 5.5 + workOff + walkSin * ca * 1.6;
+      const rightArmY = 5.5 - workOff - walkSin * ca * 1.6;
+      ctx.beginPath(); ctx.ellipse(leftArmX, leftArmY, 3.4, 4.1, 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(rightArmX, rightArmY, 3.4, 4.1, -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  };
+  if (c.held && itemBehind) drawPaws();
 
   // Upright standing bean/pear-shaped chibi body
   ctx.fillStyle = furBase;
@@ -163,70 +244,123 @@ export function drawChef(c) {
   ctx.closePath();
   ctx.fill(); ctx.stroke();
 
-  // Calico side patch on body (subtle)
+  // Clipped torso markings & rotating apron front/back bow
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-9.2, 0.2);
+  ctx.quadraticCurveTo(-12.1, 13.7, 0, 14.2);
+  ctx.quadraticCurveTo(12.1, 13.7, 9.2, 0.2);
+  ctx.quadraticCurveTo(0, -2.6, -9.2, 0.2);
+  ctx.closePath();
+  ctx.clip();
+
   if (isCalico) {
-    ctx.save();
-    ctx.clip();
+    // Rotating calico body patch
+    const patchShift = -ca * 5.2;
     ctx.fillStyle = '#e8833a';
-    ctx.beginPath(); ctx.ellipse(-8.5, 6, 5.5, 6, 0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-7.5 + patchShift * 0.55, 6, 5.8, 6.2, 0.2, 0, Math.PI * 2); ctx.fill();
+    if (backAlpha > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = backAlpha;
+      ctx.fillStyle = '#382e2c';
+      ctx.beginPath(); ctx.ellipse(6.2 - patchShift * 0.45, 7.5, 5.5, 5.4, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  } else {
+    // Cool slate rim highlight on Stella's torso
+    ctx.strokeStyle = 'rgba(165, 180, 205, 0.34)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(-ca * 4.5, 6, 9.5, 8.2, 0, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+  }
+
+  // Apron waist strap wraps around body at all angles
+  ctx.strokeStyle = apronCol;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath(); ctx.moveTo(-12, 6.2); ctx.lineTo(12, 6.2); ctx.stroke();
+
+  // Front apron bib shifting smoothly with cos(facingAngle)
+  if (faceAlpha > 0.02) {
+    const bibX = ca * 4.2;
+    ctx.save();
+    ctx.globalAlpha = faceAlpha;
+    ctx.fillStyle = apronCol;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(bibX - 6.8, 3.5, 13.6, 9.5, [3, 3, 6, 6]);
+    ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(bibX - 6.4, 5.5); ctx.lineTo(bibX + 6.4, 5.5); ctx.stroke();
     ctx.restore();
   }
 
-  // Subtle apron tie/bib that preserves the cute chibi silhouette
-  ctx.fillStyle = apronCol;
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.roundRect(-6.8, 3.5, 13.6, 9.5, [3, 3, 6, 6]);
-  ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.moveTo(-6.5, 5.5); ctx.lineTo(6.5, 5.5); ctx.stroke();
+  // Back apron bow when facing up/back
+  if (backAlpha > 0.02) {
+    const bowX = -ca * 3.8;
+    ctx.save();
+    ctx.globalAlpha = backAlpha;
+    ctx.fillStyle = apronCol;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.ellipse(bowX - 3.2, 6.2, 3.2, 2.1, -0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(bowX + 3.2, 6.2, 3.2, 2.1, 0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(bowX, 6.2, 1.9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
 
-  // Little stubby side paws/arms
-  const workOff = c.workTimer > 0 ? Math.sin(game.totalTime * 28) * 3.2 : 0;
-  ctx.fillStyle = furBase;
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.8;
-  if (c.held) {
-    ctx.beginPath(); ctx.ellipse(-8.5, 3, 3.8, 2.9, -0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(8.5, 3, 3.8, 2.9, 0.35, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else {
-    ctx.beginPath(); ctx.ellipse(-11, 5.5 + workOff, 3.4, 4.1, 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(11, 5.5 - workOff, 3.4, 4.1, -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // Front/side paws
+  if (!(c.held && itemBehind)) drawPaws();
+
+  // Tail drawn in front of back torso when facing up
+  if (tailInFront) {
+    drawChefTail(ctx, isCalico, outline, ca, sa, tailWag);
   }
 
   // Large cute round-oval head (~1:1 head-to-body ratio)
   ctx.save();
   ctx.translate(0, -12.5 + headBob);
   const twitch = Math.sin(game.totalTime * 3.1 + c.idx * 4) > 0.96 ? 0.14 : 0;
+  const earSpread = 9.5 - Math.abs(ca) * 2.1;
+  const earShift = -ca * 1.1;
 
   // Left triangular pointed ear
   ctx.save();
-  ctx.translate(-9.5, -8.5);
+  ctx.translate(-earSpread + earShift, -8.5);
   ctx.rotate(-0.18 - twitch);
   ctx.fillStyle = isCalico ? '#e8833a' : furBase;
   ctx.strokeStyle = outline;
   ctx.lineWidth = 2.1;
   ctx.beginPath(); ctx.moveTo(-5.5, 3); ctx.lineTo(-1, -9.8); ctx.lineTo(5.5, 1.5); ctx.closePath();
   ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#f497a9';
-  ctx.beginPath(); ctx.moveTo(-2.8, 1.5); ctx.lineTo(-0.8, -5.8); ctx.lineTo(2.6, 0.8); ctx.closePath();
-  ctx.fill();
+  if (faceAlpha > 0.05) {
+    ctx.save();
+    ctx.globalAlpha = faceAlpha;
+    ctx.fillStyle = '#f497a9';
+    ctx.beginPath(); ctx.moveTo(-2.8, 1.5); ctx.lineTo(-0.8, -5.8); ctx.lineTo(2.6, 0.8); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.restore();
 
   // Right triangular pointed ear
   ctx.save();
-  ctx.translate(9.5, -8.5);
+  ctx.translate(earSpread + earShift, -8.5);
   ctx.rotate(0.18 + twitch * 0.5);
   ctx.fillStyle = isCalico ? '#382e2c' : furBase;
   ctx.strokeStyle = outline;
   ctx.lineWidth = 2.1;
   ctx.beginPath(); ctx.moveTo(-5.5, 1.5); ctx.lineTo(1, -9.8); ctx.lineTo(5.5, 3); ctx.closePath();
   ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#f497a9';
-  ctx.beginPath(); ctx.moveTo(-2.6, 0.8); ctx.lineTo(0.8, -5.8); ctx.lineTo(2.8, 1.5); ctx.closePath();
-  ctx.fill();
+  if (faceAlpha > 0.05) {
+    ctx.save();
+    ctx.globalAlpha = faceAlpha;
+    ctx.fillStyle = '#f497a9';
+    ctx.beginPath(); ctx.moveTo(-2.6, 0.8); ctx.lineTo(0.8, -5.8); ctx.lineTo(2.8, 1.5); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.restore();
 
   // Head base
@@ -235,87 +369,114 @@ export function drawChef(c) {
   ctx.lineWidth = 2.2;
   ctx.beginPath(); ctx.ellipse(0, 0, 15.2, 12.8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // Calico patches or Black Cat soft slate-indigo highlight/rim
+  // Clipped head markings & rotating 360° face
   ctx.save();
   ctx.beginPath(); ctx.ellipse(0, 0, 14.1, 11.7, 0, 0, Math.PI * 2); ctx.clip();
+  const markShift = -ca * 5.6;
   if (isCalico) {
     ctx.fillStyle = '#e8833a';
-    ctx.beginPath(); ctx.ellipse(-9, -7, 9.5, 7.5, -0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-9 + markShift * 0.65, -7, 9.5, 7.5, -0.25, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#382e2c';
-    ctx.beginPath(); ctx.ellipse(11, -4, 7.5, 6.5, 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(11 + markShift * 0.65, -4, 7.5, 6.5, 0.3, 0, Math.PI * 2); ctx.fill();
+    if (backAlpha > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = backAlpha;
+      ctx.fillStyle = '#e8833a';
+      ctx.beginPath(); ctx.ellipse(-5.5 + markShift * 0.3, 2.5, 6.5, 5.2, 0.15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#382e2c';
+      ctx.beginPath(); ctx.ellipse(6.5 + markShift * 0.3, -1.5, 7.0, 6.0, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
   } else {
     ctx.fillStyle = '#3c3b4c';
-    ctx.beginPath(); ctx.ellipse(0, -8.8, 11.2, 4.4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(markShift * 0.35, -8.8, 11.2, 4.4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(165, 180, 205, 0.42)';
     ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(0, 0, 13.4, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
   }
-  ctx.restore();
 
-  // Expressive kawaii face
-  const fx = c.facingX * 2.2;
-  const fy = c.facingY * 1.3;
+  // Expressive kawaii face shifting dynamically with cos/sin(facingAngle)
+  if (faceAlpha > 0.02) {
+    const fx = ca * 7.8;
+    const fy = sa * 1.6;
+    const eyeSpread = 5.8 * (0.46 + 0.54 * Math.max(0, Math.min(1, (sa + 0.35) / 1.1)));
+    const blushSpread = 8.6 * (0.55 + 0.45 * Math.max(0, Math.abs(sa)));
 
-  // Rosy peach cheek blush circles
-  ctx.fillStyle = isCalico ? 'rgba(244, 151, 169, 0.58)' : 'rgba(244, 151, 169, 0.36)';
-  ctx.beginPath();
-  ctx.ellipse(-8.6 + fx, 3.3 + fy, 3.0, 1.8, 0, 0, Math.PI * 2);
-  ctx.ellipse(8.6 + fx, 3.3 + fy, 3.0, 1.8, 0, 0, Math.PI * 2);
-  ctx.fill();
+    ctx.save();
+    ctx.globalAlpha = faceAlpha;
 
-  if (c.blinking) {
-    ctx.strokeStyle = isCalico ? outline : '#f7c948';
-    ctx.lineWidth = 2;
+    // Rosy peach cheek blush circles
+    ctx.fillStyle = isCalico ? 'rgba(244, 151, 169, 0.58)' : 'rgba(244, 151, 169, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(-blushSpread + fx, 3.3 + fy, 3.0, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(blushSpread + fx, 3.3 + fy, 3.0, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (c.blinking) {
+      ctx.strokeStyle = isCalico ? outline : '#f7c948';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-eyeSpread - 1.9 + fx, 0.2 + fy); ctx.lineTo(-eyeSpread + 1.9 + fx, 0.2 + fy);
+      ctx.moveTo(eyeSpread - 1.9 + fx, 0.2 + fy); ctx.lineTo(eyeSpread + 1.9 + fx, 0.2 + fy);
+      ctx.stroke();
+    } else {
+      for (const side of [-1, 1]) {
+        const ex = side * eyeSpread + fx;
+        const eyeW = 2.8 * (0.72 + 0.28 * Math.max(0, sa + 0.35));
+        if (isCalico) {
+          ctx.fillStyle = '#1b1716';
+          ctx.beginPath(); ctx.ellipse(ex, 0 + fy, eyeW, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillStyle = '#f7c948';
+          ctx.beginPath(); ctx.ellipse(ex, 0 + fy, eyeW + 0.1, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#18181b';
+          ctx.beginPath(); ctx.ellipse(ex + ca * 0.45, 0.2 + fy, Math.max(0.9, 1.3 * (eyeW / 2.8)), 2.0, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        // Bright white upper-left sparkle catchlight
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(ex - 0.8, -1.2 + fy, 1.15, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Tiny pink triangle nose & cute ':3' cat smile
+    ctx.fillStyle = '#f497a9';
+    ctx.beginPath();
+    ctx.moveTo(-1.8 + fx, 2.3 + fy); ctx.lineTo(1.8 + fx, 2.3 + fy); ctx.lineTo(0 + fx, 4.1 + fy); ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = isCalico ? outline : '#cbd5e1';
+    ctx.lineWidth = 1.45;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-7.8 + fx, 0.2 + fy); ctx.lineTo(-3.6 + fx, 0.2 + fy);
-    ctx.moveTo(3.6 + fx, 0.2 + fy); ctx.lineTo(7.8 + fx, 0.2 + fy);
+    ctx.moveTo(-3.4 + fx, 5.1 + fy);
+    ctx.quadraticCurveTo(-1.7 + fx, 7.0 + fy, 0 + fx, 5.0 + fy);
+    ctx.quadraticCurveTo(1.7 + fx, 7.0 + fy, 3.4 + fx, 5.1 + fy);
     ctx.stroke();
-  } else {
-    for (const ex of [-5.8, 5.8]) {
-      if (isCalico) {
-        ctx.fillStyle = '#1b1716';
-        ctx.beginPath(); ctx.ellipse(ex + fx, 0 + fy, 2.8, 3.4, 0, 0, Math.PI * 2); ctx.fill();
-      } else {
-        ctx.fillStyle = '#f7c948';
-        ctx.beginPath(); ctx.ellipse(ex + fx, 0 + fy, 2.9, 3.5, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#18181b';
-        ctx.beginPath(); ctx.ellipse(ex + fx + c.facingX * 0.45, 0.2 + fy, 1.3, 2.0, 0, 0, Math.PI * 2); ctx.fill();
-      }
-      // Bright white upper-left sparkle catchlight
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(ex - 0.9 + fx, -1.2 + fy, 1.15, 0, Math.PI * 2); ctx.fill();
-    }
+
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // 2 fine whiskers per cheek (shift lightly on rotation)
+  if (faceAlpha > 0.15) {
+    const wxShift = ca * 2.2;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, faceAlpha);
+    ctx.strokeStyle = isCalico ? 'rgba(43, 29, 25, 0.55)' : 'rgba(226, 232, 240, 0.55)';
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(-11.5 + wxShift, 1.5); ctx.lineTo(-17.5 + wxShift, 0.5);
+    ctx.moveTo(-11.5 + wxShift, 4.0); ctx.lineTo(-17.2 + wxShift, 4.8);
+    ctx.moveTo(11.5 + wxShift, 1.5); ctx.lineTo(17.5 + wxShift, 0.5);
+    ctx.moveTo(11.5 + wxShift, 4.0); ctx.lineTo(17.2 + wxShift, 4.8);
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // Tiny pink triangle nose & cute ':3' cat smile
-  ctx.fillStyle = '#f497a9';
-  ctx.beginPath();
-  ctx.moveTo(-1.8 + fx, 2.3 + fy); ctx.lineTo(1.8 + fx, 2.3 + fy); ctx.lineTo(0 + fx, 4.1 + fy); ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = isCalico ? outline : '#cbd5e1';
-  ctx.lineWidth = 1.45;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-3.4 + fx, 5.1 + fy);
-  ctx.quadraticCurveTo(-1.7 + fx, 7.0 + fy, 0 + fx, 5.0 + fy);
-  ctx.quadraticCurveTo(1.7 + fx, 7.0 + fy, 3.4 + fx, 5.1 + fy);
-  ctx.stroke();
-
-  // 2 fine whiskers per cheek
-  ctx.strokeStyle = isCalico ? 'rgba(43, 29, 25, 0.55)' : 'rgba(226, 232, 240, 0.55)';
-  ctx.lineWidth = 1.05;
-  ctx.beginPath();
-  ctx.moveTo(-11.5, 1.5); ctx.lineTo(-17.5, 0.5);
-  ctx.moveTo(-11.5, 4.0); ctx.lineTo(-17.2, 4.8);
-  ctx.moveTo(11.5, 1.5); ctx.lineTo(17.5, 0.5);
-  ctx.moveTo(11.5, 4.0); ctx.lineTo(17.2, 4.8);
-  ctx.stroke();
-
-  // Tall puffy pleated white chef toque nestled between the two ears
+  // Tall puffy pleated white chef toque nestled between the two ears (subtle parallax)
   ctx.save();
-  ctx.translate(0, -10.5 + hatBob);
+  ctx.translate(-ca * 1.3, -10.5 + hatBob - sa * 0.65);
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 2;
@@ -329,8 +490,8 @@ export function drawChef(c) {
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.moveTo(-2.7, -8.8); ctx.lineTo(-2.1, -2);
-  ctx.moveTo(2.7, -8.8); ctx.lineTo(2.1, -2);
+  ctx.moveTo(-2.7 + ca * 0.8, -8.8); ctx.lineTo(-2.1 + ca * 0.8, -2);
+  ctx.moveTo(2.7 + ca * 0.8, -8.8); ctx.lineTo(2.1 + ca * 0.8, -2);
   ctx.stroke();
 
   ctx.fillStyle = '#f8fafc';
@@ -342,7 +503,8 @@ export function drawChef(c) {
   ctx.restore(); // head
   ctx.restore(); // chef
 
-  if (c.held) {
-    drawItemIcon(c.held, c.x + c.facingX * 19, c.y + c.facingY * 12 - 2, 22);
+  // Held item drawn in front of the cat when facing side/down (2.5D depth)
+  if (c.held && !itemBehind) {
+    drawItemIcon(c.held, holdWorldX, holdWorldY, 22);
   }
 }

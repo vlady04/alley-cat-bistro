@@ -1,4 +1,20 @@
 import { TILE, WORLD_W, SHIFT_DURATION, HUD_HEIGHT, MAX_STREAK_MULT, LEVELS } from './levels.js';
+import { getIconSVG } from './icons.js';
+
+// =========================================================================
+// 360° ANGLE HELPERS
+// =========================================================================
+export function normalizeAngle(a) {
+  let out = a % (Math.PI * 2);
+  if (out > Math.PI) out -= Math.PI * 2;
+  if (out < -Math.PI) out += Math.PI * 2;
+  return out;
+}
+
+export function lerpAngle(from, to, t) {
+  const diff = normalizeAngle(to - from);
+  return normalizeAngle(from + diff * Math.max(0, Math.min(1, t)));
+}
 
 // =========================================================================
 // DOM REFERENCES
@@ -69,6 +85,7 @@ export const game = {
   totalTime: 0,
   screenShake: 0,
   bannerTimer: 0,
+  bannerIconKey: 'sparkle',
   activeChefIdx: 0, // 0 = Ofelia (Calico), 1 = Stella (Black Cat)
   chefs: [],
   stations: [],
@@ -302,7 +319,9 @@ export function addPopup(x, y, text, color, scaleVal) {
 }
 
 export function showBanner(icon, text, dur) {
-  dom.eventIcon.textContent = icon;
+  const key = (typeof icon === 'string' && /^[a-zA-Z]+$/.test(icon)) ? icon : 'sparkle';
+  game.bannerIconKey = key;
+  dom.eventIcon.innerHTML = getIconSVG(key, 16);
   dom.eventText.textContent = text;
   dom.eventBanner.classList.add('visible');
   game.bannerTimer = dur || 3.2;
@@ -318,7 +337,7 @@ export function updateHUD() {
 
   const mult = Math.min(MAX_STREAK_MULT, Math.max(1, game.streak));
   if (game.feverTimer > 0) {
-    dom.hudCombo.textContent = '🔥 x' + mult + ' · ' + Math.ceil(game.feverTimer) + 's';
+    dom.hudCombo.innerHTML = getIconSVG('fever', 12) + '<span>x' + mult + ' · ' + Math.ceil(game.feverTimer) + 's</span>';
     dom.hudCombo.classList.add('active', 'fever');
   } else if (game.streak >= 2) {
     dom.hudCombo.textContent = 'x' + mult;

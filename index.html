@@ -9,6 +9,9 @@
   <meta name="theme-color" content="#131126" />
   <title>Alley Cat Bistro — 2.5D Rooftop Kitchen</title>
   <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -25,23 +28,13 @@
           <span id="swap-icon" class="hud-swap-icon"></span>
           <span id="swap-label">STELLA</span>
         </button>
-        <button class="hud-pill" id="btn-coop" type="button" aria-label="2-Phone Co-op">📱 2P</button>
-        <button class="hud-pill" id="btn-mute" type="button" aria-label="Toggle Sound">🔊</button>
+        <button class="hud-pill" id="btn-coop" type="button" aria-label="2-Phone Co-op"><span data-ico="coop" data-ico-size="14"></span><span>2P</span></button>
+        <button class="hud-pill hud-icon-btn" id="btn-mute" type="button" aria-label="Toggle Sound"><span data-ico="soundOn" data-ico-size="15"></span></button>
         <button class="hud-pill hud-icon-btn" id="btn-fullscreen" type="button" aria-label="Enter Fullscreen" aria-pressed="false" title="Fullscreen">
-          <svg class="fs-icon fs-enter" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="15 3 21 3 21 9" />
-            <polyline points="9 21 3 21 3 15" />
-            <polyline points="21 15 21 21 15 21" />
-            <polyline points="3 9 3 3 9 3" />
-          </svg>
-          <svg class="fs-icon fs-exit" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="4 14 10 14 10 20" />
-            <polyline points="20 10 14 10 14 4" />
-            <polyline points="14 20 14 14 20 14" />
-            <polyline points="10 4 10 10 4 10" />
-          </svg>
+          <span class="fs-icon fs-enter" data-ico="fullscreen" data-ico-size="15"></span>
+          <span class="fs-icon fs-exit" data-ico="fullscreenExit" data-ico-size="15"></span>
         </button>
-        <button class="hud-pill" id="btn-menu" type="button" aria-label="Menu">☰</button>
+        <button class="hud-pill hud-icon-btn" id="btn-menu" type="button" aria-label="Menu"><span data-ico="menu" data-ico-size="15"></span></button>
       </div>
     </header>
 
@@ -51,7 +44,7 @@
         <canvas id="game-canvas"></canvas>
 
         <div id="event-banner">
-          <span id="event-icon">🔴</span>
+          <span id="event-icon" data-ico="laser" data-ico-size="16"></span>
           <span id="event-text">STRAY LASER! POUNCE FOR +$15</span>
         </div>
 
@@ -82,14 +75,15 @@
 
         <div class="menu-actions">
           <button class="primary-btn menu-cta" id="btn-play-levels" type="button">PLAY</button>
-          <button class="secondary-btn menu-coop-btn" id="btn-open-coop-title" type="button">📱 2P CO-OP</button>
+          <button class="secondary-btn menu-coop-btn" id="btn-open-coop-title" type="button"><span data-ico="coop" data-ico-size="16"></span><span>2P CO-OP</span></button>
         </div>
 
         <div class="menu-meta-row">
           <button class="controls-badge" id="btn-controls-hint" type="button" aria-expanded="false" aria-controls="controls-drawer">
-            🎮 CONTROLS
+            <span data-ico="controls" data-ico-size="15"></span>
+            <span>CONTROLS</span>
           </button>
-          <span class="roomba-tag">🤖 Helper Roomba Included</span>
+          <span class="roomba-tag"><span data-ico="roomba" data-ico-size="15"></span><span>Helper Roomba Included</span></span>
         </div>
 
         <div id="controls-drawer" class="controls-drawer hidden">
@@ -129,7 +123,7 @@
             <h2 id="briefing-title">Shift Briefing &amp; Recipes</h2>
             <div class="subtitle" id="briefing-subtitle">Level 1 • Sunset Rooftop</div>
           </div>
-          <div id="briefing-stars" class="briefing-stars">☆☆☆</div>
+          <div id="briefing-stars" class="briefing-stars"></div>
         </div>
 
         <div id="briefing-targets" class="briefing-targets"></div>
@@ -166,10 +160,14 @@
     <!-- END OF SERVICE SUMMARY OVERLAY (Z-INDEX 200) -->
     <div class="overlay hidden" id="summary-overlay">
       <div class="modal-card dark-rooftop compact">
-        <div style="font-size:30px;line-height:1;">🐾✨🌃</div>
+        <div class="summary-emblem">
+          <span data-ico="paw" data-ico-size="26"></span>
+          <span data-ico="sparkle" data-ico-size="26"></span>
+          <span data-ico="rooftop" data-ico-size="26"></span>
+        </div>
         <div class="title-main" style="font-size:25px;">SERVICE COMPLETE!</div>
         <div class="subtitle" id="sum-level">Sunset Rooftop</div>
-        <div class="stars-big" id="sum-stars">⭐⭐⭐</div>
+        <div class="stars-big" id="sum-stars"></div>
         <div style="font-size:15px;font-weight:800;color:#4ade80;margin-bottom:4px;" id="sum-score">Total Tips: $280</div>
         <div style="font-size:12px;color:rgba(255,249,240,0.78);margin-bottom:10px;" id="sum-stats">Orders Served: 9 • Best Streak: x4</div>
         <div id="sum-coop-status" class="coop-status-box hidden" style="margin-bottom:10px;"></div>

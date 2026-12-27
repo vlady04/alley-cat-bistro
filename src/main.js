@@ -7,9 +7,10 @@ import {
 import { sfx, vibrate } from './audio.js';
 import {
   dom, layout, game, clouds, patrons, PATRON_BREEDS, roomba, laser, kitten, weather, raccoon,
-  resetWeather, resetRaccoon,
+  resetWeather, resetRaccoon, lerpAngle,
   spawnParticles, pushParticle, spawnServeBurst, addShake, addPopup, showBanner, updateHUD
 } from './state.js';
+import { getIconSVG, renderStarsHTML } from './icons.js';
 import {
   setGameState, getLocalMoveVector, enterFullscreenAndLock,
   toggleFullscreenAndLock, updateLayoutAndCanvas, initInput
@@ -25,6 +26,13 @@ import {
   resetRoomba, isRoombaTargeted, getRoombaActionLabel,
   handleRoombaAct, updateRoomba, drawRoomba
 } from './roomba.js';
+
+function setChefFacingAngle(chef, angle) {
+  if (!chef || !Number.isFinite(angle)) return;
+  chef.facingAngle = angle;
+  chef.facingX = Math.cos(angle);
+  chef.facingY = Math.sin(angle);
+}
 
 // =========================================================================
 // LAZY-LOADED 2-PHONE CO-OP BRIDGE (NULL IN OFFLINE SOLO MODE)
@@ -93,9 +101,8 @@ function updateCoopPingBadge(ms) {
 function updateCoopHudBadge() {
   const btn = document.getElementById('btn-coop');
   if (!btn) return;
-  if (coopRole === 'host') btn.textContent = '📱 P1';
-  else if (coopRole === 'guest') btn.textContent = '📱 P2';
-  else btn.textContent = '📱 2P';
+  const label = coopRole === 'host' ? 'P1' : (coopRole === 'guest' ? 'P2' : '2P');
+  btn.innerHTML = getIconSVG('coop', 14) + '<span>' + label + '</span>';
   if (!coopRole) updateCoopPingBadge(null);
 }
 
@@ -128,23 +135,23 @@ function saveStars() {
 
 const RECIPE_TUTORIAL_STEPS = {
   salmon: [
-    { icon: '🍣', label: 'Salmon' },
-    { icon: '🔪', label: 'Chop' },
-    { icon: '🔥', label: 'Grill' },
-    { icon: '🍽️', label: 'Plate' },
-    { icon: '🔔', label: 'Serve' }
+    { icon: 'salmon_raw', label: 'Salmon' },
+    { icon: 'chop', label: 'Chop' },
+    { icon: 'cook', label: 'Grill' },
+    { icon: 'plate', label: 'Plate' },
+    { icon: 'serve', label: 'Serve' }
   ],
   tartare: [
-    { icon: '🐟', label: 'Tuna' },
-    { icon: '🔪', label: 'Chop' },
-    { icon: '🌿', label: '+Herb' },
-    { icon: '🍽️', label: 'Plate' },
-    { icon: '🔔', label: 'Serve' }
+    { icon: 'tuna_raw', label: 'Tuna' },
+    { icon: 'chop', label: 'Chop' },
+    { icon: 'herb', label: '+Herb' },
+    { icon: 'plate', label: 'Plate' },
+    { icon: 'serve', label: 'Serve' }
   ],
   milk: [
-    { icon: '🥣', label: 'Saucer' },
-    { icon: '💨', label: 'Steam' },
-    { icon: '🔔', label: 'Serve' }
+    { icon: 'milk_cup', label: 'Saucer' },
+    { icon: 'steam', label: 'Steam' },
+    { icon: 'serve', label: 'Serve' }
   ]
 };
 
@@ -188,10 +195,12 @@ function renderOrdersDOM() {
       div.style.border = '2px solid #f59e0b';
       div.style.boxShadow = '0 0 10px rgba(251, 191, 36, 0.72)';
     }
-    const priceLabel = o.vip ? '👑$' + (rec.price * VIP_TIP_MULT) : '$' + rec.price;
+    const priceLabel = o.vip
+      ? getIconSVG('crown', 11) + '<span>$' + (rec.price * VIP_TIP_MULT) + '</span>'
+      : '<span>$' + rec.price + '</span>';
     const subLabel = o.vip ? 'VIP 2x • ' + rec.sub : rec.sub;
     div.innerHTML =
-      '<div class="ticket-head"><span>' + rec.icon + ' ' + rec.name + '</span><span>' + priceLabel + '</span></div>' +
+      '<div class="ticket-head"><span class="ticket-title">' + getIconSVG(o.recipeId, 13) + '<span>' + rec.name + '</span></span><span class="ticket-price">' + priceLabel + '</span></div>' +
       '<div class="ticket-sub">' + subLabel + '</div>' +
       '<div class="ticket-bar-bg"><div class="ticket-bar-fill" style="width:' + ((o.timeLeft / o.maxTime) * 100) + '%"></div></div>';
     dom.ordersStrip.appendChild(div);
@@ -222,18 +231,20 @@ function renderLevels() {
     card.type = 'button';
     card.className = 'level-card' + (idx === game.selectedLevelIdx ? ' selected' : '');
     const st = game.levelStars[idx] || 0;
-    const recipeIcons = lv.recipes.map(id => (RECIPES[id] ? RECIPES[id].icon : '')).join(' ');
+    const recipeIcons = lv.recipes.map(id => getIconSVG(id, 16)).join('');
+    const starChip = (n, amt) =>
+      '<span class="lc-target-chip">' + getIconSVG('star', 10).repeat(n) + '<span>$' + amt + '</span></span>';
     card.innerHTML =
       '<div class="lc-top">' +
         '<div>' +
           '<div class="lc-num">Shift ' + (idx + 1) + '</div>' +
           '<div class="lc-name">' + lv.name + '</div>' +
         '</div>' +
-        '<div class="lc-stars">' + '⭐'.repeat(st) + '☆'.repeat(3 - st) + '</div>' +
+        '<div class="lc-stars">' + renderStarsHTML(st, 3, 14) + '</div>' +
       '</div>' +
       '<div class="lc-desc">' + lv.desc + '</div>' +
       '<div class="lc-bottom">' +
-        '<div class="lc-targets"><span>★$' + lv.stars[0] + '</span><span>★★$' + lv.stars[1] + '</span><span>★★★$' + lv.stars[2] + '</span></div>' +
+        '<div class="lc-targets">' + starChip(1, lv.stars[0]) + starChip(2, lv.stars[1]) + starChip(3, lv.stars[2]) + '</div>' +
         '<div class="lc-recipes">' + recipeIcons + '</div>' +
       '</div>';
     card.addEventListener('click', () => {
@@ -258,12 +269,12 @@ function openBriefing(lvlIdx) {
   const startBtn = document.getElementById('btn-start-shift');
 
   if (subEl) subEl.textContent = 'Level ' + (safeIdx + 1) + ' • ' + lv.name;
-  if (starsEl) starsEl.textContent = '⭐'.repeat(st) + '☆'.repeat(3 - st);
+  if (starsEl) starsEl.innerHTML = renderStarsHTML(st, 3, 16);
   if (targetsEl) {
     targetsEl.innerHTML =
-      '<span class="target-chip">★ $' + lv.stars[0] + '</span>' +
-      '<span class="target-chip">★★ $' + lv.stars[1] + '</span>' +
-      '<span class="target-chip">★★★ $' + lv.stars[2] + '</span>';
+      '<span class="target-chip">' + getIconSVG('star', 11) + '<span>$' + lv.stars[0] + '</span></span>' +
+      '<span class="target-chip">' + getIconSVG('star', 11).repeat(2) + '<span>$' + lv.stars[1] + '</span></span>' +
+      '<span class="target-chip">' + getIconSVG('star', 11).repeat(3) + '<span>$' + lv.stars[2] + '</span></span>';
   }
   if (recipesEl) {
     recipesEl.innerHTML = lv.recipes.map((rId) => {
@@ -271,13 +282,13 @@ function openBriefing(lvlIdx) {
       const steps = RECIPE_TUTORIAL_STEPS[rId] || [];
       if (!rec) return '';
       const flowHtml = steps.map((step, i) =>
-        '<span class="rf-step">' + step.icon + ' ' + step.label + '</span>' +
+        '<span class="rf-step">' + getIconSVG(step.icon, 13) + '<span>' + step.label + '</span></span>' +
         (i < steps.length - 1 ? '<span class="rf-arrow">→</span>' : '')
       ).join('');
       return (
         '<div class="recipe-flow-card">' +
           '<div class="rf-head">' +
-            '<span class="rf-icon">' + rec.icon + '</span>' +
+            '<span class="rf-icon">' + getIconSVG(rId, 22) + '</span>' +
             '<div><div class="rf-name">' + rec.name + '</div><div class="rf-price">$' + rec.price + ' tip</div></div>' +
           '</div>' +
           '<div class="rf-steps">' + flowHtml + '</div>' +
@@ -315,7 +326,7 @@ function spawnOrder() {
     maxTime: limit
   });
   if (isVip && game.state === 'PLAYING') {
-    showBanner('👑', 'VIP CAT PATRON! 2x TIPS • HURRY!', 2.5);
+    showBanner('crown', 'VIP CAT PATRON! 2x TIPS • HURRY!', 2.5);
   }
   renderOrdersDOM();
 }
@@ -406,7 +417,7 @@ function startService(lvlIdx, opts) {
 
 function showSummaryOverlay(st) {
   document.getElementById('sum-level').textContent = game.level.name;
-  document.getElementById('sum-stars').textContent = '⭐'.repeat(st) + '☆'.repeat(3 - st);
+  document.getElementById('sum-stars').innerHTML = renderStarsHTML(st, 3, 34);
   document.getElementById('sum-score').textContent = 'Total Tips: $' + game.score;
   document.getElementById('sum-stats').textContent = 'Orders Served: ' + game.ordersServed + ' • Best Streak: x' + Math.max(1, game.bestStreak);
 
@@ -460,8 +471,8 @@ function endService() {
 function buildCoopSnapshot() {
   const r1 = (n) => Math.round((n || 0) * 10) / 10;
   const r2 = (n) => Math.round((n || 0) * 100) / 100;
-  // Compact lean snapshot: excludes particles, stars, clouds & static station layouts.
-  // All spatial coordinates rounded to 1 decimal place.
+  // Compact lean snapshot: excludes purely visual effects & static station layouts.
+  // All spatial coordinates rounded to 1 decimal place; facingAngle (fa) to 2 decimals.
   const activeStations = [];
   for (const st of game.stations) {
     if (st.item || st.progress > 0 || st.burnProgress > 0 || st.stackCount > 0) {
@@ -480,6 +491,7 @@ function buildCoopSnapshot() {
     o: game.orders.map(o => [o.id, o.recipeId, o.vip ? 1 : 0, r1(o.timeLeft), r1(o.maxTime)]),
     c: game.chefs.map(c => ({
       x: r1(c.x), y: r1(c.y), vx: r1(c.vx), vy: r1(c.vy),
+      fa: r2(Number.isFinite(c.facingAngle) ? c.facingAngle : Math.atan2(c.facingY, c.facingX)),
       fx: r2(c.facingX), fy: r2(c.facingY), h: c.held,
       dt: r2(c.dashTimer), wt: r2(c.workTimer), wp: r1(c.walkPhase),
       bl: c.blinking ? 1 : 0, sx: r2(c.scaleX), sy: r2(c.scaleY),
@@ -507,7 +519,7 @@ function buildCoopSnapshot() {
     fi: game.floorItems.map(f => [f.item, r1(f.x), r1(f.y), r1(f.z)]),
     sp: game.spills.map(sp => [r1(sp.x), r1(sp.y)]),
     pv: patrons.map(p => p.variant),
-    bn: game.bannerTimer > 0 ? [dom.eventIcon.textContent, dom.eventText.textContent] : null
+    bn: game.bannerTimer > 0 ? [game.bannerIconKey || 'sparkle', dom.eventText.textContent] : null
   };
 }
 
@@ -538,7 +550,7 @@ function applyCoopSnapshot(snap) {
   if (snap.bn && snap.bn[1]) {
     if (snap.bn[1] !== guestPrevBanner) {
       guestPrevBanner = snap.bn[1];
-      showBanner(snap.bn[0] || '✨', snap.bn[1], 2.8);
+      showBanner(snap.bn[0] || 'sparkle', snap.bn[1], 2.8);
     }
   } else {
     guestPrevBanner = '';
@@ -555,17 +567,22 @@ function applyCoopSnapshot(snap) {
   else updateOrderBarsDOM();
 
   // Chefs:
-  //   - Remote chefs (idx !== 1): smooth interpolation target
+  //   - Remote chefs (idx !== 1): smooth interpolation target (including shortest-angle facingAngle)
   //   - Local predicted chef (idx === 1): soft reconciliation (<6px ignore, 6–48px lerp, >48px snap)
   if (snap.c && snap.c.length >= 2) {
     const localMv = getLocalMoveVector();
     const localMoving = Math.hypot(localMv.x, localMv.y) > 0.12;
-    guestTargetChefs = snap.c.map(c => ({ x: c.x, y: c.y }));
+    guestTargetChefs = snap.c.map(c => ({
+      x: c.x,
+      y: c.y,
+      fa: Number.isFinite(c.fa) ? c.fa : Math.atan2(c.fy || 1, c.fx || 0)
+    }));
 
     for (let i = 0; i < snap.c.length; i++) {
       const sc = snap.c[i];
       const c = game.chefs[i];
       if (!c) continue;
+      const targetAngle = Number.isFinite(sc.fa) ? sc.fa : Math.atan2(sc.fy || 1, sc.fx || 0);
 
       if (i === 1) {
         // Local Guest prediction reconciliation
@@ -586,20 +603,19 @@ function applyCoopSnapshot(snap) {
         c.workTimer = sc.wt;
         c.blinking = Boolean(sc.bl);
         if (!localMoving) {
-          c.facingX = sc.fx;
-          c.facingY = sc.fy;
+          setChefFacingAngle(c, targetAngle);
           c.walkPhase = sc.wp;
           c.hopY = sc.hy;
           c.tilt = sc.tl;
         }
         if (c.dashTimer <= 0 && sc.dt > 0) c.dashTimer = sc.dt;
       } else {
-        // Remote chef (Host P1 Ofelia): smooth interpolation
+        // Remote chef (Host P1 Ofelia): smooth interpolation (angle lerps in update loop)
         if (Math.hypot(sc.x - c.x, sc.y - c.y) > 110) {
           c.x = sc.x; c.y = sc.y;
+          setChefFacingAngle(c, targetAngle);
         }
         c.vx = sc.vx; c.vy = sc.vy;
-        c.facingX = sc.fx; c.facingY = sc.fy;
         c.held = sc.h;
         c.dashTimer = sc.dt; c.workTimer = sc.wt; c.walkPhase = sc.wp;
         c.blinking = Boolean(sc.bl);
@@ -850,7 +866,8 @@ function computeAimPreview(chef) {
   const meta = ITEM_META[chef.held];
   if (!meta || !meta.raw) return null;
 
-  const fx = chef.facingX, fy = chef.facingY;
+  const aimAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
+  const fx = Math.cos(aimAng), fy = Math.sin(aimAng);
   const partner = game.chefs[chef.idx === 0 ? 1 : 0];
 
   // 1. Direct lock on empty-handed partner chef (touching/adjacent OR forward cone)
@@ -1029,7 +1046,7 @@ function updateWeather(dt) {
             color: leafColors[i % leafColors.length]
           }));
           sfx.playWindWhoosh();
-          showBanner('💨', 'WIND GUST! STRONG CROSSWIND ' + (weather.windDir > 0 ? 'RIGHT →' : '← LEFT'), 3.2);
+          showBanner('wind', 'WIND GUST! STRONG CROSSWIND ' + (weather.windDir > 0 ? 'RIGHT →' : '← LEFT'), 3.2);
         } else {
           weather.windX = 0;
           weather.windY = 0;
@@ -1041,7 +1058,7 @@ function updateWeather(dt) {
           }));
           weather.splashes = [];
           sfx.playRainCue();
-          showBanner('🌧️', 'LIGHT RAIN! SLIPPERY DECK • 30% SLOWER BURN', 3.2);
+          showBanner('rain', 'LIGHT RAIN! SLIPPERY DECK • 30% SLOWER BURN', 3.2);
         }
       }
     }
@@ -1153,7 +1170,7 @@ function updateRaccoon(dt) {
       raccoon.animT = 0;
       raccoon.hopZ = 0;
       sfx.playRaccoonWarning();
-      showBanner('🦝', 'ALLEY RACCOON! SHOO IT FOR +$15!', 2.8);
+      showBanner('raccoon', 'ALLEY RACCOON! SHOO IT FOR +$15!', 2.8);
     }
     return;
   }
@@ -1324,7 +1341,7 @@ function performAct(chef) {
         const triggeredFever = game.streak >= 3 && game.feverTimer <= 0;
         if (triggeredFever) {
           game.feverTimer = FEVER_DURATION;
-          showBanner('🔥', 'RUSH HOUR FEVER! 12s • FAST COOK + BONUS TIPS', 3.4);
+          showBanner('fever', 'RUSH HOUR FEVER! 12s • FAST COOK + BONUS TIPS', 3.4);
         }
 
         const streakMult = Math.min(MAX_STREAK_MULT, Math.max(1, game.streak));
@@ -1541,10 +1558,14 @@ function performToss(chef) {
   chef.scaleX = 1.2; chef.scaleY = 0.82; chef.hopVy = -70;
   sfx.playPop();
   vibrate(10);
-  spawnParticles(chef.x + chef.facingX * 12, chef.y - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
+  const tossAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
+  const tossFx = Math.cos(tossAng);
+  const tossFy = Math.sin(tossAng);
+  spawnParticles(chef.x + tossFx * 12, chef.y - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
 
   // Guaranteed homing arc when green reticle is locked onto partner/roomba/raccoon/valid station
   if (preview && preview.kind === 'good') {
+    setChefFacingAngle(chef, Math.atan2(preview.y - chef.y, preview.x - chef.x));
     const dist = Math.hypot(preview.x - chef.x, preview.y - chef.y);
     const duration = Math.max(0.24, Math.min(0.56, dist / 460));
     const peakZ = Math.max(26, Math.min(54, dist * 0.22));
@@ -1574,16 +1595,16 @@ function performToss(chef) {
     return;
   }
 
-  // Free wind-drifted parabolic toss
+  // Free wind-drifted parabolic toss along continuous 360° facingAngle
   game.tossedItems.push({
     id: nextTossId++,
     item,
     x: chef.x, y: chef.y,
-    vx: chef.facingX * 370,
-    vy: chef.facingY * 370,
+    vx: tossFx * 370,
+    vy: tossFy * 370,
     z: 14, vz: 225,
     angle: 0,
-    spinVel: (chef.facingX >= 0 ? 1 : -1) * 10.5,
+    spinVel: (tossFx >= 0 ? 1 : -1) * 10.5,
     ownerIdx: chef.idx
   });
 }
@@ -1611,8 +1632,7 @@ function performTossToTarget(chef, wx, wy) {
       if (Math.hypot(partner.x - chef.x, partner.y - chef.y) < 72) {
         chef.held = null;
         partner.held = item;
-        chef.facingX = (partner.x - chef.x) / (Math.hypot(partner.x - chef.x, partner.y - chef.y) || 1);
-        chef.facingY = (partner.y - chef.y) / (Math.hypot(partner.x - chef.x, partner.y - chef.y) || 1);
+        setChefFacingAngle(chef, Math.atan2(partner.y - chef.y, partner.x - chef.x));
         chef.scaleX = 1.14; chef.scaleY = 0.88;
         partner.scaleX = 0.84; partner.scaleY = 1.18; partner.hopVy = -96;
         sfx.playCatch();
@@ -1667,8 +1687,7 @@ function performTossToTarget(chef, wx, wy) {
   const dx = targetX - chef.x;
   const dy = targetY - chef.y;
   const dist = Math.hypot(dx, dy) || 1;
-  chef.facingX = dx / dist;
-  chef.facingY = dy / dist;
+  setChefFacingAngle(chef, Math.atan2(dy, dx));
   chef.held = null;
   chef.scaleX = 1.2; chef.scaleY = 0.82; chef.hopVy = -70;
   sfx.playPop();
@@ -1737,10 +1756,10 @@ function handleDoubleTapToss(wx, wy) {
 function performDash(chef, dirOverride) {
   if (chef.dashCooldown > 0) return;
   if (dirOverride && (Math.abs(dirOverride.dx) > 0.05 || Math.abs(dirOverride.dy) > 0.05)) {
-    const len = Math.hypot(dirOverride.dx, dirOverride.dy) || 1;
-    chef.facingX = dirOverride.dx / len;
-    chef.facingY = dirOverride.dy / len;
+    setChefFacingAngle(chef, Math.atan2(dirOverride.dy, dirOverride.dx));
   }
+  const dashAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
+  setChefFacingAngle(chef, dashAng);
   chef.dashTimer = 0.18;
   chef.dashCooldown = 0.85;
   chef.dashBumpDone = false;
@@ -1750,7 +1769,7 @@ function performDash(chef, dirOverride) {
   sfx.playDash();
   vibrate(10);
   // Crisp flour/crumb puff burst opposite dash direction
-  const backAng = Math.atan2(-chef.facingY, -chef.facingX);
+  const backAng = dashAng + Math.PI;
   spawnParticles(chef.x, chef.y + 12, 'rgba(255, 245, 224, 0.88)', 8, 120, 4.8, {
     kind: 'puff',
     dir: backAng,
@@ -1901,8 +1920,11 @@ function moveChef(chef, dx, dy, dt) {
   const baseSpd = chef.dashTimer > 0 ? 440 : 235;
   const moveMag = Math.hypot(dx, dy);
   if (moveMag > 0.12) {
-    chef.facingX = dx / moveMag;
-    chef.facingY = dy / moveMag;
+    const targetAngle = Math.atan2(dy, dx);
+    const curAngle = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
+    const turnRate = chef.dashTimer > 0 ? 28 : 18;
+    const nextAngle = lerpAngle(curAngle, targetAngle, 1 - Math.exp(-turnRate * dt));
+    setChefFacingAngle(chef, nextAngle);
     chef.walkPhase += dt * 14;
     chef.autoStationId = null;
     if (chef.dashTimer > 0) {
@@ -1927,8 +1949,9 @@ function moveChef(chef, dx, dy, dt) {
     }
   }
 
-  const targetVx = chef.dashTimer > 0 ? chef.facingX * baseSpd : dx * baseSpd;
-  const targetVy = chef.dashTimer > 0 ? chef.facingY * baseSpd : dy * baseSpd;
+  const dashAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
+  const targetVx = chef.dashTimer > 0 ? Math.cos(dashAng) * baseSpd : dx * baseSpd;
+  const targetVy = chef.dashTimer > 0 ? Math.sin(dashAng) * baseSpd : dy * baseSpd;
   if (weather.mode === 'LIGHT_RAIN' && chef.dashTimer <= 0) {
     const rate = moveMag > 0.12 ? 4.2 : 2.6;
     const grip = 1 - Math.exp(-rate * dt);
@@ -2045,6 +2068,10 @@ function update(dt) {
         if (c && t) {
           c.x += (t.x - c.x) * remoteChefLerp;
           c.y += (t.y - c.y) * remoteChefLerp;
+          if (Number.isFinite(t.fa)) {
+            const curA = Number.isFinite(c.facingAngle) ? c.facingAngle : Math.atan2(c.facingY, c.facingX);
+            setChefFacingAngle(c, lerpAngle(curA, t.fa, remoteChefLerp));
+          }
         }
       }
     }
@@ -2183,7 +2210,7 @@ function update(dt) {
         laser.tx = (2.5 + Math.random() * 9) * TILE;
         laser.ty = 4.5 * TILE;
         sfx.playLaserBleep();
-        showBanner('🔴', 'STRAY LASER! POUNCE FOR +$15');
+        showBanner('laser', 'STRAY LASER! POUNCE FOR +$15');
       }
     } else {
       laser.timer -= dt;
@@ -2216,7 +2243,7 @@ function update(dt) {
           kitten.y = pick.y + TILE / 2;
           kitten.timer = kitten.maxTimer;
           sfx.playMeow();
-          showBanner('🐱', 'CURIOUS KITTEN! PET FOR +$20');
+          showBanner('cat', 'CURIOUS KITTEN! PET FOR +$20');
         }
       }
     } else {
@@ -2609,8 +2636,20 @@ function render() {
   if (kitten.active) {
     ctx.save();
     ctx.translate(kitten.x, kitten.y - 6 + Math.sin(game.totalTime * 10) * 3);
-    ctx.font = '26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('🐱', 0, 0);
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#231715';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-10, -3); ctx.lineTo(-11, -13); ctx.lineTo(-3, -8); ctx.closePath();
+    ctx.moveTo(10, -3); ctx.lineTo(11, -13); ctx.lineTo(3, -8); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff8ee';
+    ctx.beginPath(); ctx.ellipse(0, 1, 11.5, 9.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#231715';
+    ctx.beginPath(); ctx.arc(-4.2, 0.5, 1.8, 0, Math.PI * 2); ctx.arc(4.2, 0.5, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f497a9';
+    ctx.beginPath(); ctx.moveTo(-1.8, 2.8); ctx.lineTo(1.8, 2.8); ctx.lineTo(0, 4.8); ctx.closePath(); ctx.fill();
     ctx.restore();
   }
 
@@ -2684,7 +2723,7 @@ function render() {
   for (const pop of game.popups) {
     ctx.save();
     ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
-    ctx.font = '800 ' + Math.round(16 * pop.scale) + 'px sans-serif';
+    ctx.font = '800 ' + Math.round(16 * pop.scale) + 'px Fredoka, Nunito, sans-serif';
     ctx.fillStyle = pop.color;
     ctx.strokeStyle = '#131126';
     ctx.lineWidth = 3.5;
@@ -2703,12 +2742,25 @@ function render() {
       const wx = ws.x + TILE / 2;
       const wy = ws.y - 12 + Math.sin(game.totalTime * 5 + i) * 3;
       ctx.save();
-      ctx.font = '18px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      ctx.translate(wx, wy);
       ctx.shadowColor = '#fbbf24';
       ctx.shadowBlur = 10;
-      ctx.fillText('👑', wx, wy);
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#231715';
+      ctx.lineWidth = 1.8;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-9, 6);
+      ctx.lineTo(-10, -5);
+      ctx.lineTo(-3.5, 0);
+      ctx.lineTo(0, -7);
+      ctx.lineTo(3.5, 0);
+      ctx.lineTo(10, -5);
+      ctx.lineTo(9, 6);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(0, -7.5, 1.8, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
   }
@@ -2799,7 +2851,7 @@ document.getElementById('btn-start-shift').addEventListener('click', () => {
   sfx.unlock();
   enterFullscreenAndLock();
   if (coopRole === 'guest') {
-    showBanner('⏳', 'Waiting for Host (P1) to start shift...', 3.0);
+    showBanner('timer', 'Waiting for Host (P1) to start shift...', 3.0);
     return;
   }
   if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
@@ -2875,11 +2927,11 @@ function openCoop() {
         sfx.playCatch();
       },
       onDisconnect: (reason) => {
-        showBanner('📡', reason || 'Co-op connection lost.', 4.0);
+        showBanner('signal', reason || 'Co-op connection lost.', 4.0);
       }
     });
   }).catch(() => {
-    showBanner('⚠️', 'Could not open 2P Co-op module.', 3.0);
+    showBanner('warning', 'Could not open 2P Co-op module.', 3.0);
   });
 }
 document.getElementById('btn-coop').addEventListener('click', openCoop);
@@ -2941,12 +2993,21 @@ document.getElementById('btn-back-levels').addEventListener('click', () => {
 
 dom.btnMute.addEventListener('click', () => {
   sfx.unlock();
-  dom.btnMute.textContent = sfx.toggleMute() ? '🔇' : '🔊';
+  dom.btnMute.innerHTML = getIconSVG(sfx.toggleMute() ? 'soundOff' : 'soundOn', 15);
 });
+
+function hydrateStaticIcons() {
+  document.querySelectorAll('[data-ico]').forEach((el) => {
+    const key = el.getAttribute('data-ico');
+    const size = Number(el.getAttribute('data-ico-size')) || 16;
+    if (key) el.innerHTML = getIconSVG(key, size);
+  });
+}
 
 // =========================================================================
 // IMMEDIATE SYNCHRONOUS BOOT
 // =========================================================================
+hydrateStaticIcons();
 loadSavedStars();
 initInput(triggerAction, {
   onDoubleTapToss: handleDoubleTapToss,

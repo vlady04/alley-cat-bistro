@@ -330,8 +330,17 @@ export function sendP2TossTarget(tx, ty) {
   sendOn(hostEventsConn, { type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) });
 }
 
+export function roundAngle(a) {
+  return Math.round((Number(a) || 0) * 100) / 100;
+}
+
 export function sendStateSync(state) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return;
+  if (state && Array.isArray(state.c)) {
+    for (const sc of state.c) {
+      if (sc && Number.isFinite(sc.fa)) sc.fa = roundAngle(sc.fa);
+    }
+  }
   syncSeq++;
   const payload = { type: 'STATE_SYNC', seq: syncSeq, state };
   for (const g of guests.values()) {

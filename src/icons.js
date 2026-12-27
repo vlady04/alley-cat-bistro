@@ -1,0 +1,296 @@
+// =========================================================================
+// CUSTOM 24x24 INLINE SVG ICONS (IDENTICAL ON ANDROID CHROME & IPHONE SAFARI)
+// Warm 2.5D rooftop palette with clean dark outlines matching src/cats.js
+// =========================================================================
+const INK = '#231715';
+
+const ICON_BODY = {
+  // Ingredients & Finished Recipes
+  salmon_raw:
+    '<ellipse cx="12" cy="12.5" rx="9" ry="6.2" fill="#fb7185" stroke="' + INK + '" stroke-width="1.8"/>' +
+    '<path d="M6.5 9.2 L9 15.8 M11 7.6 L13.5 17.2 M15.5 8.8 L17.8 15.4" stroke="#fff1f2" stroke-width="1.7" stroke-linecap="round"/>',
+
+  salmon_sliced:
+    '<rect x="3.5" y="9" width="8.5" height="6" rx="2.5" transform="rotate(-12 7.5 12)" fill="#fb7185" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<rect x="11" y="9.5" width="9" height="6" rx="2.5" transform="rotate(10 15.5 12.5)" fill="#f43f5e" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<path d="M6 10.5 L7.5 14 M13.8 10.5 L15.5 14.5 M16.8 11 L18 14.2" stroke="#ffe4e6" stroke-width="1.3" stroke-linecap="round"/>',
+
+  salmon_grilled:
+    '<ellipse cx="12" cy="12.5" rx="9.2" ry="6.2" fill="#ea580c" stroke="' + INK + '" stroke-width="1.8"/>' +
+    '<ellipse cx="12" cy="11.5" rx="7.6" ry="4.4" fill="#fb923c"/>' +
+    '<path d="M7.5 9 L9.8 15.2 M11.5 8.2 L13.8 15.6 M15.5 9.2 L17.4 14.6" stroke="#431407" stroke-width="1.6" stroke-linecap="round"/>',
+
+  tuna_raw:
+    '<path d="M19.5 12 L22 8.5 L21.8 15.5 Z" fill="#3b82f6" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<ellipse cx="11.2" cy="12" rx="8.2" ry="5.2" fill="#38bdf8" stroke="' + INK + '" stroke-width="1.7"/>' +
+    '<path d="M5 10.5 Q11 7.5 17 10.5" fill="none" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round"/>' +
+    '<circle cx="7.2" cy="11.4" r="1.2" fill="' + INK + '"/>',
+
+  tuna_diced:
+    '<rect x="4" y="10.5" width="7" height="7" rx="1.8" fill="#f43f5e" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<rect x="12" y="11" width="7.2" height="6.8" rx="1.8" fill="#fb7185" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<rect x="8.2" y="5.5" width="7.2" height="6.8" rx="1.8" fill="#e11d48" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<circle cx="10.4" cy="7.6" r="1" fill="#ffe4e6"/>',
+
+  herb:
+    '<path d="M12 20 C12 15 12 12 12 7" stroke="#15803d" stroke-width="1.8" stroke-linecap="round"/>' +
+    '<path d="M12 14 C7 14 4.5 10 5.5 6.5 C9 6.5 12 9 12 14 Z" fill="#4ade80" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 12 C16.8 11.8 19.5 8.5 18.5 5 C15 5 12.2 7.6 12 12 Z" fill="#22c55e" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 18 C8.5 17.8 6.5 15.8 7 13.5 C9.5 13.5 11.5 15.2 12 18 Z" fill="#86efac" stroke="' + INK + '" stroke-width="1.3" stroke-linejoin="round"/>',
+
+  tartare_ready:
+    '<ellipse cx="12" cy="14.5" rx="9" ry="5" fill="#fffaf0" stroke="' + INK + '" stroke-width="1.7"/>' +
+    '<path d="M6.5 14 C6.5 9.2 9 7.8 12 7.8 C15 7.8 17.5 9.2 17.5 14 Z" fill="#fb7185" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<path d="M12 8.2 C9.5 5.2 7.5 5.5 8 7.8 C10 8.5 11.5 8.5 12 8.2 Z" fill="#4ade80" stroke="' + INK + '" stroke-width="1.2"/>' +
+    '<path d="M12 8.2 C14.5 5.2 16.5 5.5 16 7.8 C14 8.5 12.5 8.5 12 8.2 Z" fill="#22c55e" stroke="' + INK + '" stroke-width="1.2"/>',
+
+  burnt:
+    '<circle cx="9.5" cy="13.5" r="5" fill="#3f3f46" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<circle cx="14.8" cy="12" r="5.2" fill="#52525b" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<circle cx="12" cy="8.5" r="4" fill="#27272a" stroke="' + INK + '" stroke-width="1.4"/>',
+
+  milk_cup:
+    '<ellipse cx="12" cy="15.5" rx="8.8" ry="4" fill="#e2e8f0" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<ellipse cx="12" cy="13.5" rx="7.2" ry="3.4" fill="#fffaf0" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<ellipse cx="12" cy="13.5" rx="5.2" ry="2.1" fill="#bae6fd"/>',
+
+  milk_warm:
+    '<path d="M8.5 7.5 Q7.2 5.4 8.6 3.5 M12.2 7 Q10.8 4.9 12.2 3 M15.6 7.8 Q14.4 5.9 15.6 4" fill="none" stroke="#fde68a" stroke-width="1.6" stroke-linecap="round"/>' +
+    '<ellipse cx="12" cy="16.8" rx="9" ry="3.8" fill="#cbd5e1" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<ellipse cx="12" cy="14.2" rx="7.6" ry="3.8" fill="#fffaf0" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<ellipse cx="12" cy="14" rx="5.6" ry="2.2" fill="#fef3c7"/>',
+
+  plate_clean:
+    '<circle cx="12" cy="12" r="9" fill="#ffffff" stroke="' + INK + '" stroke-width="1.8"/>' +
+    '<circle cx="12" cy="12" r="6" fill="none" stroke="#cbd5e1" stroke-width="1.4"/>' +
+    '<path d="M8.5 8.5 A5.2 5.2 0 0 1 13 6.8" fill="none" stroke="#e2e8f0" stroke-width="1.3" stroke-linecap="round"/>',
+
+  plate_dirty:
+    '<circle cx="12" cy="12" r="9" fill="#e7e5e4" stroke="' + INK + '" stroke-width="1.8"/>' +
+    '<circle cx="10.2" cy="11" r="2.8" fill="#a16207" opacity="0.65"/>' +
+    '<circle cx="14.5" cy="13.8" r="2.2" fill="#b45309" opacity="0.6"/>',
+
+  plate_tuna:
+    '<circle cx="12" cy="12" r="9" fill="#ffffff" stroke="' + INK + '" stroke-width="1.7"/>' +
+    '<rect x="7.5" y="9" width="4.8" height="4.8" rx="1.2" fill="#f43f5e" stroke="' + INK + '" stroke-width="1.2"/>' +
+    '<rect x="11.8" y="10.5" width="4.8" height="4.6" rx="1.2" fill="#fb7185" stroke="' + INK + '" stroke-width="1.2"/>',
+
+  plate_herb:
+    '<circle cx="12" cy="12" r="9" fill="#ffffff" stroke="' + INK + '" stroke-width="1.7"/>' +
+    '<path d="M12 15.5 C8.5 14.5 7 11.5 8.5 8.5 C11 8.5 12 11 12 15.5 Z" fill="#4ade80" stroke="' + INK + '" stroke-width="1.2"/>' +
+    '<path d="M12 15.5 C15.5 14.5 17 11.5 15.5 8.5 C13 8.5 12 11 12 15.5 Z" fill="#22c55e" stroke="' + INK + '" stroke-width="1.2"/>',
+
+  plate_salmon:
+    '<circle cx="12" cy="12.5" r="9.2" fill="#fffaf0" stroke="' + INK + '" stroke-width="1.8"/>' +
+    '<ellipse cx="12" cy="12.5" rx="6.4" ry="4.1" fill="#fb923c" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<path d="M9.5 10.2 L10.8 14.8 M12.8 9.9 L14 15" stroke="#7c2d12" stroke-width="1.4" stroke-linecap="round"/>',
+
+  plate_tartare:
+    '<circle cx="12" cy="12.5" r="9.2" fill="#fffaf0" stroke="' + INK + '" stroke-width="1.8"/>' +
+    '<path d="M6.8 14.2 C6.8 9.5 9.2 8.2 12 8.2 C14.8 8.2 17.2 9.5 17.2 14.2 Z" fill="#fb7185" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<path d="M12 8.5 C10 6 8.2 6.2 8.6 8.2 C10.4 8.8 11.4 8.8 12 8.5 Z" fill="#4ade80" stroke="' + INK + '" stroke-width="1.1"/>' +
+    '<path d="M12 8.5 C14 6 15.8 6.2 15.4 8.2 C13.6 8.8 12.6 8.8 12 8.5 Z" fill="#22c55e" stroke="' + INK + '" stroke-width="1.1"/>',
+
+  // Actions & Stations
+  chop:
+    '<path d="M4 17.5 L15.5 6 L19.5 10 L8 20 Z" fill="#e2e8f0" stroke="' + INK + '" stroke-width="1.7" stroke-linejoin="round"/>' +
+    '<path d="M15.5 6 L18.5 3 C19.5 2.5 21 4 20.5 5 L17.5 8 Z" fill="#b45309" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<path d="M4 17.5 L12.5 9" stroke="#f8fafc" stroke-width="1.2" stroke-linecap="round"/>',
+
+  cook:
+    '<path d="M12 3 C15 7.2 18.5 9.5 18.5 14 C18.5 17.8 15.6 20.8 12 20.8 C8.4 20.8 5.5 17.8 5.5 14 C5.5 10.6 7.8 8.4 9.2 6.8 C9.4 9 10.6 9.8 11.4 8.2 C12.2 6.4 11.8 4.4 12 3 Z" fill="#f97316" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<path d="M12 11.2 C13.8 13.2 15 14.4 15 16.2 C15 17.9 13.7 19.2 12 19.2 C10.3 19.2 9 17.9 9 16.2 C9 14.6 10.6 13 12 11.2 Z" fill="#fde047"/>',
+
+  grill:
+    '<path d="M12 3 C15 7.2 18.5 9.5 18.5 14 C18.5 17.8 15.6 20.8 12 20.8 C8.4 20.8 5.5 17.8 5.5 14 C5.5 10.6 7.8 8.4 9.2 6.8 C9.4 9 10.6 9.8 11.4 8.2 C12.2 6.4 11.8 4.4 12 3 Z" fill="#f97316" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<path d="M12 11.2 C13.8 13.2 15 14.4 15 16.2 C15 17.9 13.7 19.2 12 19.2 C10.3 19.2 9 17.9 9 16.2 C9 14.6 10.6 13 12 11.2 Z" fill="#fde047"/>',
+
+  steam:
+    '<path d="M7.5 18 C5.5 15.2 9.5 12.2 7.5 9 C6.6 7.4 7.2 5.6 8 4.6" fill="none" stroke="#bae6fd" stroke-width="2.1" stroke-linecap="round"/>' +
+    '<path d="M12.2 19 C10.2 16 14.2 12.6 12.2 9.2 C11.2 7.4 11.8 5.4 12.8 4.2" fill="none" stroke="#e0f2fe" stroke-width="2.1" stroke-linecap="round"/>' +
+    '<path d="M16.8 18 C14.8 15.2 18.8 12.4 16.8 9.2 C16 7.8 16.4 6 17.2 5" fill="none" stroke="#bae6fd" stroke-width="2.1" stroke-linecap="round"/>',
+
+  plate:
+    '<circle cx="12" cy="12" r="9" fill="#ffffff" stroke="' + INK + '" stroke-width="1.8"/>' +
+    '<circle cx="12" cy="12" r="5.8" fill="none" stroke="#94a3b8" stroke-width="1.4"/>',
+
+  serve:
+    '<path d="M4.5 16.5 A7.5 7.5 0 0 1 19.5 16.5 Z" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.7" stroke-linejoin="round"/>' +
+    '<rect x="3" y="16.5" width="18" height="3" rx="1.5" fill="#d97706" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<circle cx="12" cy="7.5" r="1.7" fill="#fef08a" stroke="' + INK + '" stroke-width="1.4"/>' +
+    '<path d="M8.5 12 A4.2 4.2 0 0 1 12 10.6" fill="none" stroke="#fffbeb" stroke-width="1.4" stroke-linecap="round"/>',
+
+  dash:
+    '<path d="M4 9 H14.5 A2.5 2.5 0 1 0 12.2 6.5" fill="none" stroke="#2dd4bf" stroke-width="2.2" stroke-linecap="round"/>' +
+    '<path d="M3 13 H17.5 A2.5 2.5 0 1 1 15.2 15.5" fill="none" stroke="#99f6e4" stroke-width="2.2" stroke-linecap="round"/>' +
+    '<path d="M7 17 H12" fill="none" stroke="#5eead4" stroke-width="2.1" stroke-linecap="round"/>',
+
+  toss:
+    '<path d="M4.5 17 C6.5 7.5 13.5 5 18.5 11" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="2.5 2.5"/>' +
+    '<polyline points="15.2,11.6 19,11.6 18.4,7.8" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="4.8" cy="17.2" r="2.6" fill="#fb7185" stroke="' + INK + '" stroke-width="1.3"/>',
+
+  act:
+    '<ellipse cx="12" cy="14.5" rx="4.6" ry="3.8" fill="#fcd34d" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<circle cx="7.2" cy="9.6" r="2" fill="#fcd34d" stroke="' + INK + '" stroke-width="1.4"/>' +
+    '<circle cx="10.4" cy="7.1" r="2" fill="#fcd34d" stroke="' + INK + '" stroke-width="1.4"/>' +
+    '<circle cx="13.9" cy="7.1" r="2" fill="#fcd34d" stroke="' + INK + '" stroke-width="1.4"/>' +
+    '<circle cx="17" cy="9.6" r="2" fill="#fcd34d" stroke="' + INK + '" stroke-width="1.4"/>',
+
+  // HUD & Menu Icons
+  star:
+    '<path d="M12 2.8 L14.8 8.6 L21.2 9.5 L16.6 14 L17.7 20.4 L12 17.4 L6.3 20.4 L7.4 14 L2.8 9.5 L9.2 8.6 Z" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>',
+
+  starEmpty:
+    '<path d="M12 2.8 L14.8 8.6 L21.2 9.5 L16.6 14 L17.7 20.4 L12 17.4 L6.3 20.4 L7.4 14 L2.8 9.5 L9.2 8.6 Z" fill="rgba(255,249,240,0.12)" stroke="rgba(252,211,77,0.48)" stroke-width="1.6" stroke-linejoin="round"/>',
+
+  coin:
+    '<circle cx="12" cy="12" r="8.6" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.7"/>' +
+    '<circle cx="12" cy="12" r="5.6" fill="#fde047" stroke="#b45309" stroke-width="1.2"/>' +
+    '<path d="M12 8.6 V15.4 M13.8 10 C13.2 9.2 10.6 9.2 10.5 10.6 C10.4 12 13.7 11.7 13.6 13.4 C13.5 14.8 10.8 14.8 10.2 14" fill="none" stroke="#92400e" stroke-width="1.35" stroke-linecap="round"/>',
+
+  timer:
+    '<circle cx="12" cy="13" r="7.8" fill="#1e293b" stroke="#fde68a" stroke-width="1.8"/>' +
+    '<path d="M9.5 3.5 H14.5 M12 3.5 V5.2" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>' +
+    '<path d="M12 9 V13 L14.8 14.8" fill="none" stroke="#fcd34d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+
+  streak:
+    '<path d="M12 2.8 C15.2 6.8 18.8 9.5 18.8 14 C18.8 18 15.8 21 12 21 C8.2 21 5.2 18 5.2 14 C5.2 10.8 7.5 8.5 9.2 6.6 C9.4 9 10.8 9.6 11.4 8 C12 6.4 11.8 4.4 12 2.8 Z" fill="#f97316" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 11 C14 13.2 15 14.6 15 16.4 C15 18.2 13.7 19.5 12 19.5 C10.3 19.5 9 18.2 9 16.4 C9 14.6 10.4 12.8 12 11 Z" fill="#fef08a"/>',
+
+  fever:
+    '<path d="M12 2.5 C15.5 6.8 19 9.5 19 14 C19 18 15.9 21 12 21 C8.1 21 5 18 5 14 C5 10.8 7.4 8.5 9 6.6 C9.4 9 10.8 9.6 11.4 8 C12 6.4 11.8 4.2 12 2.5 Z" fill="#ef4444" stroke="#fef08a" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 10.5 C14.2 13 15.2 14.5 15.2 16.5 C15.2 18.3 13.8 19.6 12 19.6 C10.2 19.6 8.8 18.3 8.8 16.5 C8.8 14.5 10.2 12.6 12 10.5 Z" fill="#fde047"/>',
+
+  wind:
+    '<path d="M3.5 9 H14.5 A2.6 2.6 0 1 0 12.2 6.2" fill="none" stroke="#fde68a" stroke-width="2" stroke-linecap="round"/>' +
+    '<path d="M3.5 13 H18 A2.5 2.5 0 1 1 15.8 15.5" fill="none" stroke="#f8fafc" stroke-width="2" stroke-linecap="round"/>' +
+    '<path d="M6.5 17 H12" fill="none" stroke="#fcd34d" stroke-width="2" stroke-linecap="round"/>',
+
+  rain:
+    '<path d="M7.5 13.5 H17 A3.5 3.5 0 0 0 16.5 6.5 A4.6 4.6 0 0 0 7.8 5.2 A3.8 3.8 0 0 0 7.5 13.5 Z" fill="#94a3b8" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M8.5 16.5 L7.2 20 M12.5 16.5 L11.2 20 M16.5 16.5 L15.2 20" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>',
+
+  fullscreen:
+    '<polyline points="15 4 20 4 20 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<polyline points="9 20 4 20 4 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<polyline points="20 15 20 20 15 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<polyline points="4 9 4 4 9 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+
+  fullscreenExit:
+    '<polyline points="4 14 10 14 10 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<polyline points="20 10 14 10 14 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<polyline points="14 20 14 14 20 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<polyline points="10 4 10 10 4 10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+
+  swap:
+    '<path d="M5 9 H18 M14.5 5.5 L18 9 L14.5 12.5" fill="none" stroke="#c4b5fd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M19 15 H6 M9.5 11.5 L6 15 L9.5 18.5" fill="none" stroke="#fde68a" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>',
+
+  coop:
+    '<rect x="3.5" y="4.5" width="8.5" height="15" rx="2.2" fill="#f59e0b" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<rect x="12" y="4.5" width="8.5" height="15" rx="2.2" fill="#14b8a6" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<circle cx="7.7" cy="16.8" r="0.9" fill="#fffbeb"/>' +
+    '<circle cx="16.2" cy="16.8" r="0.9" fill="#ccfbf1"/>',
+
+  soundOn:
+    '<path d="M4 9.5 H8 L13 5.5 V18.5 L8 14.5 H4 Z" fill="#fef3c7" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M16 9 A4.2 4.2 0 0 1 16 15 M18.4 6.5 A7.8 7.8 0 0 1 18.4 17.5" fill="none" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>',
+
+  soundOff:
+    '<path d="M4 9.5 H8 L13 5.5 V18.5 L8 14.5 H4 Z" fill="#94a3b8" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M16 9.5 L20.5 14.5 M20.5 9.5 L16 14.5" stroke="#f87171" stroke-width="2.1" stroke-linecap="round"/>',
+
+  menu:
+    '<path d="M4.5 7 H19.5 M4.5 12 H19.5 M4.5 17 H19.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>',
+
+  controls:
+    '<rect x="3" y="7" width="18" height="11" rx="4.5" fill="#312e81" stroke="#fcd34d" stroke-width="1.6"/>' +
+    '<path d="M8 10.5 V14.5 M6 12.5 H10" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>' +
+    '<circle cx="15.2" cy="11.4" r="1.2" fill="#2dd4bf"/>' +
+    '<circle cx="17.6" cy="13.6" r="1.2" fill="#fb7185"/>',
+
+  roomba:
+    '<circle cx="12" cy="12" r="8.8" fill="#334155" stroke="' + INK + '" stroke-width="1.7"/>' +
+    '<circle cx="12" cy="12" r="5.6" fill="#0f172a" stroke="#f59e0b" stroke-width="1.4"/>' +
+    '<circle cx="16.2" cy="12" r="1.4" fill="#38bdf8"/>',
+
+  crown:
+    '<path d="M3.5 18 L5.2 7.5 L10 12 L12 6 L14 12 L18.8 7.5 L20.5 18 Z" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<circle cx="5.2" cy="6.8" r="1.2" fill="#fef08a"/>' +
+    '<circle cx="12" cy="5.2" r="1.3" fill="#fef08a"/>' +
+    '<circle cx="18.8" cy="6.8" r="1.2" fill="#fef08a"/>',
+
+  laser:
+    '<circle cx="12" cy="12" r="7.5" fill="rgba(239,68,68,0.35)"/>' +
+    '<circle cx="12" cy="12" r="4.6" fill="#ef4444" stroke="#ffffff" stroke-width="1.4"/>' +
+    '<circle cx="10.8" cy="10.8" r="1.4" fill="#ffffff"/>',
+
+  raccoon:
+    '<path d="M4.5 10 L4 4.5 L9 7.5 Z M19.5 10 L20 4.5 L15 7.5 Z" fill="#6b7280" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<ellipse cx="12" cy="13.5" rx="8.5" ry="6.8" fill="#9ca3af" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<ellipse cx="8.5" cy="12.5" rx="3.3" ry="2.2" fill="#1f2937"/>' +
+    '<ellipse cx="15.5" cy="12.5" rx="3.3" ry="2.2" fill="#1f2937"/>' +
+    '<circle cx="8.6" cy="12.5" r="1.1" fill="#fbbf24"/>' +
+    '<circle cx="15.4" cy="12.5" r="1.1" fill="#fbbf24"/>' +
+    '<circle cx="12" cy="16" r="1.3" fill="#1f2937"/>',
+
+  cat:
+    '<path d="M5 11 L4.5 4.5 L10 8 Z M19 11 L19.5 4.5 L14 8 Z" fill="#f59e0b" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<ellipse cx="12" cy="13.5" rx="8" ry="6.5" fill="#fff8ee" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<circle cx="9" cy="13" r="1.4" fill="' + INK + '"/>' +
+    '<circle cx="15" cy="13" r="1.4" fill="' + INK + '"/>' +
+    '<polygon points="10.8,15 13.2,15 12,16.4" fill="#f497a9"/>',
+
+  signal:
+    '<circle cx="12" cy="17.5" r="2" fill="#38bdf8"/>' +
+    '<path d="M7.8 14 A6 6 0 0 1 16.2 14 M4.6 10.5 A10.5 10.5 0 0 1 19.4 10.5" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>',
+
+  warning:
+    '<path d="M12 3.8 L21 19.5 H3 Z" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<path d="M12 9.2 V14" stroke="' + INK + '" stroke-width="2.1" stroke-linecap="round"/>' +
+    '<circle cx="12" cy="16.8" r="1.1" fill="' + INK + '"/>',
+
+  sparkle:
+    '<path d="M12 2.5 L14.4 9.6 L21.5 12 L14.4 14.4 L12 21.5 L9.6 14.4 L2.5 12 L9.6 9.6 Z" fill="#fde047" stroke="' + INK + '" stroke-width="1.2" stroke-linejoin="round"/>',
+
+  paw:
+    '<ellipse cx="12" cy="15" rx="4.6" ry="3.8" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.4"/>' +
+    '<circle cx="7.2" cy="10" r="1.9" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.3"/>' +
+    '<circle cx="10.4" cy="7.5" r="1.9" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.3"/>' +
+    '<circle cx="13.8" cy="7.5" r="1.9" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.3"/>' +
+    '<circle cx="16.9" cy="10" r="1.9" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.3"/>',
+
+  rooftop:
+    '<path d="M3 20 V11 H7 V20 M7 20 V8 H13 V20 M13 20 V13 H17 V20 M17 20 V9 H21 V20" fill="#312e81" stroke="#fde68a" stroke-width="1.3" stroke-linejoin="round"/>' +
+    '<circle cx="17.5" cy="5" r="2.3" fill="#fef3c7"/>'
+};
+
+// Recipe aliases matching RECIPES keys in src/levels.js
+ICON_BODY.salmon = ICON_BODY.plate_salmon;
+ICON_BODY.tartare = ICON_BODY.plate_tartare;
+ICON_BODY.milk = ICON_BODY.milk_warm;
+
+export function getIconSVG(name, size = 18, extraClass = '') {
+  const body = ICON_BODY[name] || ICON_BODY.sparkle;
+  const cls = 'svg-ico' + (extraClass ? ' ' + extraClass : '');
+  const sz = Math.round(size);
+  return (
+    '<span class="' + cls + '" style="width:' + sz + 'px;height:' + sz + 'px;" aria-hidden="true">' +
+    '<svg viewBox="0 0 24 24" width="' + sz + '" height="' + sz + '" xmlns="http://www.w3.org/2000/svg">' +
+    body +
+    '</svg></span>'
+  );
+}
+
+export function getRecipeIconSVG(recipeId, size = 18) {
+  return getIconSVG(recipeId, size);
+}
+
+export function renderStarsHTML(filled, total = 3, size = 14) {
+  let html = '';
+  for (let i = 0; i < total; i++) {
+    html += getIconSVG(i < filled ? 'star' : 'starEmpty', size, 'svg-star');
+  }
+  return html;
+}
