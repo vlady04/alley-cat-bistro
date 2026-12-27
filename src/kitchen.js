@@ -563,16 +563,30 @@ export function drawStations() {
     }
 
     if (s.progress > 0 && s.progress < 1) {
-      ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 4;
+      const isRainShield = weather.mode === 'LIGHT_RAIN' && (s.type === 'grill' || s.type === 'steam');
+      ctx.strokeStyle = isRainShield ? 'rgba(14, 116, 144, 0.55)' : 'rgba(0,0,0,0.45)';
+      ctx.lineWidth = isRainShield ? 5.2 : 4;
       ctx.beginPath(); ctx.arc(cx, cy - 5, 19, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = '#10b981'; ctx.lineWidth = 4;
+      ctx.strokeStyle = isRainShield ? '#38bdf8' : '#10b981';
+      ctx.lineWidth = 4;
       ctx.beginPath(); ctx.arc(cx, cy - 5, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * s.progress); ctx.stroke();
     }
 
+    if (s.type === 'grill' && s.item === 'salmon_grilled' && s.burnProgress > 0) {
+      const isRainShield = weather.mode === 'LIGHT_RAIN';
+      const bw = TILE - 18;
+      const bx = x + 9;
+      const by = y + 3;
+      ctx.fillStyle = isRainShield ? 'rgba(14, 116, 144, 0.7)' : 'rgba(15, 10, 20, 0.65)';
+      ctx.beginPath(); ctx.roundRect(bx, by, bw, 5, 3); ctx.fill();
+      ctx.fillStyle = isRainShield ? '#38bdf8' : (s.burnProgress > 0.55 ? '#ef4444' : '#f59e0b');
+      ctx.beginPath(); ctx.roundRect(bx, by, Math.max(2, bw * Math.min(1, s.burnProgress)), 5, 3); ctx.fill();
+    }
+
     if (s.type === 'grill' && s.burnProgress > 0.35 && Math.floor(t * 10) % 2 === 0) {
-      ctx.fillStyle = '#ef4444';
+      ctx.fillStyle = weather.mode === 'LIGHT_RAIN' ? '#7dd3fc' : '#ef4444';
       ctx.font = 'bold 11px sans-serif';
-      ctx.fillText('🔥 BURN!', cx, y - 6);
+      ctx.fillText(weather.mode === 'LIGHT_RAIN' ? '🌧️ SLOW' : '🔥 BURN!', cx, y - 6);
     }
 
     ctx.restore();
@@ -665,18 +679,19 @@ export function drawAimReticle(preview) {
   }
   ctx.globalAlpha = pulse;
 
-  if (preview.mode === 'catch' || preview.mode === 'raccoon') {
+  if (preview.mode === 'catch' || preview.mode === 'raccoon' || preview.mode === 'roomba') {
     const r = (preview.mode === 'catch' ? 24 : 22) * (0.94 + 0.08 * Math.sin(game.totalTime * 8));
     ctx.fillStyle = fillCol;
     ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.6;
     ctx.setLineDash([5, 4]);
     ctx.beginPath(); ctx.arc(preview.x, preview.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.setLineDash([]);
     ctx.font = '800 9.5px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#4ade80';
-    ctx.fillText(preview.mode === 'catch' ? 'CATCH!' : 'BONK!', preview.x, preview.y - r - 6);
+    const label = preview.mode === 'catch' ? 'CATCH!' : (preview.mode === 'roomba' ? 'ROOMBA!' : 'BONK!');
+    ctx.fillText(label, preview.x, preview.y - r - 6);
   } else if (preview.station) {
     const s = preview.station;
     ctx.fillStyle = fillCol;
@@ -687,6 +702,12 @@ export function drawAimReticle(preview) {
     ctx.roundRect(s.x + 4, s.y + 4, TILE - 8, TILE - 8, 8);
     ctx.fill(); ctx.stroke();
     ctx.setLineDash([]);
+    if (isGood && preview.label) {
+      ctx.font = '800 9.5px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#4ade80';
+      ctx.fillText(preview.label, s.x + TILE / 2, s.y - 3);
+    }
   } else {
     // Open floor landing reticle
     ctx.fillStyle = fillCol;

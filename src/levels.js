@@ -28,6 +28,8 @@ export const ITEM_META = {
   milk_warm:      { name: 'Warm Milk',      icon: '🥛', raw: false },
   plate_clean:    { name: 'Clean Plate',    icon: '🍽️', raw: false },
   plate_dirty:    { name: 'Dirty Plate',    icon: '🥘', raw: false },
+  plate_tuna:     { name: 'Tuna Plate',     icon: '🥫', raw: false, plated: true },
+  plate_herb:     { name: 'Herb Plate',     icon: '🌿', raw: false, plated: true },
   plate_salmon:   { name: 'Grilled Salmon', icon: '🍣', plated: true },
   plate_tartare:  { name: 'Tuna Tartare',   icon: '🥗', plated: true }
 };

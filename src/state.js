@@ -168,8 +168,8 @@ export const raccoon = {
 export function resetWeather(hasEvents) {
   weather.mode = 'CLEAR';
   weather.timer = 0;
-  weather.eventsLeft = hasEvents ? (Math.random() < 0.5 ? 2 : 1) : 0;
-  weather.nextEventTimer = 22 + Math.random() * 10;
+  weather.eventsLeft = hasEvents ? 2 : 0;
+  weather.nextEventTimer = 14 + Math.random() * 6;
   weather.nextMode = Math.random() < 0.5 ? 'WIND_GUST' : 'LIGHT_RAIN';
   weather.windDir = 1;
   weather.windX = 0;

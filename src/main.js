@@ -219,41 +219,58 @@ function findNearbyFloorItem(chef) {
   return best;
 }
 
+const PLATED_HOLDABLES = new Set(['plate_clean', 'plate_dirty', 'plate_tuna', 'plate_herb', 'plate_salmon', 'plate_tartare']);
+
+function isPlatedDish(id) {
+  return id === 'plate_tuna' || id === 'plate_herb' || id === 'plate_salmon' || id === 'plate_tartare';
+}
+
+function getCombineResult(a, b) {
+  if (!a || !b) return null;
+  if ((a === 'plate_clean' && b === 'salmon_grilled') || (b === 'plate_clean' && a === 'salmon_grilled')) return 'plate_salmon';
+  if ((a === 'plate_clean' && b === 'tartare_ready') || (b === 'plate_clean' && a === 'tartare_ready')) return 'plate_tartare';
+  if ((a === 'herb' && b === 'tuna_diced') || (b === 'herb' && a === 'tuna_diced')) return 'tartare_ready';
+  if ((a === 'plate_clean' && b === 'tuna_diced') || (b === 'plate_clean' && a === 'tuna_diced')) return 'plate_tuna';
+  if ((a === 'plate_clean' && b === 'herb') || (b === 'plate_clean' && a === 'herb')) return 'plate_herb';
+  if ((a === 'plate_tuna' && b === 'herb') || (b === 'plate_tuna' && a === 'herb')) return 'plate_tartare';
+  if ((a === 'plate_herb' && b === 'tuna_diced') || (b === 'plate_herb' && a === 'tuna_diced')) return 'plate_tartare';
+  return null;
+}
+
+function getStationLandingFor(item, s) {
+  if (!s) return null;
+  if (s.type === 'chop' && !s.item && (item === 'salmon_raw' || item === 'tuna_raw')) {
+    return { station: s, kind: 'good', action: 'place_chop', label: 'CHOP' };
+  }
+  if (s.type === 'grill' && !s.item && item === 'salmon_sliced') {
+    return { station: s, kind: 'good', action: 'start_grill', label: 'GRILL' };
+  }
+  if (s.type === 'steam' && !s.item && item === 'milk_cup') {
+    return { station: s, kind: 'good', action: 'start_steam', label: 'STEAM' };
+  }
+  if (s.type === 'grill' && item === 'plate_clean' && s.item === 'salmon_grilled') {
+    return { station: s, kind: 'good', action: 'combine', result: 'plate_salmon', label: 'PLATE' };
+  }
+  if (s.type === 'counter' || s.type === 'chop') {
+    const combo = getCombineResult(item, s.item);
+    if (combo) {
+      const label = combo === 'tartare_ready' ? 'COMBINE' : 'PLATE';
+      return { station: s, kind: 'good', action: 'combine', result: combo, label };
+    }
+    if (!s.item) {
+      return { station: s, kind: 'neutral', action: 'place', label: '' };
+    }
+  }
+  return null;
+}
+
 function resolveStationLanding(item, tx, ty) {
   let best = null, bestD = 54;
   for (const s of game.stations) {
     const d = Math.hypot(tx - (s.x + TILE / 2), ty - (s.y + TILE / 2));
     if (d < bestD) { bestD = d; best = s; }
   }
-  if (!best) return null;
-
-  // Priority smart landings
-  if (best.type === 'chop' && !best.item && (item === 'salmon_raw' || item === 'tuna_raw')) {
-    return { station: best, kind: 'good', action: 'place_chop' };
-  }
-  if (best.type === 'grill' && !best.item && item === 'salmon_sliced') {
-    return { station: best, kind: 'good', action: 'start_grill' };
-  }
-  if (best.type === 'steam' && !best.item && item === 'milk_cup') {
-    return { station: best, kind: 'good', action: 'start_steam' };
-  }
-  if (best.type === 'grill' && item === 'plate_clean' && best.item === 'salmon_grilled') {
-    return { station: best, kind: 'good', action: 'plate_salmon' };
-  }
-  if (best.type === 'counter' || best.type === 'chop') {
-    if ((item === 'herb' && best.item === 'tuna_diced') || (item === 'tuna_diced' && best.item === 'herb')) {
-      return { station: best, kind: 'good', action: 'make_tartare' };
-    }
-    if ((item === 'plate_clean' && (best.item === 'salmon_grilled' || best.item === 'tartare_ready')) ||
-        (best.item === 'plate_clean' && (item === 'salmon_grilled' || item === 'tartare_ready'))) {
-      const next = (item === 'salmon_grilled' || best.item === 'salmon_grilled') ? 'plate_salmon' : 'plate_tartare';
-      return { station: best, kind: 'good', action: next };
-    }
-    if (!best.item) {
-      return { station: best, kind: 'neutral', action: 'place' };
-    }
-  }
-  return null;
+  return getStationLandingFor(item, best);
 }
 
 function applyStationLanding(landing, item) {
@@ -271,17 +288,29 @@ function applyStationLanding(landing, item) {
     sfx.playSteam();
     spawnParticles(s.x + TILE / 2, s.y + 16, 'rgba(255,252,245,0.82)', 6, 55, 4.2, { kind: 'steam', upBias: 32, grow: 5 });
     addPopup(s.x + TILE / 2, s.y + 6, 'STEAMING!', '#bae6fd', 0.95);
-  } else if (landing.action === 'make_tartare') {
-    s.item = 'tartare_ready'; s.progress = 0;
+  } else if (landing.action === 'combine') {
+    s.item = landing.result; s.progress = 0; s.burnProgress = 0;
     sfx.playPop();
-    spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#34d399', 8, 95, 3.6, { kind: 'sparkle', upBias: 20, drag: 2.4 });
-    addPopup(s.x + TILE / 2, s.y + 6, 'COMBINED!', '#34d399', 1.0);
-  } else if (landing.action === 'plate_salmon' || landing.action === 'plate_tartare') {
-    s.item = landing.action; s.progress = 0; s.burnProgress = 0;
-    sfx.playPop();
-    spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fde047', 7, 95, 4.4, { kind: 'sparkle', upBias: 20, drag: 2.4 });
-    addPopup(s.x + TILE / 2, s.y + 6, 'PLATED!', '#fde047', 1.0);
+    const isPlated = landing.result === 'plate_salmon' || landing.result === 'plate_tartare';
+    spawnParticles(s.x + TILE / 2, s.y + TILE / 2, isPlated ? '#fde047' : '#34d399', 8, 95, 4.2, { kind: 'sparkle', upBias: 20, drag: 2.4 });
+    addPopup(s.x + TILE / 2, s.y + 6, isPlated ? 'PLATED!' : 'COMBINED!', isPlated ? '#fde047' : '#34d399', 1.0);
   }
+}
+
+function buildArcPoints(sx, sy, tx, ty, peakZ) {
+  const pts = [];
+  const steps = 12;
+  const windBow = weather.mode === 'WIND_GUST' ? weather.windDir * 16 : 0;
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const bow = Math.sin(u * Math.PI) * windBow;
+    pts.push({
+      x: sx + (tx - sx) * u + bow,
+      y: sy + (ty - sy) * u,
+      z: 14 * (1 - u) + Math.sin(u * Math.PI) * peakZ
+    });
+  }
+  return pts;
 }
 
 function computeAimPreview(chef) {
@@ -289,19 +318,74 @@ function computeAimPreview(chef) {
   const meta = ITEM_META[chef.held];
   if (!meta || !meta.raw) return null;
 
-  let sx = chef.x, sy = chef.y;
-  let vx = chef.facingX * 370, vy = chef.facingY * 370;
-  let z = 14, vz = 225;
+  const fx = chef.facingX, fy = chef.facingY;
   const partner = game.chefs[chef.idx === 0 ? 1 : 0];
+
+  // 1. Direct lock on empty-handed partner chef (touching/adjacent OR forward cone)
+  if (partner && !partner.held) {
+    const dx = partner.x - chef.x, dy = partner.y - chef.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const dot = (dx * fx + dy * fy) / d;
+    if (d < 68 || (d < 340 && dot > 0.6)) {
+      const peakZ = Math.max(26, Math.min(54, d * 0.22));
+      return {
+        points: buildArcPoints(chef.x, chef.y, partner.x, partner.y, peakZ),
+        x: partner.x, y: partner.y,
+        mode: 'catch',
+        targetChefIdx: partner.idx,
+        station: null,
+        kind: 'good'
+      };
+    }
+  }
+
+  // 2. Direct lock on active Alley Raccoon Thief in forward cone
+  if (raccoon.active && raccoon.phase !== 'ESCAPE') {
+    const dx = raccoon.x - chef.x, dy = raccoon.y - chef.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const dot = (dx * fx + dy * fy) / d;
+    if (d < 320 && dot > 0.66) {
+      const peakZ = Math.max(26, Math.min(52, d * 0.22));
+      return {
+        points: buildArcPoints(chef.x, chef.y, raccoon.x, raccoon.y, peakZ),
+        x: raccoon.x, y: raccoon.y,
+        mode: 'raccoon',
+        station: null,
+        kind: 'good'
+      };
+    }
+  }
+
+  // 3. Direct lock on empty Helper Roomba in forward cone
+  if (!roomba.item) {
+    const dx = roomba.x - chef.x, dy = roomba.y - chef.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const dot = (dx * fx + dy * fy) / d;
+    if (d < 290 && dot > 0.7) {
+      const peakZ = Math.max(24, Math.min(48, d * 0.2));
+      return {
+        points: buildArcPoints(chef.x, chef.y, roomba.x, roomba.y, peakZ),
+        x: roomba.x, y: roomba.y,
+        mode: 'roomba',
+        station: null,
+        kind: 'good'
+      };
+    }
+  }
+
+  // 4. Check wind-drifted parabolic trajectory
+  let sx = chef.x, sy = chef.y;
+  let vx = fx * 370, vy = fy * 370;
+  let z = 14, vz = 225;
   const points = [];
   const stepDt = 0.04;
 
   for (let step = 0; step < 24; step++) {
     points.push({ x: sx, y: sy, z: Math.max(0, z) });
-    if (partner && !partner.held && Math.hypot(sx - partner.x, sy - partner.y) < 38) {
-      return { points, x: partner.x, y: partner.y, mode: 'catch', station: null, kind: 'good' };
+    if (partner && !partner.held && Math.hypot(sx - partner.x, sy - partner.y) < 42) {
+      return { points, x: partner.x, y: partner.y, mode: 'catch', targetChefIdx: partner.idx, station: null, kind: 'good' };
     }
-    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(sx - raccoon.x, sy - raccoon.y) < 42) {
+    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(sx - raccoon.x, sy - raccoon.y) < 44) {
       return { points, x: raccoon.x, y: raccoon.y, mode: 'raccoon', station: null, kind: 'good' };
     }
     vx += weather.windX * stepDt;
@@ -315,6 +399,49 @@ function computeAimPreview(chef) {
 
   points.push({ x: sx, y: sy, z: 0 });
   const landing = resolveStationLanding(chef.held, sx, sy);
+  if (landing && landing.kind === 'good') {
+    return {
+      points: buildArcPoints(chef.x, chef.y, landing.station.x + TILE / 2, landing.station.y + TILE / 2, 46),
+      x: landing.station.x + TILE / 2,
+      y: landing.station.y + TILE / 2,
+      mode: 'station',
+      station: landing.station,
+      landing,
+      label: landing.label,
+      kind: 'good'
+    };
+  }
+
+  // 5. Generous forward-cone lock onto best valid cooking/chopping/plating station
+  let bestLock = null, bestScore = Infinity;
+  for (const s of game.stations) {
+    const cx = s.x + TILE / 2, cy = s.y + TILE / 2;
+    const dx = cx - chef.x, dy = cy - chef.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d < 46 || d > 310) continue;
+    const dot = (dx * fx + dy * fy) / d;
+    if (dot < 0.74) continue;
+    const cand = getStationLandingFor(chef.held, s);
+    if (cand && cand.kind === 'good') {
+      const score = d * (1.6 - dot);
+      if (score < bestScore) { bestScore = score; bestLock = cand; }
+    }
+  }
+  if (bestLock) {
+    const tx = bestLock.station.x + TILE / 2;
+    const ty = bestLock.station.y + TILE / 2;
+    const d = Math.hypot(tx - chef.x, ty - chef.y);
+    return {
+      points: buildArcPoints(chef.x, chef.y, tx, ty, Math.max(28, Math.min(54, d * 0.22))),
+      x: tx, y: ty,
+      mode: 'station',
+      station: bestLock.station,
+      landing: bestLock,
+      label: bestLock.label,
+      kind: 'good'
+    };
+  }
+
   if (landing) {
     return {
       points,
@@ -322,9 +449,12 @@ function computeAimPreview(chef) {
       y: landing.station.y + TILE / 2,
       mode: 'station',
       station: landing.station,
-      kind: landing.kind
+      landing,
+      label: '',
+      kind: 'neutral'
     };
   }
+
   const dropPt = { x: sx, y: sy, radius: 14 };
   for (let pass = 0; pass < 2; pass++) {
     for (const s of game.stations) resolveCircleRect(dropPt, s);
@@ -343,11 +473,11 @@ function updateWeather(dt) {
         weather.mode = weather.nextMode;
         weather.nextMode = weather.mode === 'WIND_GUST' ? 'LIGHT_RAIN' : 'WIND_GUST';
         weather.timer = weather.duration;
-        weather.nextEventTimer = 30 + Math.random() * 12;
+        weather.nextEventTimer = 24 + Math.random() * 8;
 
         if (weather.mode === 'WIND_GUST') {
           weather.windDir = Math.random() < 0.5 ? 1 : -1;
-          weather.windX = weather.windDir * 170;
+          weather.windX = weather.windDir * 240;
           weather.windY = (Math.random() - 0.5) * 44;
           weather.streaks = Array.from({ length: 14 }, () => ({
             x: Math.random() * WORLD_W,
@@ -367,7 +497,7 @@ function updateWeather(dt) {
             color: leafColors[i % leafColors.length]
           }));
           sfx.playWindWhoosh();
-          showBanner('💨', 'WIND GUST! THROWS CURVE ' + (weather.windDir > 0 ? 'RIGHT →' : '← LEFT'), 3.2);
+          showBanner('💨', 'WIND GUST! STRONG CROSSWIND ' + (weather.windDir > 0 ? 'RIGHT →' : '← LEFT'), 3.2);
         } else {
           weather.windX = 0;
           weather.windY = 0;
@@ -379,7 +509,7 @@ function updateWeather(dt) {
           }));
           weather.splashes = [];
           sfx.playRainCue();
-          showBanner('🌧️', 'LIGHT RAIN! SLIPPERY DECK • 25% SLOWER BURN', 3.2);
+          showBanner('🌧️', 'LIGHT RAIN! SLIPPERY DECK • 30% SLOWER BURN', 3.2);
         }
       }
     }
@@ -460,7 +590,7 @@ function updateRaccoon(dt) {
   if (!raccoon.active) {
     raccoon.cooldown -= dt;
     if (raccoon.cooldown <= 0) {
-      const cands = game.stations.filter(s => s.type === 'counter' && s.item && s.item !== 'burnt');
+      const cands = game.stations.filter(s => s.type === 'counter' && s.item && s.item !== 'burnt' && s.item !== 'plate_clean');
       if (cands.length === 0) {
         raccoon.cooldown = 3.5;
         return;
@@ -513,7 +643,7 @@ function updateRaccoon(dt) {
   const targetSt = game.stations.find(s => s.id === raccoon.targetStationId);
 
   if (raccoon.phase === 'CLIMB_IN') {
-    if (!targetSt || !targetSt.item || targetSt.item === 'burnt') {
+    if (!targetSt || !targetSt.item || targetSt.item === 'burnt' || targetSt.item === 'plate_clean') {
       raccoon.phase = 'ESCAPE';
       return;
     }
@@ -529,7 +659,7 @@ function updateRaccoon(dt) {
       raccoon.y += (dy / dist) * 88 * dt;
     }
   } else if (raccoon.phase === 'STEALING') {
-    if (!targetSt || !targetSt.item || targetSt.item === 'burnt') {
+    if (!targetSt || !targetSt.item || targetSt.item === 'burnt' || targetSt.item === 'plate_clean') {
       raccoon.phase = 'ESCAPE';
       return;
     }
@@ -554,6 +684,10 @@ function updateRaccoon(dt) {
     raccoon.x += (dx / dist) * escSpd * dt;
     raccoon.y += (dy / dist) * escSpd * dt;
     if (dist < 14 || raccoon.x < -42 || raccoon.x > WORLD_W + 42) {
+      // Never permanently remove a plate from the kitchen economy
+      if (raccoon.stolenItem && PLATED_HOLDABLES.has(raccoon.stolenItem)) {
+        game.dirtyReturnTimers.push(3.5);
+      }
       raccoon.active = false;
       raccoon.stolenItem = null;
       raccoon.scared = false;
@@ -577,12 +711,14 @@ function getContextActLabel(chef) {
   const s = findTargetStation(chef);
   if (!s) return 'ACT';
   if (s.type === 'window' && (chef.held === 'plate_salmon' || chef.held === 'plate_tartare' || chef.held === 'milk_warm')) return 'SERVE';
-  if (s.type === 'trash' && chef.held) return 'TRASH';
+  if (s.type === 'trash' && chef.held) return isPlatedDish(chef.held) ? 'EMPTY' : 'TRASH';
   if (s.type === 'chop' && !chef.held && (s.item === 'salmon_raw' || s.item === 'tuna_raw')) return 'CHOP';
   if (s.type === 'sink' && !chef.held && s.stackCount > 0) return 'WASH';
   if (s.type === 'grill' && chef.held === 'salmon_sliced' && !s.item) return 'GRILL';
   if (s.type === 'steam' && chef.held === 'milk_cup' && !s.item) return 'STEAM';
-  if (chef.held === 'plate_clean' && (s.item === 'salmon_grilled' || s.item === 'tartare_ready')) return 'PLATE';
+  if (s.type === 'plate_stack' && s.stackCount > 0 && getCombineResult('plate_clean', chef.held)) return 'PLATE';
+  const combo = (s.type === 'counter' || s.type === 'chop' || s.type === 'grill') ? getCombineResult(chef.held, s.item) : null;
+  if (combo) return combo === 'tartare_ready' ? 'COMBINE' : 'PLATE';
   return chef.held ? 'PLACE' : 'GRAB';
 }
 
@@ -696,10 +832,10 @@ function performAct(chef) {
     return;
   }
 
-  // 5. Trash
+  // 5. Trash (empty plated dishes back to plate_clean so plates are never lost)
   if (s.type === 'trash') {
     if (chef.held && chef.held !== 'plate_clean' && chef.held !== 'plate_dirty') {
-      chef.held = null;
+      chef.held = isPlatedDish(chef.held) ? 'plate_clean' : null;
       chef.scaleX = 1.12; chef.scaleY = 0.9;
       sfx.playPop();
       spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#94a3b8', 8, 90, 3.2, { kind: 'puff', drag: 3.0 });
@@ -713,10 +849,20 @@ function performAct(chef) {
   if (s.type === 'herb_bin' && !chef.held) { chef.held = 'herb'; chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -85; sfx.playPop(); return; }
   if (s.type === 'milk_bin' && !chef.held) { chef.held = 'milk_cup'; chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -85; sfx.playPop(); return; }
 
-  // 7. Plates & Dirty Return
+  // 7. Plates & Dirty Return (also allows direct plating onto chef's held item)
   if (s.type === 'plate_stack') {
-    if (!chef.held && s.stackCount > 0) { s.stackCount--; chef.held = 'plate_clean'; chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80; sfx.playPop(); }
-    else if (chef.held === 'plate_clean') { s.stackCount++; chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playPop(); }
+    if (!chef.held && s.stackCount > 0) {
+      s.stackCount--; chef.held = 'plate_clean'; chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -80; sfx.playPop();
+    } else if (chef.held === 'plate_clean') {
+      s.stackCount++; chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playPop();
+    } else if (s.stackCount > 0) {
+      const plated = getCombineResult('plate_clean', chef.held);
+      if (plated) {
+        s.stackCount--; chef.held = plated; chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -85;
+        sfx.playPop();
+        spawnParticles(s.x + TILE / 2, s.y + 16, '#fde047', 6, 90, 4.0, { kind: 'sparkle', upBias: 20, drag: 2.4 });
+      }
+    }
     return;
   }
   if (s.type === 'plate_return') {
@@ -803,19 +949,21 @@ function performAct(chef) {
       return;
     }
 
-    if ((chef.held === 'herb' && s.item === 'tuna_diced') || (chef.held === 'tuna_diced' && s.item === 'herb')) {
-      s.item = 'tartare_ready'; chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playPop();
-      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#34d399', 8, 90, 3.4, { drag: 2.5 });
+    const combo = getCombineResult(chef.held, s.item);
+    if (combo) {
+      s.item = combo;
+      s.progress = 0;
+      s.burnProgress = 0;
+      chef.held = null;
+      chef.scaleX = 1.12; chef.scaleY = 0.9;
+      sfx.playPop();
+      const isFinalPlate = combo === 'plate_salmon' || combo === 'plate_tartare';
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, isFinalPlate ? '#fde047' : '#34d399', 8, 92, 4.0, {
+        kind: isFinalPlate ? 'sparkle' : 'dot', drag: 2.5
+      });
+      if (isFinalPlate) addPopup(s.x + TILE / 2, s.y + 6, 'PLATED!', '#fde047', 1.0);
+      else if (combo === 'tartare_ready') addPopup(s.x + TILE / 2, s.y + 6, 'COMBINED!', '#34d399', 0.95);
       return;
-    }
-
-    if (chef.held === 'plate_clean' && (s.item === 'salmon_grilled' || s.item === 'tartare_ready')) {
-      s.item = s.item === 'salmon_grilled' ? 'plate_salmon' : 'plate_tartare';
-      chef.held = null; chef.scaleX = 1.1; chef.scaleY = 0.92; sfx.playPop(); return;
-    }
-    if ((chef.held === 'salmon_grilled' || chef.held === 'tartare_ready') && s.item === 'plate_clean') {
-      s.item = chef.held === 'salmon_grilled' ? 'plate_salmon' : 'plate_tartare';
-      chef.held = null; chef.scaleX = 1.1; chef.scaleY = 0.92; sfx.playPop(); return;
     }
 
     if (!s.item && chef.held) {
@@ -836,13 +984,61 @@ function performToss(chef) {
     addPopup(chef.x, chef.y - 24, 'RAW ONLY!', '#f06565', 0.9);
     return;
   }
+
   const item = chef.held;
+  const partner = game.chefs[chef.idx === 0 ? 1 : 0];
+  const preview = computeAimPreview(chef);
+
+  // Instant adjacent snap-catch handoff when directly touching/facing an empty-handed partner
+  if (partner && !partner.held && Math.hypot(partner.x - chef.x, partner.y - chef.y) < 72) {
+    chef.held = null;
+    partner.held = item;
+    chef.scaleX = 1.14; chef.scaleY = 0.88;
+    partner.scaleX = 0.84; partner.scaleY = 1.18; partner.hopVy = -96;
+    sfx.playCatch();
+    vibrate(10);
+    spawnParticles(partner.x, partner.y - 8, '#99f6e4', 8, 95, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
+    addPopup(partner.x, partner.y - 26, 'CATCH!', '#2ec4b6', 1.1);
+    return;
+  }
+
   chef.held = null;
   chef.scaleX = 1.2; chef.scaleY = 0.82; chef.hopVy = -70;
   sfx.playPop();
   vibrate(10);
   spawnParticles(chef.x + chef.facingX * 12, chef.y - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
 
+  // Guaranteed homing arc when green reticle is locked onto partner/roomba/raccoon/valid station
+  if (preview && preview.kind === 'good') {
+    const dist = Math.hypot(preview.x - chef.x, preview.y - chef.y);
+    const duration = Math.max(0.24, Math.min(0.56, dist / 460));
+    const peakZ = Math.max(26, Math.min(54, dist * 0.22));
+    game.tossedItems.push({
+      item,
+      x: chef.x, y: chef.y,
+      vx: 0, vy: 0,
+      z: 14, vz: 0,
+      angle: 0,
+      spinVel: (preview.x >= chef.x ? 1 : -1) * 11,
+      ownerIdx: chef.idx,
+      homing: {
+        mode: preview.mode,
+        startX: chef.x,
+        startY: chef.y,
+        targetX: preview.x,
+        targetY: preview.y,
+        targetChefIdx: preview.targetChefIdx !== undefined ? preview.targetChefIdx : null,
+        targetStationId: preview.station ? preview.station.id : null,
+        windBow: weather.mode === 'WIND_GUST' ? weather.windDir * 16 : 0,
+        peakZ,
+        duration,
+        elapsed: 0
+      }
+    });
+    return;
+  }
+
+  // Free wind-drifted parabolic toss
   game.tossedItems.push({
     item,
     x: chef.x, y: chef.y,
@@ -945,14 +1141,29 @@ function moveChef(chef, dx, dy, dt) {
   const targetVx = chef.dashTimer > 0 ? chef.facingX * baseSpd : dx * baseSpd;
   const targetVy = chef.dashTimer > 0 ? chef.facingY * baseSpd : dy * baseSpd;
   if (weather.mode === 'LIGHT_RAIN' && chef.dashTimer <= 0) {
-    const grip = 1 - Math.exp(-7.5 * dt);
+    const rate = moveMag > 0.12 ? 4.2 : 2.6;
+    const grip = 1 - Math.exp(-rate * dt);
     chef.vx += (targetVx - chef.vx) * grip;
     chef.vy += (targetVy - chef.vy) * grip;
+    // Subtle water-skid splash when sliding on wet deck after releasing stick
+    if (moveMag <= 0.12 && Math.hypot(chef.vx, chef.vy) > 65 && Math.random() < dt * 12) {
+      pushParticle({
+        x: chef.x + (Math.random() - 0.5) * 12,
+        y: chef.y + 15,
+        vx: -chef.vx * 0.18,
+        vy: -14 - Math.random() * 14,
+        color: 'rgba(186, 230, 253, 0.72)',
+        size: 2.6,
+        life: 0.24, maxLife: 0.24,
+        kind: 'dot', gravity: 120, drag: 1.5, grow: 0, spin: 0, spinVel: 0, ambient: true
+      }, true);
+    }
   } else {
     chef.vx = targetVx;
     chef.vy = targetVy;
   }
-  const intendedX = chef.x + chef.vx * dt;
+  const windPushX = weather.mode === 'WIND_GUST' ? weather.windDir * 34 : 0;
+  const intendedX = chef.x + (chef.vx + windPushX) * dt;
   const intendedY = chef.y + chef.vy * dt;
   chef.x = intendedX;
   chef.y = intendedY;
@@ -1111,7 +1322,17 @@ function update(dt) {
       kitten.timer -= dt;
       if (kitten.timer <= 0) {
         const st = game.stations.find(s => s.id === kitten.stationId);
-        if (st && st.item) { st.item = null; addPopup(kitten.x, kitten.y - 16, 'KNOCKED OFF!', '#f06565', 1.0); }
+        if (st && st.item) {
+          const knocked = st.item;
+          st.item = null;
+          if (knocked === 'plate_clean') {
+            const ps = game.stations.find(s => s.type === 'plate_stack');
+            if (ps) ps.stackCount++;
+          } else if (PLATED_HOLDABLES.has(knocked)) {
+            game.dirtyReturnTimers.push(3.0);
+          }
+          addPopup(kitten.x, kitten.y - 16, 'KNOCKED OFF!', '#f06565', 1.0);
+        }
         kitten.active = false;
         kitten.cooldown = 18;
       }
@@ -1139,7 +1360,7 @@ function update(dt) {
           spawnParticles(s.x + TILE / 2, s.y + 12, '#fde047', 8, 120, 5.2, { kind: 'sparkle', upBias: 28, drag: 2.2 });
         }
       } else if (s.item === 'salmon_grilled') {
-        s.burnProgress += (dt * (weather.mode === 'LIGHT_RAIN' ? 0.75 : 1.0)) / 9.0;
+        s.burnProgress += (dt * (weather.mode === 'LIGHT_RAIN' ? 0.7 : 1.0)) / 9.0;
         if (Math.random() < dt * (s.burnProgress > 0.4 ? 8 : 3.2)) {
           const isWarn = s.burnProgress > 0.4;
           spawnParticles(
@@ -1191,9 +1412,98 @@ function update(dt) {
     }
   }
 
-  // Tossed Flying Ingredients (wind curve, smooth parabolic arc, smart landing & safe drop)
+  // Tossed Flying Ingredients (guaranteed homing arc when green-locked, wind curve on free toss)
   for (let i = game.tossedItems.length - 1; i >= 0; i--) {
     const t = game.tossedItems[i];
+    if (t.homing) {
+      const h = t.homing;
+      h.elapsed += dt;
+      const u = Math.min(1, h.elapsed / h.duration);
+
+      // Track live position for moving targets
+      let tx = h.targetX;
+      let ty = h.targetY;
+      if (h.mode === 'catch' && h.targetChefIdx !== null && game.chefs[h.targetChefIdx]) {
+        tx = game.chefs[h.targetChefIdx].x;
+        ty = game.chefs[h.targetChefIdx].y;
+        h.targetX = tx; h.targetY = ty;
+      } else if (h.mode === 'roomba') {
+        tx = roomba.x; ty = roomba.y;
+        h.targetX = tx; h.targetY = ty;
+      } else if (h.mode === 'raccoon' && raccoon.active && raccoon.phase !== 'ESCAPE') {
+        tx = raccoon.x; ty = raccoon.y;
+        h.targetX = tx; h.targetY = ty;
+      } else if (h.mode === 'station' && h.targetStationId) {
+        const st = game.stations.find(s => s.id === h.targetStationId);
+        if (st) {
+          tx = st.x + TILE / 2;
+          ty = st.y + TILE / 2;
+          h.targetX = tx; h.targetY = ty;
+        }
+      }
+
+      const bow = Math.sin(u * Math.PI) * (h.windBow || 0);
+      t.x = h.startX + (tx - h.startX) * u + bow;
+      t.y = h.startY + (ty - h.startY) * u;
+      t.z = 14 * (1 - u) + Math.sin(u * Math.PI) * h.peakZ;
+      t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 10) * dt;
+
+      if (u >= 1) {
+        if (h.mode === 'catch') {
+          const targetChef = h.targetChefIdx !== null ? game.chefs[h.targetChefIdx] : null;
+          if (targetChef && !targetChef.held) {
+            targetChef.held = t.item;
+            targetChef.scaleX = 0.84; targetChef.scaleY = 1.18; targetChef.hopVy = -98;
+            sfx.playCatch();
+            vibrate(10);
+            spawnParticles(targetChef.x, targetChef.y - 8, '#99f6e4', 8, 95, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
+            addPopup(targetChef.x, targetChef.y - 26, 'CATCH!', '#2ec4b6', 1.1);
+          } else {
+            const land = resolveStationLanding(t.item, t.x, t.y);
+            if (land) applyStationLanding(land, t.item);
+            else dropItemToFloor(t.item, t.x, t.y, 130);
+          }
+        } else if (h.mode === 'roomba') {
+          if (!roomba.item) {
+            roomba.item = t.item;
+            roomba.ferryTargetIdx = t.ownerIdx === 0 ? 1 : 0;
+            roomba.mode = 'FERRY_CHEF';
+            roomba.ledBlink = 0.35;
+            sfx.playRoombaChirp();
+            vibrate(12);
+            spawnParticles(roomba.x, roomba.y - 6, '#fcd34d', 10, 125, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
+            addPopup(roomba.x, roomba.y - 24, 'CAUGHT!', '#38bdf8', 1.05);
+          } else {
+            const land = resolveStationLanding(t.item, t.x, t.y);
+            if (land) applyStationLanding(land, t.item);
+            else dropItemToFloor(t.item, t.x, t.y, 130);
+          }
+        } else if (h.mode === 'raccoon') {
+          if (raccoon.active && raccoon.phase !== 'ESCAPE') scareRaccoon();
+          const land = resolveStationLanding(t.item, t.x, t.y);
+          if (land) applyStationLanding(land, t.item);
+          else dropItemToFloor(t.item, t.x, t.y, 130);
+        } else if (h.mode === 'station') {
+          const st = h.targetStationId ? game.stations.find(s => s.id === h.targetStationId) : null;
+          const lockedLanding = getStationLandingFor(t.item, st);
+          const landing = lockedLanding || resolveStationLanding(t.item, t.x, t.y);
+          if (landing) {
+            applyStationLanding(landing, t.item);
+            spawnParticles(landing.station.x + TILE / 2, landing.station.y + TILE / 2, landing.kind === 'good' ? '#4ade80' : '#fff9f0', 7, 85, 3.6, { kind: 'puff', drag: 3.1, grow: 2.2 });
+          } else {
+            dropItemToFloor(t.item, t.x, t.y, 135);
+            spawnParticles(t.x, t.y, '#fff9f0', 6, 80, 3.4, { kind: 'puff', drag: 3.2, grow: 2.5 });
+          }
+        } else {
+          const landing = resolveStationLanding(t.item, t.x, t.y);
+          if (landing) applyStationLanding(landing, t.item);
+          else dropItemToFloor(t.item, t.x, t.y, 135);
+        }
+        game.tossedItems.splice(i, 1);
+      }
+      continue;
+    }
+
     t.vx += weather.windX * dt;
     t.vy += weather.windY * dt;
     t.x += t.vx * dt;
@@ -1296,6 +1606,9 @@ function update(dt) {
       const damp = Math.exp(-p.drag * dt);
       p.vx *= damp;
       p.vy *= damp;
+    }
+    if (weather.mode === 'WIND_GUST' && p.kind !== 'coin') {
+      p.vx += weather.windX * 0.45 * dt;
     }
     if (p.gravity) p.vy += p.gravity * dt;
     p.x += p.vx * dt;
