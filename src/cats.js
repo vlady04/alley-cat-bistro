@@ -111,7 +111,9 @@ export function drawChef(c) {
   const ang = Number.isFinite(c.facingAngle) ? c.facingAngle : Math.atan2(c.facingY, c.facingX);
   const ca = Math.cos(ang); // +1 right, -1 left
   const sa = Math.sin(ang); // +1 down/front, -1 up/back
-  const faceAlpha = Math.max(0, Math.min(1, (sa + 0.34) / 0.56));
+  const faceAlpha = sa >= -0.18
+    ? 1.0
+    : Math.max(0, Math.min(1, (sa + 0.55) / 0.37));
   const backAlpha = Math.max(0, Math.min(1, (-sa - 0.14) / 0.44));
   const itemBehind = sa < -0.15;
   const tailInFront = sa < -0.18;
@@ -397,10 +399,23 @@ export function drawChef(c) {
 
   // Expressive kawaii face shifting dynamically with cos/sin(facingAngle)
   if (faceAlpha > 0.02) {
-    const fx = ca * 7.8;
+    const sideAmt = Math.abs(ca);
+    const fx = ca * 6.0;
     const fy = sa * 1.6;
-    const eyeSpread = 5.8 * (0.46 + 0.54 * Math.max(0, Math.min(1, (sa + 0.35) / 1.1)));
-    const blushSpread = 8.6 * (0.55 + 0.45 * Math.max(0, Math.abs(sa)));
+    const nearEyeDist = 5.8 - sideAmt * 0.6;
+    const farEyeDist = 5.8 - sideAmt * 1.45;
+    const farScaleX = 1 - sideAmt * 0.25; // smoothly foreshortens to 0.75x at pure side (0°/180°)
+    const nearBlushDist = 8.6 - sideAmt * 1.2;
+    const farBlushDist = 8.6 - sideAmt * 3.6;
+
+    const leftIsFar = ca < 0;
+    const rightIsFar = ca >= 0;
+    const leftEyeX = fx - (leftIsFar ? farEyeDist : nearEyeDist);
+    const rightEyeX = fx + (rightIsFar ? farEyeDist : nearEyeDist);
+    const leftEyeScale = leftIsFar ? farScaleX : 1;
+    const rightEyeScale = rightIsFar ? farScaleX : 1;
+    const leftBlushX = fx - (leftIsFar ? farBlushDist : nearBlushDist);
+    const rightBlushX = fx + (rightIsFar ? farBlushDist : nearBlushDist);
 
     ctx.save();
     ctx.globalAlpha = faceAlpha;
@@ -408,8 +423,8 @@ export function drawChef(c) {
     // Rosy peach cheek blush circles
     ctx.fillStyle = isCalico ? 'rgba(244, 151, 169, 0.58)' : 'rgba(244, 151, 169, 0.36)';
     ctx.beginPath();
-    ctx.ellipse(-blushSpread + fx, 3.3 + fy, 3.0, 1.8, 0, 0, Math.PI * 2);
-    ctx.ellipse(blushSpread + fx, 3.3 + fy, 3.0, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(leftBlushX, 3.3 + fy, 3.0 * leftEyeScale, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(rightBlushX, 3.3 + fy, 3.0 * rightEyeScale, 1.8, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (c.blinking) {
@@ -417,25 +432,33 @@ export function drawChef(c) {
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-eyeSpread - 1.9 + fx, 0.2 + fy); ctx.lineTo(-eyeSpread + 1.9 + fx, 0.2 + fy);
-      ctx.moveTo(eyeSpread - 1.9 + fx, 0.2 + fy); ctx.lineTo(eyeSpread + 1.9 + fx, 0.2 + fy);
+      ctx.moveTo(leftEyeX - 1.9 * leftEyeScale, 0.2 + fy);
+      ctx.lineTo(leftEyeX + 1.9 * leftEyeScale, 0.2 + fy);
+      ctx.moveTo(rightEyeX - 1.9 * rightEyeScale, 0.2 + fy);
+      ctx.lineTo(rightEyeX + 1.9 * rightEyeScale, 0.2 + fy);
       ctx.stroke();
     } else {
-      for (const side of [-1, 1]) {
-        const ex = side * eyeSpread + fx;
-        const eyeW = 2.8 * (0.72 + 0.28 * Math.max(0, sa + 0.35));
+      const eyes = [
+        { ex: leftEyeX, sx: leftEyeScale },
+        { ex: rightEyeX, sx: rightEyeScale }
+      ];
+      for (const eye of eyes) {
+        ctx.save();
+        ctx.translate(eye.ex, 0 + fy);
+        ctx.scale(eye.sx, 1);
         if (isCalico) {
           ctx.fillStyle = '#1b1716';
-          ctx.beginPath(); ctx.ellipse(ex, 0 + fy, eyeW, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(0, 0, 2.8, 3.4, 0, 0, Math.PI * 2); ctx.fill();
         } else {
           ctx.fillStyle = '#f7c948';
-          ctx.beginPath(); ctx.ellipse(ex, 0 + fy, eyeW + 0.1, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(0, 0, 2.9, 3.5, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#18181b';
-          ctx.beginPath(); ctx.ellipse(ex + ca * 0.45, 0.2 + fy, Math.max(0.9, 1.3 * (eyeW / 2.8)), 2.0, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(ca * 0.45, 0.2, 1.3, 2.0, 0, 0, Math.PI * 2); ctx.fill();
         }
         // Bright white upper-left sparkle catchlight
         ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(ex - 0.8, -1.2 + fy, 1.15, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(-0.85, -1.2, 1.15, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
       }
     }
 
