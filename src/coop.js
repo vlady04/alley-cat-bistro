@@ -2,10 +2,17 @@ import { sfx } from './audio.js';
 import { dom, game } from './state.js';
 
 // =========================================================================
-// 2-PHONE CO-OP NETWORKING (LAZY-LOADED PEERJS • HOST = P1, GUEST = P2)
+// LOW-LATENCY 4-PLAYER-READY CO-OP NETWORKING (LAZY-LOADED PEERJS)
+// Active gameplay stays 2P (Host = P1 Ofelia, Guest = P2 Stella) until more cats are added.
+// Dual channels per guest:
+//   - "fast"   ({ reliable: false }): 30Hz INPUT_P2 & 25Hz STATE_SYNC with monotonic seq
+//   - "events" ({ reliable: true  }): lobby, START_SHIFT, RESTART_SHIFT, ACTION_P2, PING/PONG
 // =========================================================================
 const ROOM_PREFIX = 'acb-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const MAX_GUESTS = 3; // Up to 3 guests + 1 host = 4 total player slots
+const PING_INTERVAL_MS = 2000;
+const CONNECT_TIMEOUT_MS = 12000;
 const PEERJS_CDNS = [
   'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
   'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'
@@ -16,14 +23,26 @@ const ICE_CONFIG = {
     { urls: 'stun:stun1.l.google.com:19302' }
   ]
 };
-const CONNECT_TIMEOUT_MS = 12000;
 
 let initialized = false;
 let peerJsPromise = null;
 let peer = null;
-let conn = null;
 let connectTimer = null;
+let pingTimer = null;
 let createRetryCount = 0;
+
+// Host tracks up to MAX_GUESTS (3) peers in a Map:
+// peerId -> { peerId, slot, eventsConn, fastConn, helloReceived, input, lastInputSeq, pingMs }
+const guests = new Map();
+
+// Guest dual connections to Host
+let hostEventsConn = null;
+let hostFastConn = null;
+
+// Monotonic sequence counters for unreliable "fast" packets
+let syncSeq = 0;
+let lastSyncSeq = 0;
+let inputSeq = 0;
 
 let handlers = {
   onStartService: null,
@@ -34,16 +53,21 @@ let handlers = {
   onRestartShift: null,
   onRequestRestart: null,
   onDisconnect: null,
-  onRoleChange: null
+  onRoleChange: null,
+  onPingUpdate: null
 };
 
 export const coopSession = {
-  active: false,         // true when in an active co-op shift (PLAYING / SUMMARY)
+  active: false,         // true during an active co-op shift (PLAYING / SUMMARY)
   role: null,            // 'host' (P1 Ofelia) | 'guest' (P2 Stella) | null
+  slot: 0,               // 0 = Host (P1), 1..3 = Guest slots (P2..P4)
+  maxPlayers: 1 + MAX_GUESTS,
+  guestCount: 0,
   roomCode: '',
   status: 'IDLE',        // IDLE | CONNECTING | WAITING | CONNECTED | PLAYING | ERROR
   remoteConnected: false,
-  remoteInput: { mx: 0, my: 0 }
+  remoteInput: { mx: 0, my: 0 }, // slot 1 convenience mirror for 2P gameplay
+  pingMs: null
 };
 
 // Cached modal DOM refs (resolved on first open)
@@ -78,13 +102,36 @@ function setRoleBadge(role) {
     roleBadge.textContent = 'YOU ARE PLAYER 1 • OFELIA (CALICO)';
     roleBadge.className = 'coop-role-badge role-host';
   } else if (role === 'guest') {
-    roleBadge.textContent = 'YOU ARE PLAYER 2 • STELLA (BLACK CAT)';
+    const slotNum = (coopSession.slot || 1) + 1;
+    roleBadge.textContent = 'YOU ARE PLAYER ' + slotNum + ' • STELLA (BLACK CAT)';
     roleBadge.className = 'coop-role-badge role-guest';
   } else {
     roleBadge.textContent = '';
     roleBadge.className = 'coop-role-badge hidden';
   }
   if (handlers.onRoleChange) handlers.onRoleChange(role);
+}
+
+function notifyPing(ms) {
+  coopSession.pingMs = ms;
+  if (handlers.onPingUpdate) handlers.onPingUpdate(ms);
+}
+
+function countReadyGuests() {
+  let n = 0;
+  for (const g of guests.values()) {
+    if (g.helloReceived && g.eventsConn && g.eventsConn.open) n++;
+  }
+  return n;
+}
+
+function findAvailableSlot() {
+  const used = new Set();
+  for (const g of guests.values()) used.add(g.slot);
+  for (let slot = 1; slot <= MAX_GUESTS; slot++) {
+    if (!used.has(slot)) return slot;
+  }
+  return -1;
 }
 
 function updateStartButton() {
@@ -127,24 +174,70 @@ function clearConnectTimer() {
   }
 }
 
+function stopPingLoop() {
+  if (pingTimer) {
+    clearInterval(pingTimer);
+    pingTimer = null;
+  }
+}
+
+function startPingLoop() {
+  stopPingLoop();
+  const sendPingTick = () => {
+    const now = Math.round(performance.now());
+    if (coopSession.role === 'host') {
+      for (const g of guests.values()) {
+        if (g.eventsConn && g.eventsConn.open) {
+          sendOn(g.eventsConn, { type: 'PING', ts: now });
+        }
+      }
+    } else if (coopSession.role === 'guest' && hostEventsConn && hostEventsConn.open) {
+      sendOn(hostEventsConn, { type: 'PING', ts: now });
+    }
+  };
+  sendPingTick();
+  pingTimer = setInterval(sendPingTick, PING_INTERVAL_MS);
+}
+
+function sendOn(targetConn, payload) {
+  if (!targetConn || !targetConn.open) return false;
+  try {
+    targetConn.send(payload);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function destroyPeerAndConn() {
   clearConnectTimer();
-  if (conn) {
-    try { conn.close(); } catch (_) {}
-    conn = null;
+  stopPingLoop();
+
+  for (const g of guests.values()) {
+    if (g.eventsConn) { try { g.eventsConn.close(); } catch (_) {} }
+    if (g.fastConn) { try { g.fastConn.close(); } catch (_) {} }
   }
-  if (peer) {
-    try { peer.destroy(); } catch (_) {}
-    peer = null;
-  }
+  guests.clear();
+
+  if (hostEventsConn) { try { hostEventsConn.close(); } catch (_) {} hostEventsConn = null; }
+  if (hostFastConn) { try { hostFastConn.close(); } catch (_) {} hostFastConn = null; }
+
+  if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
+
+  syncSeq = 0;
+  lastSyncSeq = 0;
+  inputSeq = 0;
+  coopSession.guestCount = 0;
   coopSession.remoteConnected = false;
   coopSession.remoteInput = { mx: 0, my: 0 };
+  notifyPing(null);
 }
 
 export function disconnectCoop() {
   destroyPeerAndConn();
   coopSession.active = false;
   coopSession.role = null;
+  coopSession.slot = 0;
   coopSession.roomCode = '';
   coopSession.status = 'IDLE';
   if (els) {
@@ -191,49 +284,71 @@ function loadPeerJS() {
   return peerJsPromise;
 }
 
-function sendMsg(payload) {
-  if (!conn || !conn.open) return false;
-  try {
-    conn.send(payload);
-    return true;
-  } catch (_) {
-    return false;
-  }
+function getChannelKind(c) {
+  const lbl = c && (c.label || (c.metadata && c.metadata.channel));
+  return lbl === 'fast' ? 'fast' : 'events';
 }
 
-// Public network APIs called by src/main.js
+function broadcastEvents(payload) {
+  let sent = false;
+  for (const g of guests.values()) {
+    if (g.eventsConn && g.eventsConn.open) {
+      if (sendOn(g.eventsConn, payload)) sent = true;
+    }
+  }
+  return sent;
+}
+
+// =========================================================================
+// PUBLIC NETWORK APIs (CALLED BY src/main.js)
+// =========================================================================
 export function sendP2Input(mx, my) {
   if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return;
   const cmx = Math.max(-1, Math.min(1, Number(mx) || 0));
   const cmy = Math.max(-1, Math.min(1, Number(my) || 0));
-  sendMsg({ type: 'INPUT_P2', mx: Math.round(cmx * 100) / 100, my: Math.round(cmy * 100) / 100 });
+  inputSeq++;
+  const payload = {
+    type: 'INPUT_P2',
+    seq: inputSeq,
+    mx: Math.round(cmx * 100) / 100,
+    my: Math.round(cmy * 100) / 100
+  };
+  // Prefer unreliable low-latency "fast" channel; fall back to "events" while fast channel opens
+  if (!sendOn(hostFastConn, payload)) {
+    sendOn(hostEventsConn, payload);
+  }
 }
 
 export function sendP2Action(action) {
   if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return;
   if (action !== 'act' && action !== 'toss' && action !== 'dash') return;
-  sendMsg({ type: 'ACTION_P2', action });
+  sendOn(hostEventsConn, { type: 'ACTION_P2', action });
 }
 
 export function sendP2TossTarget(tx, ty) {
   if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return;
-  sendMsg({ type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) });
+  sendOn(hostEventsConn, { type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) });
 }
-
-let syncSeq = 0;
-let lastSyncSeq = 0;
 
 export function sendStateSync(state) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return;
   syncSeq++;
-  sendMsg({ type: 'STATE_SYNC', seq: syncSeq, state });
+  const payload = { type: 'STATE_SYNC', seq: syncSeq, state };
+  for (const g of guests.values()) {
+    if (!g.helloReceived) continue;
+    // Prefer unreliable low-latency "fast" channel; fall back to "events" while fast channel opens
+    if (!sendOn(g.fastConn, payload)) {
+      sendOn(g.eventsConn, payload);
+    }
+  }
 }
 
 export function sendStartGame(levelIdx) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return false;
   syncSeq = 0;
   lastSyncSeq = 0;
-  return sendMsg({ type: 'START_GAME', levelIdx });
+  for (const g of guests.values()) g.lastInputSeq = 0;
+  return broadcastEvents({ type: 'START_SHIFT', levelIdx });
 }
 
 export function sendRestartShift(levelIdx) {
@@ -243,85 +358,205 @@ export function sendRestartShift(levelIdx) {
   coopSession.active = true;
   coopSession.status = 'PLAYING';
   coopSession.remoteInput = { mx: 0, my: 0 };
-  return sendMsg({ type: 'RESTART_SHIFT', levelIdx });
+  for (const g of guests.values()) {
+    g.lastInputSeq = 0;
+    g.input = { mx: 0, my: 0 };
+  }
+  return broadcastEvents({ type: 'RESTART_SHIFT', levelIdx });
 }
 
 export function sendRequestRestart(levelIdx) {
   if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return false;
-  return sendMsg({ type: 'REQUEST_RESTART', levelIdx });
+  return sendOn(hostEventsConn, { type: 'REQUEST_RESTART', levelIdx });
 }
 
 export function sendGameOver(payload) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return;
-  sendMsg({ type: 'GAME_OVER', ...payload });
+  broadcastEvents({ type: 'GAME_OVER', ...payload });
 }
 
-export function getRemoteInput() {
+export function getRemoteInput(slot = 1) {
+  for (const g of guests.values()) {
+    if (g.slot === slot) return g.input;
+  }
   return coopSession.remoteInput;
 }
 
+export function getConnectedGuestCount() {
+  return countReadyGuests();
+}
+
 // =========================================================================
-// HOST FLOW (ALWAYS PLAYER 1: OFELIA)
+// HOST FLOW (ALWAYS PLAYER 1: OFELIA, UP TO 3 GUESTS IN guests Map)
 // =========================================================================
-function bindHostConnection(incoming) {
-  // Strictly allow only one Player 2
-  if (conn && conn.open && incoming !== conn) {
-    incoming.on('open', () => {
-      try { incoming.send({ type: 'ROOM_FULL' }); } catch (_) {}
-      setTimeout(() => { try { incoming.close(); } catch (_) {} }, 100);
-    });
+function syncHostSessionMeta() {
+  const ready = countReadyGuests();
+  coopSession.guestCount = ready;
+  coopSession.remoteConnected = ready > 0;
+  if (ready === 0) {
+    coopSession.remoteInput = { mx: 0, my: 0 };
+    notifyPing(null);
+  }
+  updateStartButton();
+}
+
+function handleGuestDisconnect(guest) {
+  if (!guests.has(guest.peerId)) return;
+  if (guest.eventsConn) { try { guest.eventsConn.close(); } catch (_) {} guest.eventsConn = null; }
+  if (guest.fastConn) { try { guest.fastConn.close(); } catch (_) {} guest.fastConn = null; }
+  guests.delete(guest.peerId);
+
+  const wasPlaying = coopSession.status === 'PLAYING';
+  const prevSlot = guest.slot;
+  syncHostSessionMeta();
+
+  if (coopSession.guestCount === 0) {
+    stopPingLoop();
+    if (wasPlaying && handlers.onDisconnect) {
+      handlers.onDisconnect('Player ' + (prevSlot + 1) + ' disconnected.');
+    }
+    coopSession.status = 'WAITING';
+    setStatus('Player ' + (prevSlot + 1) + ' disconnected. Waiting for Player 2...', 'waiting');
+  } else if (wasPlaying && handlers.onDisconnect) {
+    handlers.onDisconnect('Player ' + (prevSlot + 1) + ' disconnected.');
+  }
+}
+
+function handleHostIncomingMessage(guest, channelKind, msg) {
+  if (!msg || typeof msg !== 'object') return;
+
+  if (channelKind === 'fast') {
+    if (msg.type === 'INPUT_P2') {
+      if (typeof msg.seq === 'number') {
+        if (msg.seq <= guest.lastInputSeq) return; // Drop out-of-order fast packet immediately
+        guest.lastInputSeq = msg.seq;
+      }
+      const mx = Math.max(-1, Math.min(1, Number(msg.mx) || 0));
+      const my = Math.max(-1, Math.min(1, Number(msg.my) || 0));
+      guest.input.mx = mx;
+      guest.input.my = my;
+      if (guest.slot === 1) {
+        coopSession.remoteInput.mx = mx;
+        coopSession.remoteInput.my = my;
+      }
+    }
     return;
   }
 
-  conn = incoming;
-  setStatus('Player 2 joining...', 'waiting');
-
-  conn.on('data', (msg) => {
-    if (!msg || typeof msg !== 'object') return;
-    if (msg.type === 'HELLO_P2') {
-      coopSession.remoteConnected = true;
-      coopSession.status = 'CONNECTED';
-      setStatus('Player 2 Connected! Tap START CO-OP when ready.', 'connected');
-      updateStartButton();
-      sendMsg({ type: 'HELLO_P1', levelIdx: game.selectedLevelIdx });
-      sfx.playCatch();
-    } else if (msg.type === 'INPUT_P2') {
-      coopSession.remoteInput.mx = Math.max(-1, Math.min(1, Number(msg.mx) || 0));
-      coopSession.remoteInput.my = Math.max(-1, Math.min(1, Number(msg.my) || 0));
-    } else if (msg.type === 'ACTION_P2') {
-      if (handlers.onRemoteAction && (msg.action === 'act' || msg.action === 'toss' || msg.action === 'dash')) {
-        handlers.onRemoteAction(msg.action);
-      }
-    } else if (msg.type === 'TOSS_TARGET_P2') {
-      if (handlers.onRemoteTossTarget && Number.isFinite(msg.tx) && Number.isFinite(msg.ty)) {
-        handlers.onRemoteTossTarget(msg.tx, msg.ty);
-      }
-    } else if (msg.type === 'REQUEST_RESTART') {
-      if (handlers.onRequestRestart) {
-        handlers.onRequestRestart(Number(msg.levelIdx));
-      }
+  // Reliable "events" channel
+  if (msg.type === 'HELLO_P2') {
+    guest.helloReceived = true;
+    coopSession.status = 'CONNECTED';
+    syncHostSessionMeta();
+    sendOn(guest.eventsConn, {
+      type: 'HELLO_P1',
+      slot: guest.slot,
+      levelIdx: game.selectedLevelIdx,
+      playerCount: 1 + coopSession.guestCount
+    });
+    setStatus('Player ' + (guest.slot + 1) + ' Connected! Tap START CO-OP when ready.', 'connected');
+    startPingLoop();
+    sfx.playCatch();
+  } else if (msg.type === 'INPUT_P2') {
+    // Fallback if fast channel isn't open yet
+    if (typeof msg.seq === 'number') {
+      if (msg.seq <= guest.lastInputSeq) return;
+      guest.lastInputSeq = msg.seq;
     }
-  });
-
-  const handleClose = () => {
-    if (conn !== incoming) return;
-    conn = null;
-    coopSession.remoteConnected = false;
-    coopSession.remoteInput = { mx: 0, my: 0 };
-    if (coopSession.status === 'PLAYING') {
-      if (handlers.onDisconnect) handlers.onDisconnect('Player 2 disconnected.');
+    const mx = Math.max(-1, Math.min(1, Number(msg.mx) || 0));
+    const my = Math.max(-1, Math.min(1, Number(msg.my) || 0));
+    guest.input.mx = mx;
+    guest.input.my = my;
+    if (guest.slot === 1) {
+      coopSession.remoteInput.mx = mx;
+      coopSession.remoteInput.my = my;
     }
-    coopSession.status = 'WAITING';
-    setStatus('Player 2 disconnected. Waiting for Player 2...', 'waiting');
-    updateStartButton();
+  } else if (msg.type === 'ACTION_P2') {
+    if (handlers.onRemoteAction && (msg.action === 'act' || msg.action === 'toss' || msg.action === 'dash')) {
+      handlers.onRemoteAction(msg.action, guest.slot);
+    }
+  } else if (msg.type === 'TOSS_TARGET_P2') {
+    if (handlers.onRemoteTossTarget && Number.isFinite(msg.tx) && Number.isFinite(msg.ty)) {
+      handlers.onRemoteTossTarget(msg.tx, msg.ty, guest.slot);
+    }
+  } else if (msg.type === 'REQUEST_RESTART') {
+    if (handlers.onRequestRestart) {
+      handlers.onRequestRestart(Number(msg.levelIdx), guest.slot);
+    }
+  } else if (msg.type === 'PING') {
+    sendOn(guest.eventsConn, { type: 'PONG', ts: msg.ts });
+  } else if (msg.type === 'PONG' && typeof msg.ts === 'number') {
+    const rtt = Math.max(0, Math.round(performance.now() - msg.ts));
+    guest.pingMs = rtt;
+    if (guest.slot === 1 || coopSession.pingMs === null) notifyPing(rtt);
+  }
+}
+
+function bindHostConnection(incoming) {
+  const peerId = incoming.peer;
+  const channelKind = getChannelKind(incoming);
+
+  let guest = guests.get(peerId);
+  if (!guest) {
+    if (guests.size >= MAX_GUESTS) {
+      incoming.on('open', () => {
+        sendOn(incoming, { type: 'ROOM_FULL' });
+        setTimeout(() => { try { incoming.close(); } catch (_) {} }, 100);
+      });
+      return;
+    }
+    const slot = findAvailableSlot();
+    if (slot === -1) {
+      incoming.on('open', () => {
+        sendOn(incoming, { type: 'ROOM_FULL' });
+        setTimeout(() => { try { incoming.close(); } catch (_) {} }, 100);
+      });
+      return;
+    }
+    guest = {
+      peerId,
+      slot,
+      eventsConn: null,
+      fastConn: null,
+      helloReceived: false,
+      input: { mx: 0, my: 0 },
+      lastInputSeq: 0,
+      pingMs: null
+    };
+    guests.set(peerId, guest);
+    setStatus('Player ' + (slot + 1) + ' joining...', 'waiting');
+  }
+
+  if (channelKind === 'fast') {
+    if (guest.fastConn && guest.fastConn !== incoming) {
+      try { guest.fastConn.close(); } catch (_) {}
+    }
+    guest.fastConn = incoming;
+  } else {
+    if (guest.eventsConn && guest.eventsConn !== incoming) {
+      try { guest.eventsConn.close(); } catch (_) {}
+    }
+    guest.eventsConn = incoming;
+  }
+
+  incoming.on('data', (msg) => handleHostIncomingMessage(guest, channelKind, msg));
+
+  const onClose = () => {
+    if (channelKind === 'fast') {
+      if (guest.fastConn === incoming) guest.fastConn = null;
+      if (!guest.eventsConn) handleGuestDisconnect(guest);
+    } else {
+      if (guest.eventsConn === incoming) handleGuestDisconnect(guest);
+    }
   };
-  conn.on('close', handleClose);
-  conn.on('error', handleClose);
+  incoming.on('close', onClose);
+  incoming.on('error', onClose);
 }
 
 async function createRoom(forcedCode) {
   destroyPeerAndConn();
   coopSession.role = 'host';
+  coopSession.slot = 0;
   coopSession.active = false;
   coopSession.status = 'CONNECTING';
   coopSession.remoteConnected = false;
@@ -386,8 +621,68 @@ async function createRoom(forcedCode) {
 }
 
 // =========================================================================
-// GUEST FLOW (ALWAYS PLAYER 2: STELLA — NEVER FALLS BACK TO P1)
+// GUEST FLOW (ALWAYS PLAYER 2+: STELLA — DUAL CHANNELS, NEVER FALLS BACK TO P1)
 // =========================================================================
+function handleGuestFastMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'STATE_SYNC') {
+    if (typeof msg.seq === 'number') {
+      if (msg.seq <= lastSyncSeq) return; // Drop out-of-order fast packet immediately
+      lastSyncSeq = msg.seq;
+    }
+    if (handlers.onStateSync) handlers.onStateSync(msg.state);
+  }
+}
+
+function handleGuestEventMessage(msg, code) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'HELLO_P1') {
+    coopSession.remoteConnected = true;
+    if (typeof msg.slot === 'number' && msg.slot >= 1) {
+      coopSession.slot = msg.slot;
+      setRoleBadge('guest');
+    }
+    setStatus('Connected as Player 2 (Stella) — Waiting for Host to start...', 'connected');
+  } else if (msg.type === 'ROOM_FULL') {
+    clearConnectTimer();
+    coopSession.status = 'ERROR';
+    setStatus('Room ' + code + ' is full (4/4 players).', 'error');
+    destroyPeerAndConn();
+  } else if (msg.type === 'START_SHIFT' || msg.type === 'START_GAME') {
+    lastSyncSeq = 0;
+    inputSeq = 0;
+    coopSession.active = true;
+    coopSession.status = 'PLAYING';
+    dom.coopOverlay.classList.add('hidden');
+    if (handlers.onStartService) {
+      handlers.onStartService(Number(msg.levelIdx) || 0, { role: 'guest' });
+    }
+  } else if (msg.type === 'RESTART_SHIFT') {
+    lastSyncSeq = 0;
+    inputSeq = 0;
+    coopSession.active = true;
+    coopSession.role = 'guest';
+    coopSession.status = 'PLAYING';
+    dom.coopOverlay.classList.add('hidden');
+    const nextIdx = Number.isFinite(Number(msg.levelIdx)) ? Number(msg.levelIdx) : game.selectedLevelIdx;
+    if (handlers.onRestartShift) {
+      handlers.onRestartShift(nextIdx);
+    } else if (handlers.onStartService) {
+      handlers.onStartService(nextIdx, { role: 'guest' });
+    }
+  } else if (msg.type === 'STATE_SYNC') {
+    // Fallback if received on events channel before fast channel finishes opening
+    handleGuestFastMessage(msg);
+  } else if (msg.type === 'GAME_OVER') {
+    if (handlers.onGameOver) handlers.onGameOver(msg);
+  } else if (msg.type === 'PING') {
+    sendOn(hostEventsConn, { type: 'PONG', ts: msg.ts });
+  } else if (msg.type === 'PONG' && typeof msg.ts === 'number') {
+    const rtt = Math.max(0, Math.round(performance.now() - msg.ts));
+    notifyPing(rtt);
+  }
+}
+
 async function joinRoom() {
   const { inputCode, codeDisplay } = getEls();
   const code = normalizeCode(inputCode.value);
@@ -401,6 +696,7 @@ async function joinRoom() {
 
   destroyPeerAndConn();
   coopSession.role = 'guest';
+  coopSession.slot = 1;
   coopSession.active = false;
   coopSession.roomCode = code;
   coopSession.status = 'CONNECTING';
@@ -442,78 +738,67 @@ async function joinRoom() {
 
   peer.on('open', () => {
     if (coopSession.role !== 'guest') return;
-    const outgoing = peer.connect(ROOM_PREFIX + code, { reliable: true, serialization: 'json' });
-    conn = outgoing;
+    const hostId = ROOM_PREFIX + code;
 
-    outgoing.on('open', () => {
-      if (conn !== outgoing) return;
+    // Channel 1: Reliable ordered control/events channel
+    const evConn = peer.connect(hostId, {
+      label: 'events',
+      reliable: true,
+      serialization: 'json',
+      metadata: { channel: 'events' }
+    });
+    hostEventsConn = evConn;
+
+    // Channel 2: Unreliable low-latency fast state/input channel
+    const faConn = peer.connect(hostId, {
+      label: 'fast',
+      reliable: false,
+      serialization: 'json',
+      metadata: { channel: 'fast' }
+    });
+    hostFastConn = faConn;
+
+    evConn.on('open', () => {
+      if (hostEventsConn !== evConn) return;
       clearConnectTimer();
       coopSession.remoteConnected = true;
       coopSession.status = 'CONNECTED';
       setStatus('Connected as Player 2 (Stella) — Waiting for Host to start...', 'connected');
-      outgoing.send({ type: 'HELLO_P2' });
+      sendOn(evConn, { type: 'HELLO_P2' });
+      startPingLoop();
       sfx.playCatch();
     });
 
-    outgoing.on('data', (msg) => {
-      if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'HELLO_P1') {
-        coopSession.remoteConnected = true;
-        setStatus('Connected as Player 2 (Stella) — Waiting for Host to start...', 'connected');
-      } else if (msg.type === 'ROOM_FULL') {
-        clearConnectTimer();
-        coopSession.status = 'ERROR';
-        setStatus('Room ' + code + ' is full (Player 2 already connected).', 'error');
-        destroyPeerAndConn();
-      } else if (msg.type === 'START_GAME') {
-        lastSyncSeq = 0;
-        coopSession.active = true;
-        coopSession.status = 'PLAYING';
-        dom.coopOverlay.classList.add('hidden');
-        if (handlers.onStartService) {
-          handlers.onStartService(Number(msg.levelIdx) || 0, { role: 'guest' });
-        }
-      } else if (msg.type === 'RESTART_SHIFT') {
-        lastSyncSeq = 0;
-        coopSession.active = true;
-        coopSession.role = 'guest';
-        coopSession.status = 'PLAYING';
-        dom.coopOverlay.classList.add('hidden');
-        const nextIdx = Number.isFinite(Number(msg.levelIdx)) ? Number(msg.levelIdx) : game.selectedLevelIdx;
-        if (handlers.onRestartShift) {
-          handlers.onRestartShift(nextIdx);
-        } else if (handlers.onStartService) {
-          handlers.onStartService(nextIdx, { role: 'guest' });
-        }
-      } else if (msg.type === 'STATE_SYNC') {
-        if (typeof msg.seq === 'number') {
-          if (msg.seq <= lastSyncSeq) return;
-          lastSyncSeq = msg.seq;
-        }
-        if (handlers.onStateSync) handlers.onStateSync(msg.state);
-      } else if (msg.type === 'GAME_OVER') {
-        if (handlers.onGameOver) handlers.onGameOver(msg);
-      }
-    });
+    evConn.on('data', (msg) => handleGuestEventMessage(msg, code));
+    faConn.on('data', (msg) => handleGuestFastMessage(msg));
 
     const handleClose = () => {
-      if (conn !== outgoing) return;
+      if (hostEventsConn !== evConn) return;
       clearConnectTimer();
-      conn = null;
+      stopPingLoop();
+      hostEventsConn = null;
+      if (hostFastConn) { try { hostFastConn.close(); } catch (_) {} hostFastConn = null; }
       const wasPlaying = coopSession.status === 'PLAYING';
       coopSession.remoteConnected = false;
       coopSession.active = false;
       coopSession.status = 'ERROR';
+      notifyPing(null);
       setStatus('Disconnected from Host.', 'error');
       if (wasPlaying && handlers.onDisconnect) {
         handlers.onDisconnect('Disconnected from Host.');
       }
     };
-    outgoing.on('close', handleClose);
-    outgoing.on('error', (err) => {
+    evConn.on('close', handleClose);
+    evConn.on('error', (err) => {
       clearConnectTimer();
       coopSession.status = 'ERROR';
       setStatus('Connection error: ' + (err && err.message ? err.message : 'Unable to reach Host.'), 'error');
+    });
+    faConn.on('close', () => {
+      if (hostFastConn === faConn) hostFastConn = null;
+    });
+    faConn.on('error', () => {
+      if (hostFastConn === faConn) hostFastConn = null;
     });
   });
 

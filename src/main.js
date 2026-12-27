@@ -29,6 +29,8 @@ import {
 // =========================================================================
 // LAZY-LOADED 2-PHONE CO-OP BRIDGE (NULL IN OFFLINE SOLO MODE)
 // =========================================================================
+const COOP_SYNC_INTERVAL = 1 / 25;   // 25Hz Host lean snapshots
+const COOP_INPUT_INTERVAL = 1 / 30;  // 30Hz Guest inputs
 let coopMod = null;
 let coopRole = null; // 'host' (P1 Ofelia) | 'guest' (P2 Stella) | null
 let coopSyncAccum = 0;
@@ -38,6 +40,7 @@ let guestPrevScore = 0;
 let guestPrevServed = 0;
 let guestPrevBanner = '';
 let guestTargetChefs = null;
+let guestReconcilePos = null; // { x, y } soft pull target for Guest's predicted chef (6–48px drift)
 let guestTargetRoomba = null;
 let guestTargetRaccoon = null;
 let nextTossId = 1;
@@ -57,12 +60,43 @@ function isCoopRemoteConnected() {
   return Boolean(coopMod && coopMod.coopSession && coopMod.coopSession.remoteConnected);
 }
 
+function updateCoopPingBadge(ms) {
+  let el = document.getElementById('hud-ping');
+  if (!el) {
+    if (typeof ms !== 'number') return;
+    const btnCoop = document.getElementById('btn-coop');
+    if (!btnCoop || !btnCoop.parentElement) return;
+    el = document.createElement('div');
+    el.id = 'hud-ping';
+    el.className = 'hud-pill static';
+    el.style.cssText = 'font-size:9.5px;padding:1px 5px;height:22px;min-width:38px;justify-content:center;border-radius:6px;letter-spacing:0.2px;';
+    btnCoop.parentElement.insertBefore(el, btnCoop);
+  }
+  if (!coopRole || typeof ms !== 'number' || !Number.isFinite(ms)) {
+    el.style.display = 'none';
+    return;
+  }
+  el.style.display = 'flex';
+  el.textContent = ms + 'ms';
+  if (ms < 65) {
+    el.style.color = '#86efac';
+    el.style.borderColor = 'rgba(74, 222, 128, 0.55)';
+  } else if (ms <= 130) {
+    el.style.color = '#fde68a';
+    el.style.borderColor = 'rgba(251, 191, 36, 0.55)';
+  } else {
+    el.style.color = '#fda4af';
+    el.style.borderColor = 'rgba(244, 63, 94, 0.6)';
+  }
+}
+
 function updateCoopHudBadge() {
   const btn = document.getElementById('btn-coop');
   if (!btn) return;
   if (coopRole === 'host') btn.textContent = '📱 P1';
   else if (coopRole === 'guest') btn.textContent = '📱 P2';
   else btn.textContent = '📱 2P';
+  if (!coopRole) updateCoopPingBadge(null);
 }
 
 // =========================================================================
@@ -184,6 +218,7 @@ function startService(lvlIdx, opts) {
   guestPrevServed = 0;
   guestPrevBanner = '';
   guestTargetChefs = null;
+  guestReconcilePos = null;
   guestTargetRoomba = null;
   guestTargetRaccoon = null;
   nextTossId = 1;
@@ -310,55 +345,54 @@ function endService() {
 function buildCoopSnapshot() {
   const r1 = (n) => Math.round((n || 0) * 10) / 10;
   const r2 = (n) => Math.round((n || 0) * 100) / 100;
+  // Compact lean snapshot: excludes particles, stars, clouds & static station layouts.
+  // All spatial coordinates rounded to 1 decimal place.
+  const activeStations = [];
+  for (const st of game.stations) {
+    if (st.item || st.progress > 0 || st.burnProgress > 0 || st.stackCount > 0) {
+      activeStations.push([st.id, st.item, r2(st.progress), r2(st.burnProgress), st.stackCount]);
+    }
+  }
   return {
-    t: r2(game.shiftTimer),
+    t: r1(game.shiftTimer),
     sc: game.score,
     sv: game.ordersServed,
     sk: game.streak,
     bs: game.bestStreak,
-    fv: r2(game.feverTimer),
-    sh: r2(game.screenShake),
-    bb: [r2(game.bellBounce[0]), r2(game.bellBounce[1])],
-    o: game.orders.map(o => ({
-      id: o.id, r: o.recipeId, v: o.vip ? 1 : 0, tl: r1(o.timeLeft), mt: r1(o.maxTime)
-    })),
+    fv: r1(game.feverTimer),
+    sh: r1(game.screenShake),
+    bb: [r1(game.bellBounce[0]), r1(game.bellBounce[1])],
+    o: game.orders.map(o => [o.id, o.recipeId, o.vip ? 1 : 0, r1(o.timeLeft), r1(o.maxTime)]),
     c: game.chefs.map(c => ({
       x: r1(c.x), y: r1(c.y), vx: r1(c.vx), vy: r1(c.vy),
       fx: r2(c.facingX), fy: r2(c.facingY), h: c.held,
-      dt: r2(c.dashTimer), wt: r2(c.workTimer), wp: r2(c.walkPhase),
+      dt: r2(c.dashTimer), wt: r2(c.workTimer), wp: r1(c.walkPhase),
       bl: c.blinking ? 1 : 0, sx: r2(c.scaleX), sy: r2(c.scaleY),
       hy: r1(c.hopY), tl: r2(c.tilt || 0)
     })),
-    s: game.stations.map(st => ({
-      id: st.id, it: st.item, p: r2(st.progress), bp: r2(st.burnProgress), sc: st.stackCount
-    })),
-    rm: {
-      x: r1(roomba.x), y: r1(roomba.y), a: r2(roomba.angle), sp: r2(roomba.spin),
-      it: roomba.item, m: roomba.mode, tt: r2(roomba.turboTimer), lb: r2(roomba.ledBlink)
-    },
-    w: {
-      m: weather.mode, tm: r1(weather.timer), wd: weather.windDir,
-      wx: Math.round(weather.windX), wy: Math.round(weather.windY)
-    },
-    rc: raccoon.active ? {
-      a: 1, ph: raccoon.phase, x: r1(raccoon.x), y: r1(raccoon.y), fx: raccoon.facingX,
-      it: raccoon.stolenItem, st: r2(raccoon.stealTimer), sd: r2(raccoon.stealDuration),
-      hz: r1(raccoon.hopZ), at: r2(raccoon.animT)
-    } : null,
-    ls: laser.active ? {
-      x: r1(laser.x), y: r1(laser.y), tr: laser.trail.map(pt => [Math.round(pt.x), Math.round(pt.y)])
-    } : null,
-    kt: kitten.active ? { x: r1(kitten.x), y: r1(kitten.y), id: kitten.stationId } : null,
-    ti: game.tossedItems.map(it => ({
-      id: it.id || 0,
-      it: it.item, x: r1(it.x), y: r1(it.y), z: r1(it.z), a: r2(it.angle || 0),
-      o: it.ownerIdx, vx: r1(it.vx || 0), vy: r1(it.vy || 0), vz: r1(it.vz || 0),
-      sv: r1(it.spinVel !== undefined ? it.spinVel : 10)
-    })),
-    fi: game.floorItems.map(f => ({ it: f.item, x: r1(f.x), y: r1(f.y), z: r1(f.z) })),
-    sp: game.spills.map(sp => [Math.round(sp.x), Math.round(sp.y)]),
+    s: activeStations,
+    rm: [
+      r1(roomba.x), r1(roomba.y), r2(roomba.angle), r1(roomba.spin),
+      roomba.item, roomba.mode, r1(roomba.turboTimer), r2(roomba.ledBlink)
+    ],
+    w: [weather.mode, r1(weather.timer), weather.windDir, Math.round(weather.windX), Math.round(weather.windY)],
+    rc: raccoon.active ? [
+      raccoon.phase, r1(raccoon.x), r1(raccoon.y), raccoon.facingX,
+      raccoon.stolenItem, r2(raccoon.stealTimer), r2(raccoon.stealDuration),
+      r1(raccoon.hopZ), r1(raccoon.animT)
+    ] : null,
+    ls: laser.active ? [r1(laser.x), r1(laser.y), laser.trail.map(pt => [r1(pt.x), r1(pt.y)])] : null,
+    kt: kitten.active ? [r1(kitten.x), r1(kitten.y), kitten.stationId] : null,
+    ti: game.tossedItems.map(it => [
+      it.id || 0, it.item, r1(it.x), r1(it.y), r1(it.z),
+      r2(it.angle || 0), it.ownerIdx,
+      r1(it.vx || 0), r1(it.vy || 0), r1(it.vz || 0),
+      r1(it.spinVel !== undefined ? it.spinVel : 10)
+    ]),
+    fi: game.floorItems.map(f => [f.item, r1(f.x), r1(f.y), r1(f.z)]),
+    sp: game.spills.map(sp => [r1(sp.x), r1(sp.y)]),
     pv: patrons.map(p => p.variant),
-    bn: game.bannerTimer > 0 ? { ic: dom.eventIcon.textContent, tx: dom.eventText.textContent } : null
+    bn: game.bannerTimer > 0 ? [dom.eventIcon.textContent, dom.eventText.textContent] : null
   };
 }
 
@@ -386,10 +420,10 @@ function applyCoopSnapshot(snap) {
   game.screenShake = Math.max(game.screenShake, snap.sh || 0);
   if (snap.bb) { game.bellBounce[0] = snap.bb[0]; game.bellBounce[1] = snap.bb[1]; }
 
-  if (snap.bn && snap.bn.tx) {
-    if (snap.bn.tx !== guestPrevBanner) {
-      guestPrevBanner = snap.bn.tx;
-      showBanner(snap.bn.ic || '✨', snap.bn.tx, 2.8);
+  if (snap.bn && snap.bn[1]) {
+    if (snap.bn[1] !== guestPrevBanner) {
+      guestPrevBanner = snap.bn[1];
+      showBanner(snap.bn[0] || '✨', snap.bn[1], 2.8);
     }
   } else {
     guestPrevBanner = '';
@@ -398,81 +432,126 @@ function applyCoopSnapshot(snap) {
   // Orders DOM: rebuild only when order IDs/VIP flags change
   const prevSig = game.orders.map(o => o.id + ':' + (o.vip ? 1 : 0)).join(',');
   const nextOrders = (snap.o || []).map(o => ({
-    id: o.id, recipeId: o.r, vip: Boolean(o.v), timeLeft: o.tl, maxTime: o.mt
+    id: o[0], recipeId: o[1], vip: Boolean(o[2]), timeLeft: o[3], maxTime: o[4]
   }));
   const nextSig = nextOrders.map(o => o.id + ':' + (o.vip ? 1 : 0)).join(',');
   game.orders = nextOrders;
   if (prevSig !== nextSig) renderOrdersDOM();
   else updateOrderBarsDOM();
 
-  // Chefs (store target pos for smooth frame interpolation)
-  if (snap.c && snap.c.length === 2) {
+  // Chefs:
+  //   - Remote chefs (idx !== 1): smooth interpolation target
+  //   - Local predicted chef (idx === 1): soft reconciliation (<6px ignore, 6–48px lerp, >48px snap)
+  if (snap.c && snap.c.length >= 2) {
+    const localMv = getLocalMoveVector();
+    const localMoving = Math.hypot(localMv.x, localMv.y) > 0.12;
     guestTargetChefs = snap.c.map(c => ({ x: c.x, y: c.y }));
-    snap.c.forEach((sc, i) => {
+
+    for (let i = 0; i < snap.c.length; i++) {
+      const sc = snap.c[i];
       const c = game.chefs[i];
-      if (!c) return;
-      if (Math.hypot(sc.x - c.x, sc.y - c.y) > 95) {
-        c.x = sc.x; c.y = sc.y;
+      if (!c) continue;
+
+      if (i === 1) {
+        // Local Guest prediction reconciliation
+        const drift = Math.hypot(sc.x - c.x, sc.y - c.y);
+        if (drift > 48) {
+          c.x = sc.x;
+          c.y = sc.y;
+          c.vx = sc.vx;
+          c.vy = sc.vy;
+          guestReconcilePos = null;
+        } else if (drift >= 6) {
+          guestReconcilePos = { x: sc.x, y: sc.y };
+        } else {
+          guestReconcilePos = null;
+        }
+        // Authoritative inventory/work state; preserve local facing/walk/dash feel while steering
+        c.held = sc.h;
+        c.workTimer = sc.wt;
+        c.blinking = Boolean(sc.bl);
+        if (!localMoving) {
+          c.facingX = sc.fx;
+          c.facingY = sc.fy;
+          c.walkPhase = sc.wp;
+          c.hopY = sc.hy;
+          c.tilt = sc.tl;
+        }
+        if (c.dashTimer <= 0 && sc.dt > 0) c.dashTimer = sc.dt;
+      } else {
+        // Remote chef (Host P1 Ofelia): smooth interpolation
+        if (Math.hypot(sc.x - c.x, sc.y - c.y) > 110) {
+          c.x = sc.x; c.y = sc.y;
+        }
+        c.vx = sc.vx; c.vy = sc.vy;
+        c.facingX = sc.fx; c.facingY = sc.fy;
+        c.held = sc.h;
+        c.dashTimer = sc.dt; c.workTimer = sc.wt; c.walkPhase = sc.wp;
+        c.blinking = Boolean(sc.bl);
+        c.scaleX = sc.sx; c.scaleY = sc.sy;
+        c.hopY = sc.hy; c.tilt = sc.tl;
       }
-      c.vx = sc.vx; c.vy = sc.vy;
-      c.facingX = sc.fx; c.facingY = sc.fy;
-      c.held = sc.h;
-      c.dashTimer = sc.dt; c.workTimer = sc.wt; c.walkPhase = sc.wp;
-      c.blinking = Boolean(sc.bl);
-      c.scaleX = sc.sx; c.scaleY = sc.sy;
-      c.hopY = sc.hy; c.tilt = sc.tl;
-    });
+    }
   }
 
-  // Stations
+  // Stations (compact stateful list; omitted stations reset to empty for packet-loss safety)
   if (snap.s) {
-    const byId = new Map(game.stations.map(st => [st.id, st]));
-    for (const ss of snap.s) {
-      const st = byId.get(ss.id);
-      if (!st) continue;
-      st.item = ss.it;
-      st.progress = ss.p;
-      st.burnProgress = ss.bp;
-      st.stackCount = ss.sc;
+    const byId = new Map();
+    for (const st of snap.s) byId.set(st[0], st);
+    for (const st of game.stations) {
+      const ss = byId.get(st.id);
+      if (ss) {
+        st.item = ss[1];
+        st.progress = ss[2];
+        st.burnProgress = ss[3];
+        st.stackCount = ss[4];
+      } else {
+        st.item = null;
+        st.progress = 0;
+        st.burnProgress = 0;
+        st.stackCount = 0;
+      }
     }
   }
 
   // Roomba
   if (snap.rm) {
-    guestTargetRoomba = { x: snap.rm.x, y: snap.rm.y, a: snap.rm.a };
-    if (Math.hypot(snap.rm.x - roomba.x, snap.rm.y - roomba.y) > 110) {
-      roomba.x = snap.rm.x; roomba.y = snap.rm.y; roomba.angle = snap.rm.a;
+    const rm = snap.rm;
+    guestTargetRoomba = { x: rm[0], y: rm[1], a: rm[2] };
+    if (Math.hypot(rm[0] - roomba.x, rm[1] - roomba.y) > 110) {
+      roomba.x = rm[0]; roomba.y = rm[1]; roomba.angle = rm[2];
     }
-    roomba.spin = snap.rm.sp;
-    roomba.item = snap.rm.it;
-    roomba.mode = snap.rm.m;
-    roomba.turboTimer = snap.rm.tt;
-    roomba.ledBlink = snap.rm.lb;
+    roomba.spin = rm[3];
+    roomba.item = rm[4];
+    roomba.mode = rm[5];
+    roomba.turboTimer = rm[6];
+    roomba.ledBlink = rm[7];
   }
 
   // Weather
   if (snap.w) {
-    weather.mode = snap.w.m;
-    weather.timer = snap.w.tm;
-    weather.windDir = snap.w.wd;
-    weather.windX = snap.w.wx;
-    weather.windY = snap.w.wy;
+    weather.mode = snap.w[0];
+    weather.timer = snap.w[1];
+    weather.windDir = snap.w[2];
+    weather.windX = snap.w[3];
+    weather.windY = snap.w[4];
   }
 
   // Raccoon (smooth lerp on Guest)
-  if (snap.rc && snap.rc.a) {
+  if (snap.rc) {
+    const rc = snap.rc;
     const wasActive = raccoon.active;
     raccoon.active = true;
-    raccoon.phase = snap.rc.ph;
-    guestTargetRaccoon = { x: snap.rc.x, y: snap.rc.y, hz: snap.rc.hz };
-    if (!wasActive || Math.hypot(snap.rc.x - raccoon.x, snap.rc.y - raccoon.y) > 110) {
-      raccoon.x = snap.rc.x; raccoon.y = snap.rc.y; raccoon.hopZ = snap.rc.hz;
+    raccoon.phase = rc[0];
+    guestTargetRaccoon = { x: rc[1], y: rc[2], hz: rc[7] };
+    if (!wasActive || Math.hypot(rc[1] - raccoon.x, rc[2] - raccoon.y) > 110) {
+      raccoon.x = rc[1]; raccoon.y = rc[2]; raccoon.hopZ = rc[7];
     }
-    raccoon.facingX = snap.rc.fx;
-    raccoon.stolenItem = snap.rc.it;
-    raccoon.stealTimer = snap.rc.st;
-    raccoon.stealDuration = snap.rc.sd;
-    raccoon.animT = snap.rc.at;
+    raccoon.facingX = rc[3];
+    raccoon.stolenItem = rc[4];
+    raccoon.stealTimer = rc[5];
+    raccoon.stealDuration = rc[6];
+    raccoon.animT = rc[8];
   } else {
     raccoon.active = false;
     guestTargetRaccoon = null;
@@ -481,15 +560,15 @@ function applyCoopSnapshot(snap) {
   // Laser & Kitten
   if (snap.ls) {
     laser.active = true;
-    laser.x = snap.ls.x; laser.y = snap.ls.y;
-    laser.trail = (snap.ls.tr || []).map(pt => ({ x: pt[0], y: pt[1] }));
+    laser.x = snap.ls[0]; laser.y = snap.ls[1];
+    laser.trail = (snap.ls[2] || []).map(pt => ({ x: pt[0], y: pt[1] }));
   } else {
     laser.active = false;
     laser.trail = [];
   }
   if (snap.kt) {
     kitten.active = true;
-    kitten.x = snap.kt.x; kitten.y = snap.kt.y; kitten.stationId = snap.kt.id;
+    kitten.x = snap.kt[0]; kitten.y = snap.kt[1]; kitten.stationId = snap.kt[2];
   } else {
     kitten.active = false;
   }
@@ -500,30 +579,32 @@ function applyCoopSnapshot(snap) {
     if (prev.id) existingById.set(prev.id, prev);
   }
   game.tossedItems = (snap.ti || []).map(it => {
-    const prev = it.id ? existingById.get(it.id) : null;
-    if (prev && Math.hypot(it.x - prev.x, it.y - prev.y) < 110) {
-      prev.targetX = it.x;
-      prev.targetY = it.y;
-      prev.targetZ = it.z;
-      prev.vx = it.vx || 0;
-      prev.vy = it.vy || 0;
-      prev.vz = it.vz || 0;
-      prev.spinVel = it.sv !== undefined ? it.sv : 10;
-      prev.item = it.it;
-      prev.ownerIdx = it.o;
+    const id = it[0], item = it[1], x = it[2], y = it[3], z = it[4];
+    const angle = it[5], ownerIdx = it[6], vx = it[7], vy = it[8], vz = it[9], spinVel = it[10];
+    const prev = id ? existingById.get(id) : null;
+    if (prev && Math.hypot(x - prev.x, y - prev.y) < 110) {
+      prev.targetX = x;
+      prev.targetY = y;
+      prev.targetZ = z;
+      prev.vx = vx || 0;
+      prev.vy = vy || 0;
+      prev.vz = vz || 0;
+      prev.spinVel = spinVel !== undefined ? spinVel : 10;
+      prev.item = item;
+      prev.ownerIdx = ownerIdx;
       return prev;
     }
     return {
-      id: it.id || 0,
-      item: it.it, x: it.x, y: it.y, z: it.z,
-      targetX: it.x, targetY: it.y, targetZ: it.z,
-      angle: it.a, ownerIdx: it.o,
-      vx: it.vx || 0, vy: it.vy || 0, vz: it.vz || 0,
-      spinVel: it.sv !== undefined ? it.sv : 10
+      id: id || 0,
+      item, x, y, z,
+      targetX: x, targetY: y, targetZ: z,
+      angle, ownerIdx,
+      vx: vx || 0, vy: vy || 0, vz: vz || 0,
+      spinVel: spinVel !== undefined ? spinVel : 10
     };
   });
   game.floorItems = (snap.fi || []).map(f => ({
-    item: f.it, x: f.x, y: f.y, z: f.z, vz: 0, bounce: 0
+    item: f[0], x: f[1], y: f[2], z: f[3], vz: 0, bounce: 0
   }));
   game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1] }));
   if (snap.pv) {
@@ -1615,10 +1696,17 @@ function triggerAction(type) {
   if (game.state !== 'PLAYING') return;
   sfx.unlock();
 
-  // Guest (P2 Stella): never mutate authoritative state locally — forward action to Host
+  // Guest (P2 Stella): flush latest input immediately + forward action reliably to Host
   if (coopRole === 'guest') {
     if (type === 'swap') return;
-    if (coopMod && isCoopRemoteConnected()) coopMod.sendP2Action(type);
+    if (coopMod && isCoopRemoteConnected()) {
+      const mv = getLocalMoveVector();
+      lastSentP2 = { x: mv.x, y: mv.y };
+      coopInputAccum = 0;
+      coopMod.sendP2Input(mv.x, mv.y);
+      coopMod.sendP2Action(type);
+    }
+    if (type === 'dash' && game.chefs[1]) performDash(game.chefs[1]);
     return;
   }
 
@@ -1783,31 +1871,46 @@ function update(dt) {
     if (game.bannerTimer <= 0) dom.eventBanner.classList.remove('visible');
   }
 
-  // Guest (P2 Stella): send input to Host & smoothly render synced state
+  // Guest (P2 Stella): 30Hz input, local 0ms prediction + soft reconciliation, remote interpolation
   if (coopRole === 'guest') {
     const mv = getLocalMoveVector();
     coopInputAccum += dt;
     const changed = Math.abs(mv.x - lastSentP2.x) > 0.04 || Math.abs(mv.y - lastSentP2.y) > 0.04;
-    if (coopMod && isCoopRemoteConnected() && (coopInputAccum >= 0.05 || changed)) {
+    if (coopMod && isCoopRemoteConnected() && (coopInputAccum >= COOP_INPUT_INTERVAL || changed)) {
       coopInputAccum = 0;
       lastSentP2 = { x: mv.x, y: mv.y };
       coopMod.sendP2Input(mv.x, mv.y);
     }
 
-    // Frame-rate-independent exponential smoothing for fluid 60fps mobile Safari rendering
-    const chefLerp = 1 - Math.exp(-16 * dt);
+    // Local Guest prediction: apply movement & wall/counter collision immediately every frame (0ms delay)
+    const myChef = game.chefs[1];
+    if (myChef) {
+      moveChef(myChef, mv.x, mv.y, dt);
+      if (guestReconcilePos) {
+        const pull = 1 - Math.exp(-10 * dt);
+        myChef.x += (guestReconcilePos.x - myChef.x) * pull;
+        myChef.y += (guestReconcilePos.y - myChef.y) * pull;
+        if (Math.hypot(guestReconcilePos.x - myChef.x, guestReconcilePos.y - myChef.y) < 1.5) {
+          guestReconcilePos = null;
+        }
+      }
+    }
+
+    // Remote chef interpolation (Ofelia / P1 & any future remote slots)
+    const remoteChefLerp = 1 - Math.exp(-14 * dt);
     if (guestTargetChefs) {
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < guestTargetChefs.length; i++) {
+        if (i === 1) continue; // Local predicted chef uses soft reconciliation above
         const c = game.chefs[i];
         const t = guestTargetChefs[i];
         if (c && t) {
-          c.x += (t.x - c.x) * chefLerp;
-          c.y += (t.y - c.y) * chefLerp;
+          c.x += (t.x - c.x) * remoteChefLerp;
+          c.y += (t.y - c.y) * remoteChefLerp;
         }
       }
     }
     if (guestTargetRoomba) {
-      const rmLerp = 1 - Math.exp(-15 * dt);
+      const rmLerp = 1 - Math.exp(-14 * dt);
       roomba.x += (guestTargetRoomba.x - roomba.x) * rmLerp;
       roomba.y += (guestTargetRoomba.y - roomba.y) * rmLerp;
       if (guestTargetRoomba.a !== undefined) {
@@ -2291,7 +2394,7 @@ function update(dt) {
 
   if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
     coopSyncAccum += dt;
-    if (coopSyncAccum >= 0.05) {
+    if (coopSyncAccum >= COOP_SYNC_INTERVAL) {
       coopSyncAccum = 0;
       coopMod.sendStateSync(buildCoopSnapshot());
     }
@@ -2509,11 +2612,13 @@ function leaveCoopIfActive() {
   if (coopMod) coopMod.disconnectCoop();
   coopRole = null;
   guestTargetChefs = null;
+  guestReconcilePos = null;
   guestTargetRoomba = null;
   guestTargetRaccoon = null;
   actionBuffer.type = null;
   actionBuffer.expiresAt = 0;
   updateCoopHudBadge();
+  updateCoopPingBadge(null);
   updateSwapBadge();
 }
 
@@ -2534,6 +2639,9 @@ function openCoop() {
         coopRole = role;
         updateCoopHudBadge();
         updateSwapBadge();
+      },
+      onPingUpdate: (ms) => {
+        updateCoopPingBadge(ms);
       },
       onRemoteAction: (action) => {
         if (coopRole !== 'host' || game.state !== 'PLAYING') return;
