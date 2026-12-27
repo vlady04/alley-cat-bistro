@@ -172,7 +172,18 @@ export function initInput(triggerAction, onCanvasTap) {
     };
   }
 
+  function isInLeftJoystickSafeZone(clientX) {
+    const rect = dom.canvas.getBoundingClientRect();
+    const w = rect.width || layout.stageW || 1;
+    return (clientX - rect.left) / w < 0.35;
+  }
+
   function startTapCandidate(e) {
+    // Ignore taps inside the left 35% of the canvas (joystick repositioning zone)
+    if (isInLeftJoystickSafeZone(e.clientX)) {
+      tapCandidate = null;
+      return;
+    }
     tapCandidate = {
       pointerId: e.pointerId,
       x: e.clientX,
@@ -246,7 +257,7 @@ export function initInput(triggerAction, onCanvasTap) {
     if (tapCandidate && e.pointerId === tapCandidate.pointerId) {
       const elapsed = performance.now() - tapCandidate.time;
       const dist = Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y);
-      const isQuickTap = !tapCandidate.moved && dist <= 12 && elapsed <= 260;
+      const isQuickTap = !tapCandidate.moved && dist <= 12 && elapsed <= 260 && !isInLeftJoystickSafeZone(tapCandidate.x);
       const tx = tapCandidate.x;
       const ty = tapCandidate.y;
       tapCandidate = null;

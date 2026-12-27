@@ -502,8 +502,8 @@ export function drawStations() {
 
     // 2.5D base cabinet / front skirt
     ctx.fillStyle = base;
-    ctx.strokeStyle = (s === targetS) ? '#fde047' : stroke;
-    ctx.lineWidth = (s === targetS) ? 3.5 : 1.8;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.roundRect(x + 2, y + 2, TILE - 4, TILE - 4, 8); ctx.fill(); ctx.stroke();
 
     // Subtle shaded lip along bottom front edge of counter skirt
@@ -702,6 +702,26 @@ export function drawStations() {
       ctx.fillStyle = weather.mode === 'LIGHT_RAIN' ? '#7dd3fc' : '#ef4444';
       ctx.font = 'bold 11px sans-serif';
       ctx.fillText(weather.mode === 'LIGHT_RAIN' ? '🌧️ SLOW' : '🔥 BURN!', cx, y - 6);
+    }
+
+    if (s === targetS) {
+      const pulse = 0.72 + 0.28 * Math.sin(t * 7);
+      ctx.save();
+      ctx.globalAlpha = 1.0;
+      ctx.shadowColor = 'rgba(253, 224, 71, ' + (0.55 * pulse).toFixed(2) + ')';
+      ctx.shadowBlur = 10;
+      ctx.strokeStyle = 'rgba(254, 240, 138, ' + (0.85 + 0.15 * pulse).toFixed(2) + ')';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(x + 1.5, y + 1.5, TILE - 3, TILE - 3, 9);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(x + 3.5, y + 3.5, TILE - 7, TILE - 7, 7);
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.restore();

@@ -39,6 +39,10 @@ let guestPrevServed = 0;
 let guestPrevBanner = '';
 let guestTargetChefs = null;
 let guestTargetRoomba = null;
+let guestTargetRaccoon = null;
+let nextTossId = 1;
+const ACTION_BUFFER_MS = 120;
+const actionBuffer = { type: null, expiresAt: 0 };
 let patronBreedCursor = 2;
 
 function rotatePatronBreed(slotIdx) {
@@ -181,6 +185,10 @@ function startService(lvlIdx, opts) {
   guestPrevBanner = '';
   guestTargetChefs = null;
   guestTargetRoomba = null;
+  guestTargetRaccoon = null;
+  nextTossId = 1;
+  actionBuffer.type = null;
+  actionBuffer.expiresAt = 0;
 
   game.selectedLevelIdx = lvlIdx;
   game.level = LEVELS[lvlIdx];
@@ -342,6 +350,7 @@ function buildCoopSnapshot() {
     } : null,
     kt: kitten.active ? { x: r1(kitten.x), y: r1(kitten.y), id: kitten.stationId } : null,
     ti: game.tossedItems.map(it => ({
+      id: it.id || 0,
       it: it.item, x: r1(it.x), y: r1(it.y), z: r1(it.z), a: r2(it.angle || 0),
       o: it.ownerIdx, vx: r1(it.vx || 0), vy: r1(it.vy || 0), vz: r1(it.vz || 0),
       sv: r1(it.spinVel !== undefined ? it.spinVel : 10)
@@ -430,11 +439,10 @@ function applyCoopSnapshot(snap) {
 
   // Roomba
   if (snap.rm) {
-    guestTargetRoomba = { x: snap.rm.x, y: snap.rm.y };
-    if (Math.hypot(snap.rm.x - roomba.x, snap.rm.y - roomba.y) > 95) {
-      roomba.x = snap.rm.x; roomba.y = snap.rm.y;
+    guestTargetRoomba = { x: snap.rm.x, y: snap.rm.y, a: snap.rm.a };
+    if (Math.hypot(snap.rm.x - roomba.x, snap.rm.y - roomba.y) > 110) {
+      roomba.x = snap.rm.x; roomba.y = snap.rm.y; roomba.angle = snap.rm.a;
     }
-    roomba.angle = snap.rm.a;
     roomba.spin = snap.rm.sp;
     roomba.item = snap.rm.it;
     roomba.mode = snap.rm.m;
@@ -451,19 +459,23 @@ function applyCoopSnapshot(snap) {
     weather.windY = snap.w.wy;
   }
 
-  // Raccoon
+  // Raccoon (smooth lerp on Guest)
   if (snap.rc && snap.rc.a) {
+    const wasActive = raccoon.active;
     raccoon.active = true;
     raccoon.phase = snap.rc.ph;
-    raccoon.x = snap.rc.x; raccoon.y = snap.rc.y;
+    guestTargetRaccoon = { x: snap.rc.x, y: snap.rc.y, hz: snap.rc.hz };
+    if (!wasActive || Math.hypot(snap.rc.x - raccoon.x, snap.rc.y - raccoon.y) > 110) {
+      raccoon.x = snap.rc.x; raccoon.y = snap.rc.y; raccoon.hopZ = snap.rc.hz;
+    }
     raccoon.facingX = snap.rc.fx;
     raccoon.stolenItem = snap.rc.it;
     raccoon.stealTimer = snap.rc.st;
     raccoon.stealDuration = snap.rc.sd;
-    raccoon.hopZ = snap.rc.hz;
     raccoon.animT = snap.rc.at;
   } else {
     raccoon.active = false;
+    guestTargetRaccoon = null;
   }
 
   // Laser & Kitten
@@ -482,11 +494,34 @@ function applyCoopSnapshot(snap) {
     kitten.active = false;
   }
 
-  game.tossedItems = (snap.ti || []).map(it => ({
-    item: it.it, x: it.x, y: it.y, z: it.z, angle: it.a, ownerIdx: it.o,
-    vx: it.vx || 0, vy: it.vy || 0, vz: it.vz || 0,
-    spinVel: it.sv !== undefined ? it.sv : 10
-  }));
+  // Reconcile tossed items by ID so Guest smoothly lerps + extrapolates instead of popping
+  const existingById = new Map();
+  for (const prev of game.tossedItems) {
+    if (prev.id) existingById.set(prev.id, prev);
+  }
+  game.tossedItems = (snap.ti || []).map(it => {
+    const prev = it.id ? existingById.get(it.id) : null;
+    if (prev && Math.hypot(it.x - prev.x, it.y - prev.y) < 110) {
+      prev.targetX = it.x;
+      prev.targetY = it.y;
+      prev.targetZ = it.z;
+      prev.vx = it.vx || 0;
+      prev.vy = it.vy || 0;
+      prev.vz = it.vz || 0;
+      prev.spinVel = it.sv !== undefined ? it.sv : 10;
+      prev.item = it.it;
+      prev.ownerIdx = it.o;
+      return prev;
+    }
+    return {
+      id: it.id || 0,
+      item: it.it, x: it.x, y: it.y, z: it.z,
+      targetX: it.x, targetY: it.y, targetZ: it.z,
+      angle: it.a, ownerIdx: it.o,
+      vx: it.vx || 0, vy: it.vy || 0, vz: it.vz || 0,
+      spinVel: it.sv !== undefined ? it.sv : 10
+    };
+  });
   game.floorItems = (snap.fi || []).map(f => ({
     item: f.it, x: f.x, y: f.y, z: f.z, vz: 0, bounce: 0
   }));
@@ -1020,7 +1055,8 @@ function getContextActLabel(chef) {
   if (s.type === 'plate_stack' && s.stackCount > 0 && getCombineResult('plate_clean', chef.held)) return 'PLATE';
   const combo = (s.type === 'counter' || s.type === 'chop' || s.type === 'grill') ? getCombineResult(chef.held, s.item) : null;
   if (combo) return combo === 'tartare_ready' ? 'COMBINE' : 'PLATE';
-  return chef.held ? 'PLACE' : 'GRAB';
+  if (chef.held) return 'DROP';
+  return 'GRAB';
 }
 
 function performAct(chef) {
@@ -1317,6 +1353,7 @@ function performToss(chef) {
     const duration = Math.max(0.24, Math.min(0.56, dist / 460));
     const peakZ = Math.max(26, Math.min(54, dist * 0.22));
     game.tossedItems.push({
+      id: nextTossId++,
       item,
       x: chef.x, y: chef.y,
       vx: 0, vy: 0,
@@ -1343,6 +1380,7 @@ function performToss(chef) {
 
   // Free wind-drifted parabolic toss
   game.tossedItems.push({
+    id: nextTossId++,
     item,
     x: chef.x, y: chef.y,
     vx: chef.facingX * 370,
@@ -1444,6 +1482,7 @@ function performTossToTarget(chef, wx, wy) {
   const duration = Math.max(0.24, Math.min(0.56, dist / 460));
   const peakZ = Math.max(26, Math.min(54, dist * 0.22));
   game.tossedItems.push({
+    id: nextTossId++,
     item,
     x: chef.x, y: chef.y,
     vx: dx / duration, vy: dy / duration,
@@ -1505,6 +1544,73 @@ function performDash(chef) {
   });
 }
 
+function canActNow(chef) {
+  if (!chef) return false;
+  if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(chef.x - raccoon.x, chef.y - raccoon.y) < 68) return true;
+  if (laser.active && Math.hypot(chef.x - laser.x, chef.y - laser.y) < 58) return true;
+  if (kitten.active && Math.hypot(chef.x - kitten.x, chef.y - kitten.y) < 64) return true;
+  if (isRoombaTargeted(chef)) return true;
+  if (!chef.held && findNearbyFloorItem(chef)) return true;
+  return Boolean(findTargetStation(chef));
+}
+
+function canTossNow(chef) {
+  return Boolean(chef && chef.held && ITEM_META[chef.held] && ITEM_META[chef.held].raw);
+}
+
+function flushActionBuffer(chef) {
+  if (!actionBuffer.type) return;
+  if (performance.now() > actionBuffer.expiresAt) {
+    actionBuffer.type = null;
+    actionBuffer.expiresAt = 0;
+    return;
+  }
+  if (!chef) return;
+  if (actionBuffer.type === 'act' && canActNow(chef)) {
+    actionBuffer.type = null;
+    actionBuffer.expiresAt = 0;
+    performAct(chef);
+  } else if (actionBuffer.type === 'toss' && canTossNow(chef)) {
+    actionBuffer.type = null;
+    actionBuffer.expiresAt = 0;
+    performToss(chef);
+  }
+}
+
+// Single-tap auto-chop: chops until done or until the chef walks away / grabs an item
+function updateChefAutoChop(chef, cookSpeedMult, dt) {
+  if (!chef || !chef.autoStationId || chef.held) {
+    if (chef) chef.autoStationId = null;
+    return;
+  }
+  const st = game.stations.find(x => x.id === chef.autoStationId);
+  if (!st || Math.hypot(chef.x - (st.x + TILE / 2), chef.y - (st.y + TILE / 2)) > 76) {
+    chef.autoStationId = null;
+    return;
+  }
+  if (st.type === 'chop' && (st.item === 'salmon_raw' || st.item === 'tuna_raw')) {
+    const prevTick = Math.floor(st.progress / 0.25);
+    st.progress += 0.68 * cookSpeedMult * dt;
+    chef.workTimer = 0.22;
+    const nextTick = Math.floor(st.progress / 0.25);
+    if (nextTick > prevTick && st.progress < 1) {
+      chef.scaleX = 1.1; chef.scaleY = 0.9; chef.hopVy = -42;
+      sfx.playChop();
+      spawnParticles(st.x + TILE / 2, st.y + TILE / 2, '#fff9f0', 4, 70, 2.8, { kind: 'puff', drag: 3.0 });
+    }
+    if (st.progress >= 1) {
+      st.item = st.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
+      st.progress = 0;
+      chef.autoStationId = null;
+      sfx.playChop();
+      spawnParticles(st.x + TILE / 2, st.y + 14, '#fef08a', 6, 95, 4.6, { kind: 'sparkle', upBias: 24, drag: 2.5 });
+      addPopup(st.x + TILE / 2, st.y + 8, 'CHOPPED!', '#fcd34d', 0.95);
+    }
+  } else {
+    chef.autoStationId = null;
+  }
+}
+
 function triggerAction(type) {
   if (game.state !== 'PLAYING') return;
   sfx.unlock();
@@ -1521,10 +1627,25 @@ function triggerAction(type) {
 
   const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
   if (!chef) return;
-  if (type === 'act') performAct(chef);
-  else if (type === 'toss') performToss(chef);
-  else if (type === 'dash') performDash(chef);
+  if (type === 'act') {
+    if (canActNow(chef)) {
+      actionBuffer.type = null;
+      performAct(chef);
+    } else {
+      actionBuffer.type = 'act';
+      actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
+    }
+  } else if (type === 'toss') {
+    if (canTossNow(chef)) {
+      actionBuffer.type = null;
+      performToss(chef);
+    } else {
+      actionBuffer.type = 'toss';
+      actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
+    }
+  } else if (type === 'dash') performDash(chef);
   else if (type === 'swap') {
+    actionBuffer.type = null;
     game.activeChefIdx = game.activeChefIdx === 0 ? 1 : 0;
     const next = game.chefs[game.activeChefIdx];
     next.scaleX = 0.88; next.scaleY = 1.15; next.hopVy = -90;
@@ -1673,28 +1794,49 @@ function update(dt) {
       coopMod.sendP2Input(mv.x, mv.y);
     }
 
-    // Smooth positional interpolation for chefs & Roomba
-    const lerp = Math.min(1, dt * 18);
+    // Frame-rate-independent exponential smoothing for fluid 60fps mobile Safari rendering
+    const chefLerp = 1 - Math.exp(-16 * dt);
     if (guestTargetChefs) {
       for (let i = 0; i < 2; i++) {
         const c = game.chefs[i];
         const t = guestTargetChefs[i];
         if (c && t) {
-          c.x += (t.x - c.x) * lerp;
-          c.y += (t.y - c.y) * lerp;
+          c.x += (t.x - c.x) * chefLerp;
+          c.y += (t.y - c.y) * chefLerp;
         }
       }
     }
     if (guestTargetRoomba) {
-      roomba.x += (guestTargetRoomba.x - roomba.x) * lerp;
-      roomba.y += (guestTargetRoomba.y - roomba.y) * lerp;
+      const rmLerp = 1 - Math.exp(-15 * dt);
+      roomba.x += (guestTargetRoomba.x - roomba.x) * rmLerp;
+      roomba.y += (guestTargetRoomba.y - roomba.y) * rmLerp;
+      if (guestTargetRoomba.a !== undefined) {
+        let da = guestTargetRoomba.a - roomba.angle;
+        while (da > Math.PI) da -= Math.PI * 2;
+        while (da < -Math.PI) da += Math.PI * 2;
+        roomba.angle += da * rmLerp;
+      }
+    }
+    if (guestTargetRaccoon && raccoon.active) {
+      const rcLerp = 1 - Math.exp(-14 * dt);
+      raccoon.x += (guestTargetRaccoon.x - raccoon.x) * rcLerp;
+      raccoon.y += (guestTargetRaccoon.y - raccoon.y) * rcLerp;
+      raccoon.hopZ += (guestTargetRaccoon.hz - raccoon.hopZ) * rcLerp;
     }
 
-    // Smooth frame-rate-independent tossed-item motion between Host snapshots
+    // Smooth extrapolated + snapshot-lerped tossed-item motion between Host snapshots
+    const tossLerp = 1 - Math.exp(-18 * dt);
     for (const t of game.tossedItems) {
       t.x += (t.vx || 0) * dt;
       t.y += (t.vy || 0) * dt;
       t.z = Math.max(0, t.z + (t.vz || 0) * dt);
+      if (t.targetX !== undefined) {
+        t.x += (t.targetX - t.x) * tossLerp;
+        t.y += (t.targetY - t.y) * tossLerp;
+        t.z += (t.targetZ - t.z) * tossLerp;
+        t.targetX += (t.vx || 0) * dt * 0.25;
+        t.targetY += (t.vy || 0) * dt * 0.25;
+      }
       t.vz = (t.vz || 0) - 780 * dt;
       t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 10) * dt;
     }
@@ -1742,8 +1884,14 @@ function update(dt) {
     moveChef(game.chefs[0], mv.x, mv.y, dt);
     const ri = coopMod.getRemoteInput();
     moveChef(game.chefs[1], ri.mx, ri.my, dt);
+    flushActionBuffer(game.chefs[0]);
+    updateChefAutoChop(game.chefs[0], cookSpeedMult, dt);
+    updateChefAutoChop(game.chefs[1], cookSpeedMult, dt);
   } else {
-    moveChef(game.chefs[game.activeChefIdx], mv.x, mv.y, dt);
+    const activeChef = game.chefs[game.activeChefIdx];
+    moveChef(activeChef, mv.x, mv.y, dt);
+    flushActionBuffer(activeChef);
+    updateChefAutoChop(activeChef, cookSpeedMult, dt);
     const idleChef = game.chefs[game.activeChefIdx === 0 ? 1 : 0];
     moveChef(idleChef, 0, 0, dt);
 
@@ -2362,6 +2510,9 @@ function leaveCoopIfActive() {
   coopRole = null;
   guestTargetChefs = null;
   guestTargetRoomba = null;
+  guestTargetRaccoon = null;
+  actionBuffer.type = null;
+  actionBuffer.expiresAt = 0;
   updateCoopHudBadge();
   updateSwapBadge();
 }

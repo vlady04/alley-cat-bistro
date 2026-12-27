@@ -220,18 +220,26 @@ export function sendP2TossTarget(tx, ty) {
   sendMsg({ type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) });
 }
 
+let syncSeq = 0;
+let lastSyncSeq = 0;
+
 export function sendStateSync(state) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return;
-  sendMsg({ type: 'STATE_SYNC', state });
+  syncSeq++;
+  sendMsg({ type: 'STATE_SYNC', seq: syncSeq, state });
 }
 
 export function sendStartGame(levelIdx) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return false;
+  syncSeq = 0;
+  lastSyncSeq = 0;
   return sendMsg({ type: 'START_GAME', levelIdx });
 }
 
 export function sendRestartShift(levelIdx) {
   if (coopSession.role !== 'host' || !coopSession.remoteConnected) return false;
+  syncSeq = 0;
+  lastSyncSeq = 0;
   coopSession.active = true;
   coopSession.status = 'PLAYING';
   coopSession.remoteInput = { mx: 0, my: 0 };
@@ -458,6 +466,7 @@ async function joinRoom() {
         setStatus('Room ' + code + ' is full (Player 2 already connected).', 'error');
         destroyPeerAndConn();
       } else if (msg.type === 'START_GAME') {
+        lastSyncSeq = 0;
         coopSession.active = true;
         coopSession.status = 'PLAYING';
         dom.coopOverlay.classList.add('hidden');
@@ -465,6 +474,7 @@ async function joinRoom() {
           handlers.onStartService(Number(msg.levelIdx) || 0, { role: 'guest' });
         }
       } else if (msg.type === 'RESTART_SHIFT') {
+        lastSyncSeq = 0;
         coopSession.active = true;
         coopSession.role = 'guest';
         coopSession.status = 'PLAYING';
@@ -476,6 +486,10 @@ async function joinRoom() {
           handlers.onStartService(nextIdx, { role: 'guest' });
         }
       } else if (msg.type === 'STATE_SYNC') {
+        if (typeof msg.seq === 'number') {
+          if (msg.seq <= lastSyncSeq) return;
+          lastSyncSeq = msg.seq;
+        }
         if (handlers.onStateSync) handlers.onStateSync(msg.state);
       } else if (msg.type === 'GAME_OVER') {
         if (handlers.onGameOver) handlers.onGameOver(msg);
