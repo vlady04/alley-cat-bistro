@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { dom, game } from './state.js';
 import { drawItemIcon } from './kitchen.js';
 
@@ -67,23 +68,25 @@ export function createChef(idx, x, y) {
 }
 
 // =========================================================================
-// HYBRID PUPPET RIG — LIMBLESS 4x3 PNG SPRITES + 60FPS ANIMATED LIMBS
-//   Row 0 (y=0): 0: 0° Right | 1: 45° Front-Right | 2: 90° Front | 3: 135° Front-Left
-//   Row 1 (y=1): 0: 180° Left | 1: 225° Back-Left | 2: 270° Back | 3: 315° Back-Right
-//   Row 2 (y=2): 0: Idle (90°) | 1: Holding | 2: Dashing (Right) | 3: Chopping
+// CEL-SHADED 3D THREE.JS CHARACTER RIG (SHARED OFFSCREEN 192×192 WEBGL)
+//   - Single shared renderer stamped onto the 2D canvas via ctx.drawImage()
+//   - OrthographicCamera pitched down ~33° matching 2.5D rooftop perspective
+//   - Exact Canvas coords: +X = Right, +Y = Down (+Z front), 0 = Right, π/2 = Front
+//   - Inverted-hull outlines (#1E1B18) + 3-step toon gradient ramp
 // =========================================================================
-const SHEET_COLS = 4;
-const SHEET_ROWS = 3;
-const DRAW_SIZE = 62;         // ~58px total height grounded at pivot (0, 0)
-const STAND_ANCHOR_Y = 1.01;  // torso bottom (550/576) sits at local y ≈ -3.4 so feet overlap cleanly
-const DASH_ANCHOR_Y = 1.0;    // grounded leaning sprint stance (bottom edge 537/576 ≈ -4.2)
-const CHOP_ANCHOR_Y = 1.005;  // grounded stance while chopping
+const OFFSCREEN_SIZE = 192;
+const STAMP_SIZE = 90;        // chunky ~59px visual height matching game scale
+const STAMP_ANCHOR_Y = 72;    // plants 3D feet squarely on 2D ground shadow pivot (0, 0)
+const CAM_PITCH_RAD = (32 * Math.PI) / 180;
+const CAM_DIST = 10;
+const CAM_TARGET_Y = 1.20;
+const CAM_FRUSTUM_HALF = 1.56;
+const OUTLINE_HEX = 0x1e1b18;
 
-const LIMB_INK = '#1E1B18';
-const LIMB_STROKE = 2.2;
-const TURN_POP_DURATION = 0.1; // 100ms horizontal pop (0.88 -> 1.0) on 8-angle transition
-const TAIL_TIP_LAG = 0.6;      // radians tip lags behind mid-point for organic S-curve whip
-const WRIST_PHASE_LAG = 0.52;  // radians paw/wrist lags behind shoulder swing for follow-through
+const FACE_TEX_W = 512;
+const FACE_TEX_H = 256;
+const BODY_TEX_W = 256;
+const BODY_TEX_H = 128;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -107,132 +110,758 @@ function normalizeAngleDiff(from, to) {
 
 function dampAngle(current, target, rate, dt) {
   if (dt <= 0) return current;
-  const d = normalizeAngleDiff(current, target);
-  return current + d * (1 - Math.exp(-rate * dt));
+  return current + normalizeAngleDiff(current, target) * (1 - Math.exp(-rate * dt));
 }
 
-// Asymmetric chopping waveform: snappy downstroke (+1), slightly slower lift-back (-1)
+// Asymmetric chopping curve: snappy downward strike (+1), slightly slower lift (-1)
 function chopCurve(phase) {
-  const u = ((phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
+  const u = (((phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
   if (u < 0.28) {
-    // Fast downward strike (ease-in-quad to impact)
     const t = u / 0.28;
-    return -1 + 2 * (t * t);
+    return -1 + 2 * t * t;
   }
-  // Slightly slower controlled lift-back (ease-out-quad)
   const t = (u - 0.28) / 0.72;
   const ease = 1 - (1 - t) * (1 - t);
   return 1 - 2 * ease;
 }
 
-function loadSpriteSheet(src) {
-  const entry = { img: new Image(), loaded: false, failed: false };
-  entry.img.decoding = 'async';
-  entry.img.onload = () => {
-    entry.loaded = entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0;
-  };
-  entry.img.onerror = () => {
-    entry.failed = true;
-  };
-  entry.img.src = src;
-  return entry;
+// =========================================================================
+// SHARED OFFSCREEN WEBGL CONTEXT (LAZY INIT, 100% SYNC & MOBILE-SAFE)
+// =========================================================================
+let shared = null;
+
+function createToonGradient() {
+  // Crisp 3-step studio cel ramp (vivid cartoon shadow band, never muddy/grey)
+  const data = new Uint8Array([
+    176, 176, 176, 255,
+    224, 224, 224, 255,
+    255, 255, 255, 255
+  ]);
+  const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-const SPRITE_SHEETS = [
-  loadSpriteSheet('/assets/ofelia.png'), // 0 = Ofelia (Calico)
-  loadSpriteSheet('/assets/stella.png')  // 1 = Stella (Black Cat)
-];
+function makeToonMat(color, gradientMap, extra) {
+  return new THREE.MeshToonMaterial({
+    color,
+    gradientMap,
+    ...extra
+  });
+}
 
-function getLimbPalette(isCalico) {
+function addOutlinedMesh(parent, geometry, material, outlineScale = 1.055, outlineMat) {
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(geometry, material);
+  group.add(mesh);
+
+  const outline = new THREE.Mesh(geometry, outlineMat);
+  if (typeof outlineScale === 'number') {
+    outline.scale.setScalar(outlineScale);
+  } else {
+    outline.scale.set(outlineScale[0], outlineScale[1], outlineScale[2]);
+  }
+  group.add(outline);
+
+  parent.add(group);
+  return { group, mesh, outline };
+}
+
+// =========================================================================
+// DYNAMIC 2D CANVAS FACE / HEAD TEXTURE
+//   Head SphereGeometry is rotated y = -π/2 so u = 0.5 (x = 256) sits dead-front (+Z)
+//   and x < 256 is viewer's LEFT, x > 256 is viewer's RIGHT.
+// =========================================================================
+function drawFaceCanvas(faceCtx, isCalico, expr, blinking) {
+  const W = FACE_TEX_W;
+  const H = FACE_TEX_H;
+  const cx = W * 0.5;   // 256 = front center (+Z)
+  const cy = H * 0.5;   // 128 = equator
+
+  faceCtx.clearRect(0, 0, W, H);
+
   if (isCalico) {
-    return {
-      paw: '#FDFBF7',
-      upper: '#1A191D',
-      accent: '#D97A2E',
-      tailBase: '#1A191D',
-      tailAccent: '#D97A2E',
-      highlight: null,
-      backHighlight: null
-    };
+    // Base jet-black coat (back, crown, ears, symmetric eye masks)
+    faceCtx.fillStyle = '#1D1B22';
+    faceCtx.fillRect(0, 0, W, H);
+
+    // Subtle asymmetric calico ginger-orange mottling on back of head (never eye-like circles)
+    faceCtx.fillStyle = '#D97A2E';
+    faceCtx.beginPath();
+    faceCtx.ellipse(26, 98, 16, 11, -0.45, 0, Math.PI * 2);
+    faceCtx.fill();
+    faceCtx.beginPath();
+    faceCtx.ellipse(478, 126, 18, 10, 0.55, 0, Math.PI * 2);
+    faceCtx.fill();
+    faceCtx.beginPath();
+    faceCtx.ellipse(54, 134, 10, 7, 0.25, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    // Subtle charcoal ear/cheek depth
+    faceCtx.fillStyle = '#2B2931';
+    faceCtx.beginPath();
+    faceCtx.ellipse(cx - 88, cy - 22, 26, 16, -0.25, 0, Math.PI * 2);
+    faceCtx.ellipse(cx + 88, cy - 22, 26, 16, 0.25, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    // Vertical ginger-orange streak beside the white forehead blaze
+    faceCtx.fillStyle = '#D97A2E';
+    faceCtx.beginPath();
+    faceCtx.moveTo(cx + 6, 42);
+    faceCtx.quadraticCurveTo(cx + 32, 58, cx + 28, 100);
+    faceCtx.quadraticCurveTo(cx + 12, 106, cx + 2, 98);
+    faceCtx.closePath();
+    faceCtx.fill();
+
+    // Snow-white inverted-V forehead blaze -> nose bridge -> full muzzle & lower cheeks
+    faceCtx.fillStyle = '#FDFBF7';
+    faceCtx.beginPath();
+    faceCtx.moveTo(cx - 3, 46);
+    faceCtx.quadraticCurveTo(cx - 18, 78, cx - 22, 104);
+    faceCtx.quadraticCurveTo(cx - 56, 120, cx - 80, 146);
+    faceCtx.quadraticCurveTo(cx - 88, 194, cx - 32, 212);
+    faceCtx.quadraticCurveTo(cx, 222, cx + 32, 212);
+    faceCtx.quadraticCurveTo(cx + 88, 194, cx + 80, 146);
+    faceCtx.quadraticCurveTo(cx + 56, 120, cx + 22, 104);
+    faceCtx.quadraticCurveTo(cx + 16, 78, cx - 3, 46);
+    faceCtx.closePath();
+    faceCtx.fill();
+
+    // Soft warm pink chin & cheek blush
+    faceCtx.fillStyle = 'rgba(244, 167, 185, 0.56)';
+    faceCtx.beginPath();
+    faceCtx.ellipse(cx - 46, 158, 13, 7.5, -0.08, 0, Math.PI * 2);
+    faceCtx.ellipse(cx + 46, 158, 13, 7.5, 0.08, 0, Math.PI * 2);
+    faceCtx.fill();
+  } else {
+    // Stella: sleek jet-black head with subtle charcoal brow sheen for crisp cel/rim separation
+    faceCtx.fillStyle = '#222129';
+    faceCtx.fillRect(0, 0, W, H);
+
+    faceCtx.fillStyle = '#312F3B';
+    faceCtx.beginPath();
+    faceCtx.ellipse(cx, 72, 66, 20, 0, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    // Subtle charcoal brow wisps above eyes
+    faceCtx.strokeStyle = '#4A4858';
+    faceCtx.lineWidth = 3;
+    faceCtx.lineCap = 'round';
+    faceCtx.beginPath();
+    faceCtx.moveTo(cx - 52, 88);
+    faceCtx.quadraticCurveTo(cx - 36, 79, cx - 24, 86);
+    faceCtx.moveTo(cx + 52, 88);
+    faceCtx.quadraticCurveTo(cx + 36, 79, cx + 24, 86);
+    faceCtx.stroke();
   }
+
+  // Eye geometry parameters (raised slightly so 32° pitch camera reads full expressive face)
+  const eyeOffX = 35;
+  const eyeY = 117;
+  const irisCol = isCalico ? '#C4CC6E' : '#A2E04A';
+  const irisHi = isCalico ? '#DDE094' : '#C8F47D';
+
+  function drawSingleEye(ex, ey, side) {
+    if (blinking) {
+      faceCtx.strokeStyle = isCalico ? '#FDFBF7' : '#A2E04A';
+      faceCtx.lineWidth = 5.5;
+      faceCtx.lineCap = 'round';
+      faceCtx.beginPath();
+      faceCtx.moveTo(ex - 15, ey + 2);
+      faceCtx.quadraticCurveTo(ex, ey + 11, ex + 15, ey + 2);
+      faceCtx.stroke();
+      return;
+    }
+
+    if (expr === 'dash') {
+      // Aerodynamic squinted determined eyes (> <)
+      faceCtx.strokeStyle = isCalico ? '#FDFBF7' : irisHi;
+      faceCtx.lineWidth = 6.5;
+      faceCtx.lineCap = 'round';
+      faceCtx.lineJoin = 'round';
+      faceCtx.beginPath();
+      if (side < 0) {
+        faceCtx.moveTo(ex - 14, ey - 10);
+        faceCtx.lineTo(ex + 10, ey + 1);
+        faceCtx.lineTo(ex - 14, ey + 10);
+      } else {
+        faceCtx.moveTo(ex + 14, ey - 10);
+        faceCtx.lineTo(ex - 10, ey + 1);
+        faceCtx.lineTo(ex + 14, ey + 10);
+      }
+      faceCtx.stroke();
+      return;
+    }
+
+    if (expr === 'happy') {
+      faceCtx.fillStyle = irisCol;
+      faceCtx.beginPath();
+      faceCtx.ellipse(ex, ey, 16.5, 17, 0, 0, Math.PI * 2);
+      faceCtx.fill();
+
+      faceCtx.fillStyle = irisHi;
+      faceCtx.beginPath();
+      faceCtx.ellipse(ex, ey + 5, 11.5, 9, 0, 0, Math.PI * 2);
+      faceCtx.fill();
+
+      faceCtx.fillStyle = '#141418';
+      faceCtx.beginPath();
+      faceCtx.ellipse(ex, ey - 1, 8.8, 10.5, 0, 0, Math.PI * 2);
+      faceCtx.fill();
+
+      faceCtx.fillStyle = '#FFFFFF';
+      faceCtx.beginPath();
+      faceCtx.arc(ex - 5, ey - 6.5, 5.2, 0, Math.PI * 2);
+      faceCtx.arc(ex + 5.5, ey + 4.5, 2.8, 0, Math.PI * 2);
+      faceCtx.fill();
+
+      faceCtx.fillStyle = isCalico ? '#1D1B22' : '#222129';
+      faceCtx.beginPath();
+      faceCtx.ellipse(ex, ey + 17, 16, 7.5, 0, 0, Math.PI * 2);
+      faceCtx.fill();
+      return;
+    }
+
+    // Normal or Chop (focused) eyes
+    const ry = expr === 'chop' ? 14.5 : 17.8;
+    const rx = 16.5;
+
+    faceCtx.fillStyle = irisCol;
+    faceCtx.beginPath();
+    faceCtx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    faceCtx.fillStyle = irisHi;
+    faceCtx.beginPath();
+    faceCtx.ellipse(ex, ey + 5.5, rx * 0.68, ry * 0.48, 0, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    faceCtx.fillStyle = '#141418';
+    faceCtx.beginPath();
+    faceCtx.ellipse(ex, ey - 0.5, 8.4, expr === 'chop' ? 9.5 : 11.4, 0, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    faceCtx.fillStyle = '#FFFFFF';
+    faceCtx.beginPath();
+    faceCtx.arc(ex - 4.8, ey - 6.2, 4.9, 0, Math.PI * 2);
+    faceCtx.arc(ex + 4.8, ey + 5.0, 2.1, 0, Math.PI * 2);
+    faceCtx.fill();
+
+    if (expr === 'chop') {
+      faceCtx.fillStyle = isCalico ? '#1D1B22' : '#222129';
+      faceCtx.beginPath();
+      faceCtx.moveTo(ex - 19, side < 0 ? ey - 18 : ey - 8);
+      faceCtx.lineTo(ex + 19, side < 0 ? ey - 8 : ey - 18);
+      faceCtx.lineTo(ex + 19, ey - 26);
+      faceCtx.lineTo(ex - 19, ey - 26);
+      faceCtx.closePath();
+      faceCtx.fill();
+
+      faceCtx.strokeStyle = isCalico ? '#D97A2E' : '#85C93B';
+      faceCtx.lineWidth = 3.2;
+      faceCtx.lineCap = 'round';
+      faceCtx.beginPath();
+      faceCtx.moveTo(ex - 15 * side, ey - 15);
+      faceCtx.lineTo(ex + 12 * side, ey - 6);
+      faceCtx.stroke();
+    }
+  }
+
+  drawSingleEye(cx - eyeOffX, eyeY, -1);
+  drawSingleEye(cx + eyeOffX, eyeY, 1);
+
+  // Cute triangular nose
+  faceCtx.fillStyle = isCalico ? '#F4A7B9' : '#4A4656';
+  faceCtx.beginPath();
+  faceCtx.moveTo(cx - 8.5, 138);
+  faceCtx.lineTo(cx + 8.5, 138);
+  faceCtx.quadraticCurveTo(cx, 150, cx - 8.5, 138);
+  faceCtx.closePath();
+  faceCtx.fill();
+
+  // Mouth (:3 smile, tighter when chopping, energetic when dashing)
+  faceCtx.strokeStyle = isCalico ? '#231715' : '#B4BCC9';
+  faceCtx.lineWidth = 3.4;
+  faceCtx.lineCap = 'round';
+  faceCtx.lineJoin = 'round';
+  faceCtx.beginPath();
+  if (expr === 'chop') {
+    faceCtx.moveTo(cx - 10, 154);
+    faceCtx.lineTo(cx + 10, 154);
+  } else if (expr === 'dash') {
+    faceCtx.moveTo(cx - 12, 152);
+    faceCtx.quadraticCurveTo(cx, 163, cx + 12, 152);
+  } else {
+    const lift = expr === 'happy' ? -2 : 0;
+    faceCtx.moveTo(cx - 14, 151 + lift);
+    faceCtx.quadraticCurveTo(cx - 7, 162 + lift, cx, 152 + lift);
+    faceCtx.quadraticCurveTo(cx + 7, 162 + lift, cx + 14, 151 + lift);
+  }
+  faceCtx.stroke();
+
+  // Whiskers framing both cheeks
+  faceCtx.strokeStyle = isCalico ? 'rgba(253, 251, 247, 0.85)' : 'rgba(154, 163, 178, 0.82)';
+  faceCtx.lineWidth = 2.2;
+  faceCtx.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    faceCtx.beginPath();
+    faceCtx.moveTo(cx + s * 60, 140);
+    faceCtx.lineTo(cx + s * 96, 133);
+    faceCtx.moveTo(cx + s * 60, 150);
+    faceCtx.lineTo(cx + s * 98, 154);
+    faceCtx.stroke();
+  }
+}
+
+// =========================================================================
+// BODY / APRON / BACK-PATCH TEXTURE (256 × 128, LatheGeometry rotated y = π)
+//   So u = 0.5 (x = 128) faces local +Z (FRONT) and x = 0 / 256 faces -Z (BACK)
+// =========================================================================
+function createBodyTexture(isCalico) {
+  const canvas = document.createElement('canvas');
+  canvas.width = BODY_TEX_W;
+  canvas.height = BODY_TEX_H;
+  const ctx = canvas.getContext('2d');
+  const W = BODY_TEX_W;
+  const H = BODY_TEX_H;
+  const cx = W * 0.5; // 128 = front center (+Z)
+
+  if (isCalico) {
+    // Back & flanks: dark coat with organic mottled ginger-orange calico patches
+    ctx.fillStyle = '#1D1B22';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#D97A2E';
+    ctx.beginPath();
+    ctx.ellipse(18, 84, 24, 20, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(240, 80, 26, 20, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(48, 62, 18, 16, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(208, 64, 18, 14, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(10, 48, 14, 12, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Snow-white front chest & lower belly bib
+    ctx.fillStyle = '#FDFBF7';
+    ctx.beginPath();
+    ctx.ellipse(cx, 62, 60, 68, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Stella: sleek jet-black fur (slightly lifted charcoal so rim & cel steps read cleanly)
+    ctx.fillStyle = '#222129';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Apron waistband wrapping around back & sides
+  const apronCol = isCalico ? '#C84B24' : '#1F9D8B';
+  const apronDark = isCalico ? '#8F2F14' : '#12695D';
+  ctx.fillStyle = apronCol;
+  ctx.fillRect(0, 46, W, 14);
+  ctx.strokeStyle = '#1E1B18';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 46); ctx.lineTo(W, 46);
+  ctx.moveTo(0, 60); ctx.lineTo(W, 60);
+  ctx.stroke();
+
+  // Front apron panel (bib + skirt)
+  ctx.fillStyle = apronCol;
+  ctx.strokeStyle = '#1E1B18';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(cx - 46, 20, 92, 92, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle front pocket detail printed under 3D pocket relief
+  ctx.strokeStyle = apronDark;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(cx - 22, 60, 44, 28, 8);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Subtle vertical pleats texture for chef hat band
+function createHatBandTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#F3F6FA';
+  ctx.fillRect(0, 0, 128, 32);
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 2.6;
+  for (let x = 8; x < 128; x += 16) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 32);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Cute 3D ribbon bow (used for Ofelia's pink neck bow & Stella's teal back apron bow)
+function createRibbonBow(colorHex, gradientMap, outlineMat, scale = 1.0) {
+  const bow = new THREE.Group();
+  const mat = makeToonMat(colorHex, gradientMap);
+  const loopGeo = new THREE.SphereGeometry(0.115, 10, 8);
+  const knotGeo = new THREE.SphereGeometry(0.068, 10, 8);
+  const tailGeo = new THREE.ConeGeometry(0.055, 0.22, 8);
+
+  const leftLoop = addOutlinedMesh(bow, loopGeo, mat, 1.12, outlineMat);
+  leftLoop.group.position.set(-0.11, 0, 0);
+  leftLoop.group.scale.set(1.22, 0.78, 0.56);
+  leftLoop.group.rotation.z = 0.22;
+
+  const rightLoop = addOutlinedMesh(bow, loopGeo, mat, 1.12, outlineMat);
+  rightLoop.group.position.set(0.11, 0, 0);
+  rightLoop.group.scale.set(1.22, 0.78, 0.56);
+  rightLoop.group.rotation.z = -0.22;
+
+  const knot = addOutlinedMesh(bow, knotGeo, mat, 1.14, outlineMat);
+  knot.group.position.set(0, 0, -0.02);
+
+  const leftTail = addOutlinedMesh(bow, tailGeo, mat, 1.12, outlineMat);
+  leftTail.group.position.set(-0.075, -0.14, -0.01);
+  leftTail.group.rotation.z = -0.34;
+  leftTail.group.scale.set(1.0, 1.0, 0.45);
+
+  const rightTail = addOutlinedMesh(bow, tailGeo, mat, 1.12, outlineMat);
+  rightTail.group.position.set(0.075, -0.14, -0.01);
+  rightTail.group.rotation.z = 0.34;
+  rightTail.group.scale.set(1.0, 1.0, 0.45);
+
+  bow.scale.setScalar(scale);
+  return bow;
+}
+
+// Cute 3D daisy flower charm (Stella's white collar charm with #F4C430 center)
+function createDaisyCharm(gradientMap, outlineMat) {
+  const flower = new THREE.Group();
+  const petalMat = makeToonMat(0xf8fafc, gradientMap);
+  const centerMat = makeToonMat(0xf4c430, gradientMap);
+  const petalGeo = new THREE.SphereGeometry(0.055, 8, 6);
+  const centerGeo = new THREE.SphereGeometry(0.052, 8, 6);
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const p = addOutlinedMesh(flower, petalGeo, petalMat, 1.18, outlineMat);
+    p.group.position.set(Math.cos(a) * 0.068, Math.sin(a) * 0.068, 0);
+    p.group.scale.set(1.0, 1.0, 0.52);
+  }
+  const c = new THREE.Mesh(centerGeo, centerMat);
+  c.position.z = 0.025;
+  c.scale.set(1.0, 1.0, 0.55);
+  flower.add(c);
+  return flower;
+}
+
+// Build complete hierarchical 3D chibi cat puppet rig:
+//   root -> bodyGroup -> torso, collar, accessories, pocket,
+//                        headGroup (head, leftEarPivot, rightEarPivot, chefHat),
+//                        leftArmPivot, rightArmPivot,
+//                        leftFootPivot, rightFootPivot,
+//                        tailSegments[0..3]
+function buildCatRig(isCalico, env) {
+  const { gradientMap, outlineMat, hatBandTex } = env;
+  const root = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  // --- Torso (grounded pear/bean shape) ---
+  const bodyTex = createBodyTexture(isCalico);
+  const torsoMat = makeToonMat(0xffffff, gradientMap, { map: bodyTex });
+  const torsoPts = [
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.32, 0.02),
+    new THREE.Vector2(0.46, 0.16),
+    new THREE.Vector2(0.50, 0.36),
+    new THREE.Vector2(0.46, 0.62),
+    new THREE.Vector2(0.37, 0.80),
+    new THREE.Vector2(0.28, 0.88),
+    new THREE.Vector2(0.001, 0.90)
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoPts, 24);
+  const torsoObj = addOutlinedMesh(bodyGroup, torsoGeo, torsoMat, [1.055, 1.03, 1.055], outlineMat);
+  torsoObj.group.position.set(0, 0.14, 0);
+  // LatheGeometry puts u=0.5 at (0, -r) -> rotate π so front apron panel faces local +Z
+  torsoObj.mesh.rotation.y = Math.PI;
+  torsoObj.outline.rotation.y = Math.PI;
+
+  // Front 3D apron pocket relief for crisp depth
+  const pocketMat = makeToonMat(isCalico ? 0xb43e19 : 0x178273, gradientMap);
+  const pocketGeo = new THREE.BoxGeometry(0.30, 0.18, 0.06);
+  const pocketObj = addOutlinedMesh(bodyGroup, pocketGeo, pocketMat, 1.09, outlineMat);
+  pocketObj.group.position.set(0, 0.45, 0.47);
+  pocketObj.group.rotation.x = 0.06;
+
+  // --- Collar & Back Bow / Daisy Charm ---
+  const collarMat = makeToonMat(isCalico ? 0xf7b8c8 : 0xf4f6f8, gradientMap);
+  const collarGeo = new THREE.TorusGeometry(0.36, 0.062, 10, 22);
+  const collarObj = addOutlinedMesh(bodyGroup, collarGeo, collarMat, [1.05, 1.05, 1.12], outlineMat);
+  collarObj.group.position.set(0, 0.93, 0);
+  collarObj.group.rotation.x = Math.PI / 2;
+
+  if (isCalico) {
+    // Ofelia: pastel pink ribbon bow tied at the back of her neck (-Z)
+    const pinkBow = createRibbonBow(0xf7a4ba, gradientMap, outlineMat, 1.02);
+    pinkBow.position.set(0, 0.92, -0.37);
+    bodyGroup.add(pinkBow);
+  } else {
+    // Stella: white daisy flower charm in front (+Z) + teal apron bow at back (-Z)
+    const daisy = createDaisyCharm(gradientMap, outlineMat);
+    daisy.position.set(0, 0.85, 0.40);
+    bodyGroup.add(daisy);
+
+    const tealBow = createRibbonBow(0x1f9d8b, gradientMap, outlineMat, 0.94);
+    tealBow.position.set(0, 0.54, -0.47);
+    bodyGroup.add(tealBow);
+  }
+
+  // --- Head Group + Dynamic Face CanvasTexture ---
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.40, 0.02);
+  bodyGroup.add(headGroup);
+
+  const faceCanvas = document.createElement('canvas');
+  faceCanvas.width = FACE_TEX_W;
+  faceCanvas.height = FACE_TEX_H;
+  const faceCtx = faceCanvas.getContext('2d');
+  drawFaceCanvas(faceCtx, isCalico, 'normal', false);
+
+  const faceTex = new THREE.CanvasTexture(faceCanvas);
+  faceTex.colorSpace = THREE.SRGBColorSpace;
+  faceTex.needsUpdate = true;
+
+  const headMat = makeToonMat(0xffffff, gradientMap, { map: faceTex });
+  const headGeo = new THREE.SphereGeometry(0.65, 28, 22);
+  const headObj = addOutlinedMesh(headGroup, headGeo, headMat, 1.045, outlineMat);
+  headObj.group.scale.set(1.11, 0.94, 0.98);
+  // Rotate so u = 0.5 (x = 256 on faceCanvas) lands squarely on local +Z (front)
+  headObj.mesh.rotation.y = -Math.PI / 2;
+  headObj.outline.rotation.y = -Math.PI / 2;
+
+  // Ears (pivoted at skull crown so idle twitches stay anchored)
+  const earOuterMat = makeToonMat(isCalico ? 0x1d1b22 : 0x222129, gradientMap);
+  const earInnerMat = makeToonMat(isCalico ? 0xf2a5b4 : 0x454152, gradientMap);
+  const earGeo = new THREE.ConeGeometry(0.215, 0.45, 10);
+  const innerEarGeo = new THREE.ConeGeometry(0.115, 0.28, 8);
+
+  function makeEar(side) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.42, 0.42, 0.03);
+    pivot.rotation.z = -side * 0.34;
+    pivot.rotation.x = 0.08;
+
+    const outer = addOutlinedMesh(pivot, earGeo, earOuterMat, 1.08, outlineMat);
+    outer.group.position.y = 0.16;
+    outer.group.scale.set(1.0, 1.0, 0.55);
+
+    const inner = new THREE.Mesh(innerEarGeo, earInnerMat);
+    inner.position.set(0, 0.13, 0.075);
+    inner.scale.set(1.0, 1.0, 0.38);
+    pivot.add(inner);
+
+    headGroup.add(pivot);
+    return pivot;
+  }
+
+  const leftEarPivot = makeEar(1);   // cat's left (+X)
+  const rightEarPivot = makeEar(-1); // cat's right (-X)
+
+  // Puffy Pleated Chef Hat (parented directly to headGroup)
+  const chefHat = new THREE.Group();
+  chefHat.position.set(0, 0.53, -0.02);
+  headGroup.add(chefHat);
+
+  const hatBandMat = makeToonMat(0xf4f7fb, gradientMap, { map: hatBandTex });
+  const hatPuffMat = makeToonMat(0xf3f6fa, gradientMap);
+  const bandGeo = new THREE.CylinderGeometry(0.27, 0.23, 0.28, 16);
+  const bandObj = addOutlinedMesh(chefHat, bandGeo, hatBandMat, 1.07, outlineMat);
+  bandObj.group.position.y = 0.12;
+
+  const lobeSpecs = [
+    [0, 0.38, 0, 0.245],
+    [-0.23, 0.31, 0.02, 0.185],
+    [0.23, 0.31, 0.02, 0.185],
+    [0, 0.33, -0.18, 0.17],
+    [0, 0.33, 0.16, 0.17]
+  ];
+  for (const [lx, ly, lz, lr] of lobeSpecs) {
+    const lobeGeo = new THREE.SphereGeometry(lr, 14, 10);
+    const lobe = addOutlinedMesh(chefHat, lobeGeo, hatPuffMat, 1.08, outlineMat);
+    lobe.group.position.set(lx, ly, lz);
+    lobe.group.scale.set(1.08, 0.94, 1.02);
+  }
+
+  // --- Arms (pivoted inside shoulders so they NEVER float or detach) ---
+  function makeArm(side) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.42, 0.72, 0.05);
+
+    const upperColor = isCalico ? (side > 0 ? 0xd97a2e : 0x1d1b22) : 0x222129;
+    const pawColor = isCalico ? 0xfdfbf7 : 0x222129;
+
+    const sleeveGeo = new THREE.SphereGeometry(0.145, 12, 10);
+    const sleeve = addOutlinedMesh(pivot, sleeveGeo, makeToonMat(upperColor, gradientMap), 1.11, outlineMat);
+    sleeve.group.position.set(side * 0.04, -0.07, 0.01);
+    sleeve.group.scale.set(0.95, 1.15, 0.95);
+
+    const pawGeo = new THREE.SphereGeometry(0.142, 12, 10);
+    const paw = addOutlinedMesh(pivot, pawGeo, makeToonMat(pawColor, gradientMap), 1.11, outlineMat);
+    paw.group.position.set(side * 0.06, -0.27, 0.06);
+    paw.group.scale.set(0.96, 0.92, 1.08);
+
+    bodyGroup.add(pivot);
+    return pivot;
+  }
+
+  const leftArmPivot = makeArm(1);
+  const rightArmPivot = makeArm(-1);
+
+  // --- Feet (pivoted inside lower torso, resting cleanly at y = 0.0) ---
+  const footColor = isCalico ? 0xfdfbf7 : 0x222129;
+  const footMat = makeToonMat(footColor, gradientMap);
+  const footGeo = new THREE.SphereGeometry(0.165, 14, 10);
+
+  function makeFoot(side) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.21, 0.20, 0.03);
+
+    const footObj = addOutlinedMesh(pivot, footGeo, footMat, 1.09, outlineMat);
+    footObj.group.position.set(0, -0.10, 0.08);
+    footObj.group.scale.set(0.94, 0.64, 1.28);
+
+    bodyGroup.add(pivot);
+    return pivot;
+  }
+
+  const leftFootPivot = makeFoot(1);
+  const rightFootPivot = makeFoot(-1);
+
+  // --- Articulated 4-Segment Tail (nested chain anchored inside lower back torso) ---
+  const tailColors = isCalico
+    ? [0x1d1b22, 0xd97a2e, 0x1d1b22, 0xd97a2e]
+    : [0x222129, 0x222129, 0x222129, 0x222129];
+  const tailSegments = [];
+  let tailParent = bodyGroup;
+  for (let i = 0; i < 4; i++) {
+    const segPivot = new THREE.Group();
+    if (i === 0) {
+      // Base anchored firmly inside lower back torso (-Z)
+      segPivot.position.set(0, 0.24, -0.36);
+    } else {
+      segPivot.position.set(0, 0.23, 0);
+    }
+    const r = lerp(0.115, 0.095, i / 3);
+    const segGeo = new THREE.CapsuleGeometry(r, 0.16, 6, 10);
+    const segObj = addOutlinedMesh(segPivot, segGeo, makeToonMat(tailColors[i], gradientMap), 1.14, outlineMat);
+    segObj.group.position.set(0, 0.11, 0);
+
+    tailParent.add(segPivot);
+    tailSegments.push(segPivot);
+    tailParent = segPivot;
+  }
+
   return {
-    paw: '#1A191D',
-    upper: '#1A191D',
-    accent: null,
-    tailBase: '#1A191D',
-    tailAccent: null,
-    highlight: '#2E2C33',
-    backHighlight: '#474452'
+    root,
+    bodyGroup,
+    headGroup,
+    leftEarPivot,
+    rightEarPivot,
+    chefHat,
+    leftArmPivot,
+    rightArmPivot,
+    leftFootPivot,
+    rightFootPivot,
+    tailSegments,
+    faceCanvas,
+    faceCtx,
+    faceTex,
+    lastExpr: 'normal',
+    lastBlink: false
   };
 }
 
-// Per-chef exponentially damped animation state (lazy-initialized for zero cross-file coupling)
-function getRigState(c, ang, speed, isHolding, isChopping, isDashing, dirIdx) {
-  const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
-  const rawSpeedFactor = isDashing ? 1 : clamp(speed / 195, 0, 1);
-  const ca = Math.cos(ang);
-  let targetLean = 0;
-  if (speed > 8 || isDashing) {
-    // Canvas +X = Right, +Y = Down: positive rotate(+θ) tilts upright torso clockwise (into +vx)
-    const vxNorm = Math.abs(c.vx) > 2 ? clamp(c.vx / 235, -1, 1) : (isDashing ? (ca < 0 ? -1 : 1) : 0);
-    targetLean = vxNorm * 0.052;
-  }
+function getSharedRenderer() {
+  if (shared) return shared;
+  try {
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(OFFSCREEN_SIZE, OFFSCREEN_SIZE, false);
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
 
-  let rig = c._rig;
-  if (!rig) {
-    // Seed immediately from current pose so single-frame renders (e.g. sheet.html) are crisp
-    rig = {
-      lastTime: now,
-      speedFactor: rawSpeedFactor,
-      lean: targetLean,
-      tailLagAngle: ang,
-      tailPhase: now * 2.8 + c.idx * 1.15,
-      holdW: isHolding ? 1 : 0,
-      chopW: isChopping ? 1 : 0,
-      dashW: isDashing ? 1 : 0,
-      chopPhase: isChopping ? 1.15 : 0,
-      lastDirIdx: dirIdx,
-      turnPopStart: -99
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(
+      -CAM_FRUSTUM_HALF, CAM_FRUSTUM_HALF,
+      CAM_FRUSTUM_HALF, -CAM_FRUSTUM_HALF,
+      0.1, 40
+    );
+    camera.position.set(
+      0,
+      CAM_TARGET_Y + Math.sin(CAM_PITCH_RAD) * CAM_DIST,
+      Math.cos(CAM_PITCH_RAD) * CAM_DIST
+    );
+    camera.lookAt(0, CAM_TARGET_Y, 0);
+
+    // Bright soft studio lighting so cartoon colors stay vivid with clear cel steps
+    scene.add(new THREE.AmbientLight(0xfffaf2, 1.08));
+    scene.add(new THREE.HemisphereLight(0xfff9ee, 0xcbd5e1, 0.62));
+
+    const keyLight = new THREE.DirectionalLight(0xfff6e5, 1.32);
+    keyLight.position.set(3.2, 5.2, 4.4);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xd4ecff, 0.92);
+    rimLight.position.set(-3.8, 3.0, -3.5);
+    scene.add(rimLight);
+
+    const env = {
+      gradientMap: createToonGradient(),
+      outlineMat: new THREE.MeshBasicMaterial({ color: OUTLINE_HEX, side: THREE.BackSide }),
+      hatBandTex: createHatBandTexture()
     };
-    c._rig = rig;
-    return { rig, dt: 0 };
+
+    const rigs = [buildCatRig(true, env), buildCatRig(false, env)];
+    for (const r of rigs) {
+      r.root.visible = false;
+      scene.add(r.root);
+    }
+
+    shared = { renderer, scene, camera, rigs, failed: false };
+    return shared;
+  } catch {
+    shared = { failed: true };
+    return shared;
   }
-
-  const dt = now < rig.lastTime ? 0 : clamp(now - rig.lastTime, 0, 0.05);
-  rig.lastTime = now;
-
-  // Exponentially damped speed & lean (ease smoothly into/out of motion)
-  const speedRate = rawSpeedFactor > rig.speedFactor ? 11.5 : 9.0;
-  rig.speedFactor = damp(rig.speedFactor, rawSpeedFactor, speedRate, dt);
-  rig.lean = damp(rig.lean, targetLean, 10.5, dt);
-
-  // Tail lags behind sudden turns and speeds up seamlessly with locomotion
-  rig.tailLagAngle = dampAngle(rig.tailLagAngle, ang, 7.2, dt);
-  const tailFreq = 2.6 + rig.speedFactor * 4.9 + rig.dashW * 3.8;
-  rig.tailPhase += dt * tailFreq;
-
-  // Smooth state blend weights (no hard snapping between idle, hold, chop, dash)
-  rig.holdW = damp(rig.holdW, isHolding ? 1 : 0, isHolding ? 14 : 11, dt);
-  rig.chopW = damp(rig.chopW, isChopping ? 1 : 0, isChopping ? 16 : 12, dt);
-  rig.dashW = damp(rig.dashW, isDashing ? 1 : 0, isDashing ? 18 : 11, dt);
-
-  if (rig.chopW > 0.01) {
-    rig.chopPhase += dt * 15.5;
-  }
-
-  if (rig.lastDirIdx !== dirIdx) {
-    rig.lastDirIdx = dirIdx;
-    rig.turnPopStart = now;
-  }
-
-  return { rig, dt };
 }
 
 function drawFallbackCat(ctx, isCalico, bodyColor, accentColor) {
   ctx.save();
   ctx.fillStyle = bodyColor;
-  ctx.strokeStyle = LIMB_INK;
-  ctx.lineWidth = LIMB_STROKE;
+  ctx.strokeStyle = '#1E1B18';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.arc(0, -18, 15, 0, Math.PI * 2);
   ctx.fill();
@@ -251,410 +880,209 @@ function drawFallbackCat(ctx, isCalico, bodyColor, accentColor) {
   ctx.restore();
 }
 
-// Evaluate point on a cubic Bezier curve at t in [0, 1]
-function cubicPt(t, p0, p1, p2, p3) {
-  const mt = 1 - t;
-  const mt2 = mt * mt;
-  const t2 = t * t;
-  return mt2 * mt * p0 + 3 * mt2 * t * p1 + 3 * mt * t2 * p2 + t2 * t * p3;
+// Per-chef exponentially damped 3D rig state (lazy-initialized for zero cross-file coupling)
+function getRigState(c, ang, speed, isHolding, isChopping, isDashing) {
+  const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
+  const rawSpeedFactor = isDashing ? 1 : clamp(speed / 195, 0, 1);
+
+  let st = c._rig3d;
+  if (!st) {
+    st = {
+      lastTime: now,
+      speedFactor: rawSpeedFactor,
+      headLagAngle: ang,
+      tailPhase: now * 2.8 + c.idx * 1.15,
+      holdW: isHolding ? 1 : 0,
+      chopW: isChopping ? 1 : 0,
+      dashW: isDashing ? 1 : 0,
+      chopPhase: isChopping ? 1.15 : 0,
+      wasHolding: isHolding,
+      happyTimer: 0,
+      // Independent natural blink timer (2.2–4.5s interval, ~130ms duration)
+      blinkCountdown: 2.2 + Math.random() * 2.3,
+      blinkLeft: 0,
+      // Independent idle ear twitch timer
+      earCountdown: 1.8 + Math.random() * 2.8,
+      earSide: 1,
+      earTwitchLeft: 0
+    };
+    c._rig3d = st;
+    return { st, dt: 0 };
+  }
+
+  const dt = now < st.lastTime ? 0 : clamp(now - st.lastTime, 0, 0.05);
+  st.lastTime = now;
+
+  // Trigger brief happy gleam when releasing/serving a held item
+  if (st.wasHolding && !isHolding && !isDashing && !isChopping) {
+    st.happyTimer = 0.55;
+  }
+  st.wasHolding = isHolding;
+  if (st.happyTimer > 0) st.happyTimer = Math.max(0, st.happyTimer - dt);
+
+  // Smooth damped speed factor
+  const spdRate = rawSpeedFactor > st.speedFactor ? 11.5 : 9.0;
+  st.speedFactor = damp(st.speedFactor, rawSpeedFactor, spdRate, dt);
+
+  // Head-turn lead angle when steering
+  st.headLagAngle = dampAngle(st.headLagAngle, ang, 8.5, dt);
+
+  // Continuous tail phase scaling smoothly from idle to walk/dash
+  st.tailPhase += dt * (2.8 + st.speedFactor * 5.2 + st.dashW * 4.5);
+
+  // Smooth state blend weights
+  st.holdW = damp(st.holdW, isHolding ? 1 : 0, isHolding ? 14 : 11, dt);
+  st.chopW = damp(st.chopW, isChopping ? 1 : 0, isChopping ? 16 : 12, dt);
+  st.dashW = damp(st.dashW, isDashing ? 1 : 0, isDashing ? 18 : 11, dt);
+  if (st.chopW > 0.01) st.chopPhase += dt * 15.5;
+
+  // Natural blinking (independent per cat: 2.2–4.5s, ~130ms blink)
+  if (dt > 0) {
+    if (st.blinkLeft > 0) {
+      st.blinkLeft = Math.max(0, st.blinkLeft - dt);
+    } else {
+      st.blinkCountdown -= dt;
+      if (st.blinkCountdown <= 0) {
+        st.blinkLeft = 0.13;
+        st.blinkCountdown = 2.2 + Math.random() * 2.3;
+      }
+    }
+
+    // Idle ear flicks when standing still
+    if (st.earTwitchLeft > 0) {
+      st.earTwitchLeft = Math.max(0, st.earTwitchLeft - dt);
+    } else if (st.speedFactor < 0.15 && !isDashing && !isChopping) {
+      st.earCountdown -= dt;
+      if (st.earCountdown <= 0) {
+        st.earSide = Math.random() < 0.5 ? 1 : -1;
+        st.earTwitchLeft = 0.22;
+        st.earCountdown = 2.4 + Math.random() * 3.4;
+      }
+    }
+  }
+
+  return { st, dt };
 }
 
-// Dynamic cubic-Bezier S-curve tail: base anchored inside lower torso, mid leading, tip lagging ~0.6 rad
-function drawPuppetTail(ctx, pal, isCalico, ca, sa, rig, isBackView, forceRightDash) {
-  const ph = rig.tailPhase;
-  const spd = rig.speedFactor;
-  const dashW = rig.dashW;
+function updateAndRenderRig3D(ctx, c, rig, st, ang, isDashing, isChopping, isHolding) {
+  const s = shared;
 
-  // Phase-lagged wave terms for authentic S-curve whip
-  const wMid = Math.sin(ph);
-  const wUpper = Math.sin(ph - TAIL_TIP_LAG * 0.55);
-  const wTip = Math.sin(ph - TAIL_TIP_LAG);
+  // Exact Canvas coordinate mapping (+X Right, +Y Down / +Z Front):
+  //   0° (0) -> +π/2 (+X Right) | 90° (π/2) -> 0 (+Z Front) | 180° (π) -> -π/2 (-X Left) | 270° (3π/2) -> -π (-Z Back)
+  rig.root.rotation.y = Math.PI / 2 - ang;
 
-  // Relaxed S-wave idle -> brisker walk sway -> streamlined trailing dash
-  const baseAmp = lerp(3.0, 5.0, spd);
-  const amp = lerp(baseAmp, 1.8, dashW);
-  const turnLag = clamp(normalizeAngleDiff(rig.tailLagAngle, Math.atan2(sa, ca)), -0.95, 0.95);
-  const lagPush = turnLag * (2.6 + spd * 2.2) * (1 - dashW * 0.65);
+  const spd = st.speedFactor;
+  const dashW = st.dashW;
+  const holdW = st.holdW;
+  const chopW = st.chopW;
 
-  let bX, bY, c1X, c1Y, c2X, c2Y, tX, tY;
+  // Grounded torso: ZERO vertical bounce, ZERO waddle! Subtle forward lean into movement.
+  rig.bodyGroup.position.set(0, 0, 0);
+  rig.bodyGroup.rotation.x = 0.055 * spd + 0.25 * dashW;
+  rig.bodyGroup.rotation.z = 0;
 
-  if (forceRightDash) {
-    // Root anchored solidly inside lower dash torso (y=490 spans [-9.3, +6.1]), streamlined straight back
-    bX = -6.6;
-    bY = -9.6;
-    c1X = -13.5;
-    c1Y = -10.8 + wMid * amp * 0.45;
-    c2X = -20.2;
-    c2Y = -12.6 + wUpper * amp * 0.72;
-    tX = -26.2;
-    tY = -15.4 + wTip * amp;
-  } else if (isBackView) {
-    // Back & back-diagonal views (225°–315°): base tucked inside lower back mantle
-    const xBias = -ca * 2.2;
-    bX = xBias;
-    bY = -6.2;
-    c1X = xBias - ca * 2.8 + wMid * amp * 0.62 + lagPush * 0.45;
-    c1Y = -11.4;
-    c2X = xBias - ca * 1.4 - wUpper * amp * 0.48 + lagPush * 0.85;
-    c2Y = -16.8;
-    tX = xBias - ca * 0.8 + wTip * amp * 1.05 + lagPush * 1.15;
-    tY = -22.2 + Math.cos(ph - TAIL_TIP_LAG) * 0.9;
-  } else if (Math.abs(ca) < 0.35 && sa >= 0.35) {
-    // Front view (90°): peeks out around the lower-right side of torso
-    bX = 5.4;
-    bY = -6.8;
-    c1X = 12.6;
-    c1Y = -8.0 + wMid * amp * 0.42;
-    c2X = 17.6 + wUpper * amp * 0.38;
-    c2Y = -13.4 + wUpper * amp * 0.3;
-    tX = 15.6 + wTip * amp * 0.88 + lagPush * 0.45;
-    tY = -20.8 + wTip * amp * 0.25;
-  } else {
-    // Side & front-diagonal views (0°, 45°, 135°, 180°): extends opposite facing direction
-    const side = ca >= 0 ? -1 : 1;
-    bX = side * 6.4;
-    bY = -7.0;
-    c1X = side * 13.8;
-    c1Y = -8.4 + wMid * amp * 0.48;
-    c2X = side * 19.6 + wUpper * amp * 0.35;
-    c2Y = -14.2 + wUpper * amp * 0.25;
-    tX = side * 16.8 + wTip * amp * 0.85 + lagPush * 0.35;
-    tY = -22.0 + wTip * amp * 0.25;
+  // Gentle head-turn lead when steering + lift face forward during dash
+  const steerDelta = normalizeAngleDiff(st.headLagAngle, ang);
+  rig.headGroup.rotation.y = clamp(steerDelta * 0.65, -0.24, 0.24);
+  rig.headGroup.rotation.x = -0.18 * dashW;
+
+  // Chef hat slight tilt-back during dash
+  rig.chefHat.rotation.x = -0.26 * dashW;
+
+  // Idle single-ear flick
+  let leftTwitch = 0;
+  let rightTwitch = 0;
+  if (st.earTwitchLeft > 0) {
+    const t = st.earTwitchLeft / 0.22;
+    const flick = Math.sin(t * Math.PI * 2) * 0.28;
+    if (st.earSide > 0) leftTwitch = flick;
+    else rightTwitch = -flick;
   }
+  rig.leftEarPivot.rotation.z = -0.34 + leftTwitch;
+  rig.rightEarPivot.rotation.z = 0.34 + rightTwitch;
 
-  // Softly blend toward dash streamline if settling out of dash on a non-dash sprite frame
-  if (!forceRightDash && dashW > 0.01) {
-    const dir = ca < 0 ? 1 : -1;
-    c1X = lerp(c1X, dir * 13.5, dashW);
-    c1Y = lerp(c1Y, -10.8 + wMid * 1.1, dashW);
-    c2X = lerp(c2X, dir * 20.0, dashW);
-    c2Y = lerp(c2Y, -12.8 + wUpper * 1.4, dashW);
-    tX = lerp(tX, dir * 25.4, dashW);
-    tY = lerp(tY, -15.6 + wTip * 1.8, dashW);
-  }
+  // Alternating 3D foot strides (negative rotation.x swings hanging limb forward toward +Z)
+  const stride = Math.cos(c.walkPhase) * spd;
+  const dashKick = Math.sin((game.totalTime || 0) * 28) * dashW;
+  rig.leftFootPivot.rotation.x = lerp(-stride * 0.58, 0.55 + dashKick * 0.45, dashW);
+  rig.rightFootPivot.rotation.x = lerp(stride * 0.58, 0.55 - dashKick * 0.45, dashW);
 
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  // Counter-swinging arms (opposing same-side foot) smoothly blended with Hold, Chop, Dash
+  let lArmX = stride * 0.56;
+  let rArmX = -stride * 0.56;
+  let lArmZ = 0.14;
+  let rArmZ = -0.14;
 
-  // Crisp outer ink outline matching PNG sprite linework
-  ctx.beginPath();
-  ctx.moveTo(bX, bY);
-  ctx.bezierCurveTo(c1X, c1Y, c2X, c2Y, tX, tY);
-  ctx.strokeStyle = LIMB_INK;
-  ctx.lineWidth = 8.2;
-  ctx.stroke();
-
-  // Inner fur fill
-  ctx.strokeStyle = pal.tailBase;
-  ctx.lineWidth = 4.2;
-  ctx.stroke();
-
-  if (isCalico) {
-    // Calico ginger-orange band & tip accent along Ofelia's dark tail
-    const bx1 = cubicPt(0.46, bX, c1X, c2X, tX);
-    const by1 = cubicPt(0.46, bY, c1Y, c2Y, tY);
-    const bx2 = cubicPt(0.62, bX, c1X, c2X, tX);
-    const by2 = cubicPt(0.62, bY, c1Y, c2Y, tY);
-    ctx.strokeStyle = pal.tailAccent;
-    ctx.lineWidth = 4.1;
-    ctx.beginPath();
-    ctx.moveTo(bx1, by1);
-    ctx.lineTo(bx2, by2);
-    ctx.stroke();
-
-    ctx.fillStyle = pal.tailAccent;
-    ctx.beginPath();
-    ctx.arc(tX, tY, 2.05, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (pal.highlight) {
-    // Subtle dark charcoal rim highlight along Stella's black tail (crisper on dark back views)
-    const sx = cubicPt(0.28, bX, c1X, c2X, tX);
-    const sy = cubicPt(0.28, bY, c1Y, c2Y, tY);
-    const mx = cubicPt(0.62, bX, c1X, c2X, tX);
-    const my = cubicPt(0.62, bY, c1Y, c2Y, tY);
-    const ex = cubicPt(0.92, bX, c1X, c2X, tX);
-    const ey = cubicPt(0.92, bY, c1Y, c2Y, tY);
-    ctx.strokeStyle = isBackView ? pal.backHighlight : pal.highlight;
-    ctx.lineWidth = isBackView ? 1.85 : 1.55;
-    ctx.beginPath();
-    ctx.moveTo(sx - 0.5, sy - 0.6);
-    ctx.quadraticCurveTo(mx - 0.5, my - 0.6, ex - 0.4, ey + 0.4);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawRoundedFoot(ctx, x, y, rx, ry, rot, scale, pal, isBackView) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.scale(scale, scale);
-
-  ctx.fillStyle = pal.paw;
-  ctx.strokeStyle = LIMB_INK;
-  ctx.lineWidth = LIMB_STROKE;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  if (pal.highlight) {
-    ctx.fillStyle = isBackView ? pal.backHighlight : pal.highlight;
-    ctx.beginPath();
-    ctx.ellipse(-rx * 0.2, -ry * 0.24, rx * 0.44, ry * 0.32, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-// Compute perspective-projected pose for one foot (left side=-1, right side=+1)
-function computeFootPose(side, walkPhase, ca, sa, rig, time, forceRightDash) {
-  const spd = rig.speedFactor;
-  const dashW = rig.dashW;
-  const phase = walkPhase + (side < 0 ? 0 : Math.PI);
-  const fSin = Math.sin(phase); // +1 forward half of stride
-  const fCos = Math.cos(phase); // +1 forward extreme, -1 back extreme
-
-  const isBackView = sa < -0.2;
-  const absCa = Math.abs(ca);
-
-  // Neutral stance firmly overlapped beneath torso bottom (-3.4px) so feet never detach
-  // Slightly narrower spread & lower tuck on back views so heels don't ride up as back bumps
-  const spread = isBackView ? 4.4 : lerp(5.0, 2.8, absCa * (1 - Math.abs(sa) * 0.6));
-  const baseX = side * spread;
-  const baseY = isBackView ? -1.4 : -2.1;
-
-  // Perspective-aware stride projected continuously along facing (ca, sa)
-  //   Side (0°/180°): horizontal forward/back swing + tiny ground-skimming lift on forward pass
-  //   Front/Back (90°/270°): alternating depth scale + slight vertical offset
-  const strideX = fCos * 4.5 * ca * spd;
-  const liftY = -Math.max(0, -fSin) * (1.85 + 0.55 * absCa) * spd;
-  const depthOffsetY = fCos * 1.45 * sa * spd;
-  const depthScale = 1 + fCos * 0.095 * sa * spd;
-
-  // Subtle natural hip angle
-  const walkRot = side * 0.06 + (fCos * 0.22 * ca + fSin * 0.08 * sa) * spd;
-
-  let x = baseX + strideX;
-  let y = baseY + liftY + depthOffsetY;
-  let rot = walkRot;
-  let scale = depthScale;
-  let rx = 4.15;
-  let ry = 2.75;
-
-  // Compute depth order for far/near Z-layering
-  // Positive depth = closer to camera (drawn on near/front layer)
-  let depth = (fCos * sa * spd) * 1.2;
-  if (absCa > 0.35) {
-    // On side and 3/4 views, far hip foot sits slightly behind torso
-    depth += side * (ca >= 0 ? -0.35 : 0.35) * absCa;
-  }
-
-  // Smoothly blend into rapid trailing sprint kick during dash (anchored inside dash torso bottom)
-  if (dashW > 0.01) {
-    const kick = Math.sin(time * 28 + (side < 0 ? 0 : Math.PI));
-    const dashDir = forceRightDash ? 1 : (ca < 0 ? -1 : 1);
-    const kickX = forceRightDash
-      ? (side < 0 ? -5.8 : -1.2) + kick * 2.8
-      : (side * 2.5 - dashDir * 3.8) + kick * 2.6 * dashDir;
-    const kickY = (side < 0 ? -3.4 : -2.2) - Math.max(0, kick) * 1.5;
-    const kickRot = (forceRightDash ? -0.38 : -0.34 * dashDir) + kick * 0.16;
-
-    x = lerp(x, kickX, dashW);
-    y = lerp(y, kickY, dashW);
-    rot = lerp(rot, kickRot, dashW);
-    scale = lerp(scale, side < 0 ? 0.96 : 1.02, dashW);
-    rx = lerp(rx, 4.35, dashW);
-    ry = lerp(ry, 2.55, dashW);
-    depth = lerp(depth, side < 0 ? -1 : 1, dashW);
-  }
-
-  return { x, y, rot, scale, rx, ry, depth, isBackView };
-}
-
-function drawPuppetFeet(ctx, pal, walkPhase, ca, sa, rig, time, forceRightDash, layer) {
-  const left = computeFootPose(-1, walkPhase, ca, sa, rig, time, forceRightDash);
-  const right = computeFootPose(1, walkPhase, ca, sa, rig, time, forceRightDash);
-
-  const feet = [left, right];
-  // Draw far foot first if both share the same layer
-  feet.sort((a, b) => a.depth - b.depth);
-
-  for (const f of feet) {
-    const isFar = f.depth < -0.12;
-    if (layer === 'far' && !isFar) continue;
-    if (layer === 'near' && isFar) continue;
-    drawRoundedFoot(ctx, f.x, f.y, f.rx, f.ry, f.rot, f.scale, pal, f.isBackView);
-  }
-}
-
-// Connected shoulder-to-paw capsule arm so limbs NEVER detach or float at any angle
-function drawConnectedArm(ctx, sx, sy, px, py, wristRot, pal, isCalico, isRightArm, isBackView) {
-  const dx = px - sx;
-  const dy = py - sy;
-  const dist = Math.hypot(dx, dy);
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  // Upper arm / sleeve bridge overlapping deep inside torso outline
-  if (dist > 0.8) {
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(px, py);
-    ctx.strokeStyle = LIMB_INK;
-    ctx.lineWidth = 7.4;
-    ctx.stroke();
-
-    ctx.strokeStyle = isCalico ? (isRightArm ? pal.accent : pal.upper) : pal.upper;
-    ctx.lineWidth = 3.6;
-    ctx.stroke();
-  }
-
-  // Rounded paw with subtle wrist follow-through rotation
-  ctx.translate(px, py);
-  ctx.rotate(wristRot);
-  ctx.fillStyle = pal.paw;
-  ctx.strokeStyle = LIMB_INK;
-  ctx.lineWidth = LIMB_STROKE;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 3.25, 3.35, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  if (pal.highlight) {
-    ctx.fillStyle = isBackView ? pal.backHighlight : pal.highlight;
-    ctx.beginPath();
-    ctx.ellipse(-0.6, -0.85, 1.35, 1.05, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-// Compute blended arm kinematics across Idle/Walk, Hold, Chop, and Dash (zero hard snaps)
-function computeArmPose(side, opts) {
-  const { walkPhase, ca, sa, rig, forceRightDash } = opts;
-  const spd = rig.speedFactor;
-  const holdW = rig.holdW;
-  const chopW = rig.chopW;
-  const dashW = rig.dashW;
-  const isBackView = sa < -0.2;
-  const absCa = Math.abs(ca);
-  const sideMode = absCa * (1 - Math.abs(sa) * 0.55);
-
-  // Shoulder roots solidly inside torso outline (y=450 spans [-10.1, +10.1] at local y=-14.2)
-  const sxBase = lerp(side * 7.6, side * 1.6, sideMode) + ca * 1.1;
-  const syBase = -14.1;
-
-  // --- 1. Idle / Counter-Swing Walk (exact 180° opposite the same-side foot's cos(phase)) ---
-  // Left arm swings forward (+1) when right foot steps forward (+1), projected along (ca, sa).
-  const footPhase = walkPhase + (side < 0 ? 0 : Math.PI);
-  const swing = -Math.cos(footPhase) * spd;
-  const wristLag = -Math.cos(footPhase - WRIST_PHASE_LAG) * spd;
-
-  const restDx = side * lerp(2.2, 0.4, sideMode);
-  const restDy = 3.4;
-  const walkDx = restDx + swing * 4.4 * ca;
-  const walkDy = restDy + swing * 2.2 * sa - Math.abs(swing) * 0.9 * absCa;
-
-  let sx = sxBase;
-  let sy = syBase;
-  let px = sxBase + walkDx;
-  let py = syBase + walkDy;
-  // Canvas +Y down: rotating a downward-hanging arm counter-clockwise (-θ) swings paw toward +X (right)
-  let rot = side * 0.22 - wristLag * 0.46 * ca - swing * 0.14 * side * sa;
-
-  // --- 2. Hold pose (both paws projected forward along (ca, sa) to cradle held item) ---
+  // Hold: reach both arms forward (+Z) to cradle held item
   if (holdW > 0.01) {
-    const carrySwayX = Math.sin(walkPhase) * 1.1 * spd;
-    const holdSpread = lerp(6.8, 3.4, sideMode);
-    const holdPx = ca * lerp(7.2, 8.0, absCa) + side * holdSpread + carrySwayX;
-    const holdPy = -12.2 + sa * 3.4;
-    const holdRot = side * 0.28 + carrySwayX * 0.06;
-
-    px = lerp(px, holdPx, holdW);
-    py = lerp(py, holdPy, holdW);
-    rot = lerp(rot, holdRot, holdW);
+    const sway = Math.sin(c.walkPhase) * 0.08 * spd;
+    lArmX = lerp(lArmX, -1.02 + sway, holdW);
+    rArmX = lerp(rArmX, -1.02 - sway, holdW);
+    lArmZ = lerp(lArmZ, -0.26, holdW);
+    rArmZ = lerp(rArmZ, 0.26, holdW);
   }
 
-  // --- 3. Chop pose (both paws projected forward along (ca, sa) toward cutting board) ---
+  // Chop: focused rhythmic alternating downward strikes
   if (chopW > 0.01) {
-    const chopOff = side < 0 ? 0 : Math.PI;
-    const strike = chopCurve(rig.chopPhase + chopOff); // -1 raised, +1 struck down
-    const chopSpread = lerp(6.0, 3.0, sideMode);
-    const chopPx = ca * 6.8 + side * chopSpread;
-    const chopPy = -12.2 + sa * 2.8 + strike * 3.6;
-    const chopRot = side * (0.34 - strike * 0.22);
-
-    px = lerp(px, chopPx, chopW);
-    py = lerp(py, chopPy, chopW);
-    rot = lerp(rot, chopRot, chopW);
+    const strikeL = chopCurve(st.chopPhase);
+    const strikeR = chopCurve(st.chopPhase + Math.PI);
+    lArmX = lerp(lArmX, -0.96 + strikeL * 0.42, chopW);
+    rArmX = lerp(rArmX, -0.96 + strikeR * 0.42, chopW);
+    lArmZ = lerp(lArmZ, -0.18, chopW);
+    rArmZ = lerp(rArmZ, 0.18, chopW);
   }
 
-  // --- 4. Dash pose (tucked cleanly forward matching leaning Row 2, Col 2 sprite) ---
+  // Dash: tucked forward arms reaching into the sprint
   if (dashW > 0.01) {
-    const dashSx = forceRightDash ? (side < 0 ? 3.2 : 1.0) : sxBase;
-    const dashSy = forceRightDash ? (side < 0 ? -14.8 : -13.0) : syBase;
-    const dashPx = forceRightDash
-      ? (side < 0 ? 8.8 : 7.2)
-      : ca * 6.6 + side * lerp(4.2, 2.2, absCa);
-    const dashPy = forceRightDash
-      ? (side < 0 ? -13.8 : -10.8)
-      : -12.0 + sa * 2.4;
-    const dashRot = forceRightDash ? (side < 0 ? -0.48 : -0.58) : side * 0.35 - 0.35 * ca;
-
-    sx = lerp(sx, dashSx, dashW);
-    sy = lerp(sy, dashSy, dashW);
-    px = lerp(px, dashPx, dashW);
-    py = lerp(py, dashPy, dashW);
-    rot = lerp(rot, dashRot, dashW);
+    lArmX = lerp(lArmX, -1.16, dashW);
+    rArmX = lerp(rArmX, -1.05, dashW);
+    lArmZ = lerp(lArmZ, -0.16, dashW);
+    rArmZ = lerp(rArmZ, 0.16, dashW);
   }
 
-  // Far/near Z-ordering:
-  //   - Back view (270°): both arms sit behind upper back unless holding/chopping on diagonals
-  //   - Side & 3/4 views: far arm goes behind torso, near arm draws in front of apron edge
-  //   - Front view (90°): both arms sit neatly in front
-  let isBackLayer;
-  if (forceRightDash) {
-    isBackLayer = side < 0; // left/far arm tucked behind dash sprite, right/near arm in front
-  } else if (isBackView && absCa < 0.38) {
-    isBackLayer = true;
-  } else if (absCa > 0.25) {
-    const farSide = ca >= 0 ? -1 : 1;
-    // On back-diagonals both tuck further back; on front/side diagonals far arm behind, near arm front
-    isBackLayer = isBackView ? true : (side === farSide);
-  } else {
-    isBackLayer = false;
+  rig.leftArmPivot.rotation.set(lArmX, 0, lArmZ);
+  rig.rightArmPivot.rotation.set(rArmX, 0, rArmZ);
+
+  // Articulated 4-segment tail: sinusoidal S-wave with phase lag from base to tip
+  const tailAmp = lerp(lerp(0.20, 0.34, spd), 0.11, dashW);
+  const basePitch = [-0.46, 0.22, 0.24, -0.12];
+  const dashPitch = [-1.18, -0.14, -0.06, -0.04];
+  for (let i = 0; i < 4; i++) {
+    const seg = rig.tailSegments[i];
+    const wave = Math.sin(st.tailPhase - i * 0.58) * tailAmp * (0.75 + i * 0.16);
+    seg.rotation.x = lerp(basePitch[i], dashPitch[i], dashW);
+    seg.rotation.z = wave;
   }
 
-  return {
-    sx,
-    sy,
-    px,
-    py,
-    rot,
-    isBackLayer,
-    isRightArm: side > 0,
-    isBackView
-  };
-}
-
-function drawPuppetArms(ctx, pal, isCalico, opts) {
-  const { layer } = opts;
-  const left = computeArmPose(-1, opts);
-  const right = computeArmPose(1, opts);
-
-  for (const arm of [left, right]) {
-    const targetLayer = arm.isBackLayer ? 'back' : 'front';
-    if (layer !== targetLayer) continue;
-    drawConnectedArm(ctx, arm.sx, arm.sy, arm.px, arm.py, arm.rot, pal, isCalico, arm.isRightArm, arm.isBackView);
+  // Dynamic facial texture update ONLY when expression or blink state changes
+  const expr = isDashing ? 'dash'
+    : isChopping ? 'chop'
+    : (isHolding || st.happyTimer > 0) ? 'happy'
+    : 'normal';
+  const isBlink = st.blinkLeft > 0 && expr !== 'dash' && c.blinkTimer < 90;
+  if (rig.lastExpr !== expr || rig.lastBlink !== isBlink) {
+    rig.lastExpr = expr;
+    rig.lastBlink = isBlink;
+    drawFaceCanvas(rig.faceCtx, c.idx === 0, expr, isBlink);
+    rig.faceTex.needsUpdate = true;
   }
+
+  // Show only this cat, render offscreen 192×192 WebGL, and stamp onto 2D canvas
+  for (const r of s.rigs) r.root.visible = (r === rig);
+  s.renderer.render(s.scene, s.camera);
+  rig.root.visible = false;
+
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    s.renderer.domElement,
+    0, 0, OFFSCREEN_SIZE, OFFSCREEN_SIZE,
+    -STAMP_SIZE / 2, -STAMP_ANCHOR_Y, STAMP_SIZE, STAMP_SIZE
+  );
 }
 
 // =========================================================================
-// HYBRID PUPPET CHEF RENDERER (OFELIA & STELLA)
+// PUBLIC CHEF RENDERER (OFELIA & STELLA)
 // Ground shadow ring pivot anchored at (0, 0) via translate(c.x, c.y + 17)
 // =========================================================================
 export function drawChef(c) {
@@ -663,58 +1091,33 @@ export function drawChef(c) {
   const isMine = c.idx === game.activeChefIdx;
   const fallbackFill = isCalico ? '#f59e0b' : '#14b8a6';
   const ringCol = isCalico ? '#f59e0b' : '#14b8a6';
-  const pal = getLimbPalette(isCalico);
 
   const ang = Number.isFinite(c.facingAngle) ? c.facingAngle : Math.atan2(c.facingY, c.facingX);
   const ca = Math.cos(ang); // +1 right, -1 left
   const sa = Math.sin(ang); // +1 down/front, -1 up/back
   const itemBehind = sa < -0.15;
-  const tailInFront = sa < -0.2;
 
   const speed = Math.hypot(c.vx, c.vy);
   const isDashing = c.dashTimer > 0;
   const isChopping = c.workTimer > 0 && !isDashing && !c.held;
   const isHolding = Boolean(c.held) && !isDashing;
 
-  // Nearest of 8 directional frames in Canvas coordinates (+X = Right, +Y = Down/Front):
-  //   0: 0° Right (R0,C0)      | 1: 45° Front-Right (R0,C1) | 2: 90° Front (R0,C2) | 3: 135° Front-Left (R0,C3)
-  //   4: 180° Left (R1,C0)     | 5: 225° Back-Left (R1,C1)  | 6: 270° Back (R1,C2) | 7: 315° Back-Right (R1,C3)
-  const normAng = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-  const dirIdx = Math.round(normAng / (Math.PI / 4)) % 8;
+  const { st } = getRigState(c, ang, speed, isHolding, isChopping, isDashing);
 
-  // Smooth, grounded velocity-driven animation state
-  const { rig } = getRigState(c, ang, speed, isHolding, isChopping, isDashing, dirIdx);
-
-  // Cushioned 8-angle turn pop (100ms horizontal pop: scaleX 0.88 -> 1.0)
-  let turnPopScaleX = 1.0;
-  if (!isDashing && rig.dashW < 0.25) {
-    const popElapsed = (game.totalTime || 0) - rig.turnPopStart;
-    if (popElapsed >= 0 && popElapsed < TURN_POP_DURATION) {
-      const t = popElapsed / TURN_POP_DURATION;
-      const easeOut = 1 - (1 - t) * (1 - t);
-      turnPopScaleX = 0.88 + 0.12 * easeOut;
-    }
-  }
-
-  // Grounded torso: ZERO vertical hop, ZERO side-to-side waddle, ZERO idle breathing pulse!
-  // Only subtle velocity lean and minimal damped dash streamline stretch.
-  const animScaleX = turnPopScaleX * (1 + rig.dashW * 0.045);
-  const animScaleY = 1 - rig.dashW * 0.025;
-  const shadowScaleX = 1 + rig.dashW * 0.08;
-
-  // Held item grounded at paw height with subtle horizontal carry-sway tied to walk cycle
-  const carrySwayX = Math.sin(c.walkPhase) * 1.1 * rig.speedFactor * rig.holdW;
-  const holdWorldX = c.x + ca * 13.5 + carrySwayX;
-  const holdWorldY = c.y + 3.2 + sa * 6.2;
+  // Held item position grounded at paw height with subtle horizontal carry-sway
+  const carrySwayX = Math.sin(c.walkPhase) * 1.1 * st.speedFactor * st.holdW;
+  const holdWorldX = c.x + ca * 14.0 + carrySwayX;
+  const holdWorldY = c.y + 3.2 + sa * 6.5;
   if (c.held && itemBehind) {
     drawItemIcon(c.held, holdWorldX, holdWorldY, 22);
   }
 
   ctx.save();
-  // Translate to ground shadow pivot (0, 0) while preserving exact kitchen floor height (c.y + 17)
+  // Translate to ground shadow pivot (0, 0) matching kitchen floor height
   ctx.translate(c.x, c.y + 17);
 
   // Soft ground shadow firmly anchored at (0, 0)
+  const shadowScaleX = 1 + st.dashW * 0.1;
   ctx.fillStyle = 'rgba(15, 10, 25, 0.34)';
   ctx.beginPath();
   ctx.ellipse(0, 0, 16 * shadowScaleX, 6.5, 0, 0, Math.PI * 2);
@@ -757,90 +1160,14 @@ export function drawChef(c) {
     ctx.restore();
   }
 
-  const sheet = SPRITE_SHEETS[c.idx] || SPRITE_SHEETS[0];
-  if (sheet && sheet.loaded && sheet.img.naturalWidth > 0) {
-    const cellW = sheet.img.naturalWidth / SHEET_COLS;
-    const cellH = sheet.img.naturalHeight / SHEET_ROWS;
-
-    let row = Math.floor(dirIdx / SHEET_COLS);
-    let col = dirIdx % SHEET_COLS;
-    let flipX = false;
-    let anchorY = STAND_ANCHOR_Y;
-    const useDashSprite = isDashing || rig.dashW > 0.55;
-
-    if (useDashSprite) {
-      // Row 2, Col 2: Dashing (Right); flip horizontally only when moving left (cos(facingAngle) < 0)
-      row = 2;
-      col = 2;
-      flipX = ca < 0;
-      anchorY = DASH_ANCHOR_Y;
-    } else if ((isChopping || rig.chopW > 0.5) && sa >= -0.25) {
-      // Row 2, Col 3: Chopping (front/side); directional frame when facing away
-      row = 2;
-      col = 3;
-      anchorY = CHOP_ANCHOR_Y;
-    }
-
-    const effCa = useDashSprite ? 1 : ca;
-    const effSa = useDashSprite ? 0 : sa;
-    const armOpts = {
-      walkPhase: c.walkPhase,
-      ca: effCa,
-      sa: effSa,
-      rig,
-      forceRightDash: useDashSprite
-    };
-
-    // Apply dash horizontal flip across the entire puppet rig so limbs match the sprite seamlessly
-    ctx.save();
-    if (flipX) ctx.scale(-1, 1);
-
-    // 1. Far foot behind torso (perspective depth Z-ordering)
-    drawPuppetFeet(ctx, pal, c.walkPhase, effCa, effSa, rig, game.totalTime || 0, useDashSprite, 'far');
-
-    // 2. Grounded torso transform (subtle velocity lean + turn pop, ZERO hop/waddle/breathing)
-    ctx.save();
-    if (rig.lean) ctx.rotate(flipX ? -rig.lean : rig.lean);
-    ctx.scale(animScaleX, animScaleY);
-
-    // 2a. Dynamic S-curve tail behind sprite on front/side views (0°–180°) & dashing
-    if (!tailInFront || useDashSprite) {
-      drawPuppetTail(ctx, pal, isCalico, effCa, effSa, rig, false, useDashSprite);
-    }
-
-    // 2b. Far arm / back-view arms rendered behind the torso sprite
-    drawPuppetArms(ctx, pal, isCalico, { ...armOpts, layer: 'back' });
-
-    // 2c. Limbless 4x3 PNG torso/head sprite
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(
-      sheet.img,
-      col * cellW, row * cellH, cellW, cellH,
-      -DRAW_SIZE / 2, -DRAW_SIZE * anchorY, DRAW_SIZE, DRAW_SIZE
-    );
-
-    // 2d. Near foot anchored directly along bottom hem of torso (no gap/float)
-    drawPuppetFeet(ctx, pal, c.walkPhase, effCa, effSa, rig, game.totalTime || 0, useDashSprite, 'near');
-
-    // 2e. Near / front swinging or action arm overlapping the apron edge
-    drawPuppetArms(ctx, pal, isCalico, { ...armOpts, layer: 'front' });
-
-    // 2f. Dynamic S-curve tail in front of lower torso on back views (225°–315°)
-    if (tailInFront && !useDashSprite) {
-      drawPuppetTail(ctx, pal, isCalico, effCa, effSa, rig, true, false);
-    }
-
-    ctx.restore(); // end torso transform
-    ctx.restore(); // end flipX
+  const s = getSharedRenderer();
+  if (s && !s.failed && s.rigs[c.idx]) {
+    updateAndRenderRig3D(ctx, c, s.rigs[c.idx], st, ang, isDashing, isChopping, isHolding);
   } else {
-    ctx.save();
-    ctx.scale(animScaleX, animScaleY);
     drawFallbackCat(ctx, isCalico, fallbackFill, '#fff9f0');
-    ctx.restore();
   }
 
-  ctx.restore(); // end chef
+  ctx.restore();
 
   // Held item drawn in front of the cat when facing side/down (2.5D depth)
   if (c.held && !itemBehind) {
