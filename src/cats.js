@@ -67,40 +67,92 @@ export function createChef(idx, x, y) {
 }
 
 // =========================================================================
-// 4×5 MULTI-FRAME WALK-CYCLE SPRITE SHEET RENDERER
-//   Grid layout (0-indexed; cellW = img.width / 4, cellH = img.height / 5):
-//     Row 0 (Down/Front, 90°, +Y): Cols 0–3 (Col 1 = neutral standing)
-//     Row 1 (Right,       0°, +X): Cols 0–3 (Col 1 = neutral standing)
-//     Row 2 (Left,      180°, -X): Cols 0–3 (Col 1 = neutral standing)
-//     Row 3 (Up/Back,   270°, -Y): Cols 0–3 (Col 1 = neutral standing)
-//     Row 4 (Action Row):
-//       Col 0: Front idle happy blink (closed eyes)
-//       Col 1: Unused in gameplay (real held item renders over Rows 0–3)
-//       Col 2: Dashing Right (flipX when Math.cos(facingAngle) < 0)
-//       Col 3: Unused in gameplay (no baked-in cutting board overlap)
+// PRE-ALIGNED 4×5 MULTI-FRAME SPRITE SHEET RENDERER
+//   - Scans every cell once on load via getImageData (alpha > 20)
+//   - Anchors foot baseline at maxY & upper-75% median X (ignores wagging tail)
+//   - Normalizes silhouette height across Rows 0–3 & blink frame (no popping)
+//   - Per-chef curated sequences skip twisted/bowless frames
+//   - Velocity-first cardinal facing + ~80ms smoothstep turn/dash crossfade
 // =========================================================================
 const SHEET_COLS = 4;
 const SHEET_ROWS = 5;
-const DRAW_SIZE = 62;
-const STAND_ANCHOR_Y = 0.988; // rows 0–3 & blink feet bottom (~442/448) rest squarely on (0, 0)
-const DASH_ANCHOR_Y = 0.96;   // row 4, col 2 dash feet bottom (~430/448)
-const WALK_FPS_AT_FULL = 9.0; // target 8–10 fps at full walk speed (235 px/s)
+const ALPHA_THRESHOLD = 20;
+const TARGET_VISUAL_HEIGHT = 58; // consistent silhouette height on game canvas
 const FULL_WALK_SPEED = 235;
-const MAX_LEAN_RAD = 0.03;    // subtle ±0.03 rad horizontal velocity lean
-const HYSTERESIS_RAD = (10 * Math.PI) / 180; // ~10° margin prevents diagonal row flicker
+const CYCLES_PER_SEC = 2.1;      // ~4.2 footfalls/sec across 2-frame & 4-frame sequences
+const CROSSFADE_DURATION = 0.08; // ~80ms smoothstep turn/dash crossfade
+const MAX_SHEAR_X = 0.045;       // subtle foot-anchored horizontal weight-shift lean
+const VEL_DEADZONE = 12;         // use (vx, vy) directly when moving above deadzone
+const RATIO_HYSTERESIS = 1.14;   // ~14% |vx| vs |vy| buffer prevents diagonal flicker
+const ANG_HYSTERESIS = 0.14;     // ~8° shortest circular angular hysteresis when stationary
 
-// Cardinal row center angles in Canvas coords (+X Right, +Y Down)
+// Row indices in Canvas coords (+X Right, +Y Down)
+//   Row 0: Down/Front (90°) | Row 1: Right (0°) | Row 2: Left (180°) | Row 3: Up/Back (270°)
 const CARDINAL_ANGLES = [
-  Math.PI / 2,       // Row 0: Down / Front (90°)
-  0,                 // Row 1: Right (0°)
-  Math.PI,           // Row 2: Left (180°)
-  (3 * Math.PI) / 2  // Row 3: Up / Back (270°)
+  Math.PI / 2,       // Row 0: Down / Front
+  0,                 // Row 1: Right
+  Math.PI,           // Row 2: Left
+  (3 * Math.PI) / 2  // Row 3: Up / Back
 ];
-// Tie-break order favors Front (Row 0) on 45°/135° and Back (Row 3) on 225°/315°
-const CARDINAL_PRIORITY = [0, 3, 1, 2];
+const CARDINAL_PRIORITY = [0, 3, 1, 2]; // favor Front on 45°/135°, Back on 225°/315°
+
+// Curated per-chef sequences skipping twisted / bowless / baked-in frames
+const CHEF_SEQUENCES = [
+  // 0 = Ofelia (Calico) — never mirror front (orange forehead streak stays on same side);
+  //                       skip Back Cols 1 & 3 (pink collar bow vanishes there)
+  {
+    0: {
+      idle: { r: 0, c: 1, flip: false },
+      walk: [{ r: 0, c: 0, flip: false }, { r: 0, c: 1, flip: false }, { r: 0, c: 2, flip: false }, { r: 0, c: 3, flip: false }]
+    },
+    1: {
+      idle: { r: 1, c: 1, flip: false },
+      walk: [{ r: 1, c: 0, flip: false }, { r: 1, c: 1, flip: false }, { r: 1, c: 2, flip: false }, { r: 1, c: 3, flip: false }]
+    },
+    2: {
+      idle: { r: 2, c: 1, flip: false },
+      walk: [{ r: 2, c: 0, flip: false }, { r: 2, c: 1, flip: false }, { r: 2, c: 2, flip: false }, { r: 2, c: 3, flip: false }]
+    },
+    3: {
+      idle: { r: 3, c: 0, flip: false },
+      walk: [{ r: 3, c: 0, flip: false }, { r: 3, c: 2, flip: false }]
+    }
+  },
+  // 1 = Stella (Black Cat) — skip Front Cols 1–3 (twist 3/4 right) & Back Cols 1, 3 (twist 3/4 back-right)
+  {
+    0: {
+      idle: { r: 0, c: 0, flip: false },
+      walk: [{ r: 0, c: 0, flip: false }, { r: 0, c: 0, flip: true }]
+    },
+    1: {
+      idle: { r: 1, c: 1, flip: false },
+      walk: [{ r: 1, c: 0, flip: false }, { r: 1, c: 1, flip: false }, { r: 1, c: 2, flip: false }, { r: 1, c: 3, flip: false }]
+    },
+    2: {
+      idle: { r: 2, c: 1, flip: false },
+      walk: [{ r: 2, c: 0, flip: false }, { r: 2, c: 1, flip: false }, { r: 2, c: 2, flip: false }, { r: 2, c: 3, flip: false }]
+    },
+    3: {
+      idle: { r: 3, c: 0, flip: false },
+      walk: [
+        { r: 3, c: 0, flip: false },
+        { r: 3, c: 2, flip: false },
+        { r: 3, c: 0, flip: true },
+        { r: 3, c: 2, flip: true }
+      ]
+    }
+  }
+];
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
+}
+
+function median(arr) {
+  if (!arr.length) return 0;
+  const s = arr.slice().sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return (s.length & 1) ? s[mid] : (s[mid - 1] + s[mid]) * 0.5;
 }
 
 function angleDist(a, b) {
@@ -109,9 +161,159 @@ function angleDist(a, b) {
   return d;
 }
 
-function pickCardinalRow(normAng, prevRow) {
+// Compute tight opaque bounds, tail-resistant horizontal center, foot baseline & height normalization
+function analyzeSpriteSheet(img) {
+  const cellW = Math.floor(img.naturalWidth / SHEET_COLS);
+  const cellH = Math.floor(img.naturalHeight / SHEET_ROWS);
+  const frames = [];
+  const rawHeights = [];
+
+  let tmpCanvas = null;
+  let tmpCtx = null;
+  let canScan = true;
+  try {
+    tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = cellW;
+    tmpCanvas.height = cellH;
+    tmpCtx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+    if (!tmpCtx) canScan = false;
+  } catch {
+    canScan = false;
+  }
+
+  for (let r = 0; r < SHEET_ROWS; r++) {
+    const rowArr = [];
+    for (let c = 0; c < SHEET_COLS; c++) {
+      const sx = c * cellW;
+      const sy = r * cellH;
+      const info = {
+        sx, sy, sw: cellW, sh: cellH,
+        anchorX: cellW * 0.5,
+        anchorY: cellH * 0.985,
+        boxH: cellH * 0.92,
+        scale: 1.0
+      };
+
+      if (canScan) {
+        try {
+          tmpCtx.clearRect(0, 0, cellW, cellH);
+          tmpCtx.drawImage(img, sx, sy, cellW, cellH, 0, 0, cellW, cellH);
+          const data = tmpCtx.getImageData(0, 0, cellW, cellH).data;
+
+          let minX = cellW;
+          let maxX = -1;
+          let minY = cellH;
+          let maxY = -1;
+
+          for (let y = 0; y < cellH; y++) {
+            const rowOff = y * cellW * 4;
+            for (let x = 0; x < cellW; x++) {
+              if (data[rowOff + x * 4 + 3] > ALPHA_THRESHOLD) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+
+          if (maxX >= minX && maxY >= minY) {
+            const boxH = maxY - minY + 1;
+            // Anchor feet flush on exact ground shadow ring baseline
+            info.anchorY = maxY;
+            info.boxH = boxH;
+
+            // Compute median horizontal midpoint over the upper ~75% (head & torso), ignoring swinging tails
+            const upperEnd = Math.min(cellH - 1, minY + Math.floor(boxH * 0.75));
+            const rowMids = [];
+            for (let y = minY; y <= upperEnd; y++) {
+              const rowOff = y * cellW * 4;
+              let rMin = -1;
+              let rMax = -1;
+              for (let x = minX; x <= maxX; x++) {
+                if (data[rowOff + x * 4 + 3] > ALPHA_THRESHOLD) {
+                  if (rMin === -1) rMin = x;
+                  rMax = x;
+                }
+              }
+              if (rMin !== -1) rowMids.push((rMin + rMax) * 0.5);
+            }
+            info.anchorX = rowMids.length ? median(rowMids) : (minX + maxX) * 0.5;
+            if (r < 4) rawHeights.push(boxH);
+          }
+        } catch {
+          canScan = false;
+        }
+      }
+      rowArr.push(info);
+    }
+    frames.push(rowArr);
+  }
+
+  const medianH = rawHeights.length ? median(rawHeights) : cellH * 0.92;
+  const basePxScale = TARGET_VISUAL_HEIGHT / medianH;
+
+  for (let r = 0; r < SHEET_ROWS; r++) {
+    for (let c = 0; c < SHEET_COLS; c++) {
+      const f = frames[r][c];
+      // Normalize walk (Rows 0–3) & blink (4,0) frames to one consistent silhouette height
+      if (r < 4 || (r === 4 && c === 0)) {
+        const norm = clamp(medianH / Math.max(1, f.boxH), 0.92, 1.08);
+        f.scale = basePxScale * norm;
+      } else {
+        // Keep natural leaning sprint size on Dash (4,2) without over-scaling
+        f.scale = basePxScale;
+      }
+    }
+  }
+
+  return frames;
+}
+
+function loadSpriteSheet(src) {
+  const entry = { img: new Image(), loaded: false, failed: false, frames: null };
+  entry.img.decoding = 'async';
+  entry.img.onload = () => {
+    if (entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0) {
+      entry.frames = analyzeSpriteSheet(entry.img);
+      entry.loaded = true;
+    }
+  };
+  entry.img.onerror = () => {
+    entry.failed = true;
+  };
+  entry.img.src = src;
+  return entry;
+}
+
+const SPRITE_SHEETS = [
+  loadSpriteSheet('/assets/ofelia.png'), // 0 = Ofelia (Calico)
+  loadSpriteSheet('/assets/stella.png')  // 1 = Stella (Black Cat)
+];
+
+// Velocity-first cardinal facing row (Canvas +X Right, +Y Down) with tiny anti-flicker hysteresis
+function pickFacingRow(vx, vy, normAng, prevRow) {
+  const speed = Math.hypot(vx, vy);
+  if (speed > VEL_DEADZONE) {
+    const ax = Math.abs(vx);
+    const ay = Math.abs(vy);
+    const prevIsHoriz = prevRow === 1 || prevRow === 2;
+    const prevIsVert = prevRow === 0 || prevRow === 3;
+
+    if (prevIsHoriz) {
+      // Switch to vertical only past ratio buffer; sharp left↔right flips switch immediately
+      return ay > ax * RATIO_HYSTERESIS ? (vy > 0 ? 0 : 3) : (vx >= 0 ? 1 : 2);
+    }
+    if (prevIsVert) {
+      // Switch to horizontal only past ratio buffer; sharp up↔down flips switch immediately
+      return ax > ay * RATIO_HYSTERESIS ? (vx > 0 ? 1 : 2) : (vy >= 0 ? 0 : 3);
+    }
+    return ax >= ay ? (vx >= 0 ? 1 : 2) : (vy >= 0 ? 0 : 3);
+  }
+
+  // Stationary / turning in place: derive from normalized facingAngle in [0, 2π)
   if (prevRow !== null && prevRow !== undefined) {
-    if (angleDist(normAng, CARDINAL_ANGLES[prevRow]) <= Math.PI / 4 + HYSTERESIS_RAD) {
+    if (angleDist(normAng, CARDINAL_ANGLES[prevRow]) <= Math.PI / 4 + ANG_HYSTERESIS) {
       return prevRow;
     }
   }
@@ -126,24 +328,6 @@ function pickCardinalRow(normAng, prevRow) {
   }
   return bestRow;
 }
-
-function loadSpriteSheet(src) {
-  const entry = { img: new Image(), loaded: false, failed: false };
-  entry.img.decoding = 'async';
-  entry.img.onload = () => {
-    entry.loaded = entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0;
-  };
-  entry.img.onerror = () => {
-    entry.failed = true;
-  };
-  entry.img.src = src;
-  return entry;
-}
-
-const SPRITE_SHEETS = [
-  loadSpriteSheet('/assets/ofelia.png'), // 0 = Ofelia (Calico)
-  loadSpriteSheet('/assets/stella.png')  // 1 = Stella (Black Cat)
-];
 
 function drawFallbackCat(ctx, isCalico, bodyColor, accentColor) {
   ctx.save();
@@ -168,22 +352,22 @@ function drawFallbackCat(ctx, isCalico, bodyColor, accentColor) {
   ctx.restore();
 }
 
-function spawnStridePuff(c, ca) {
-  const dir = Math.abs(ca) > 0.25 ? Math.sign(ca) : 0;
+function spawnFootstepPuff(c, vx, ca) {
+  const dir = Math.abs(vx) > 20 ? Math.sign(vx) : (Math.abs(ca) > 0.25 ? Math.sign(ca) : 0);
   for (let i = 0; i < 2; i++) {
     pushParticle({
       x: c.x - dir * 5 + (Math.random() - 0.5) * 9,
       y: c.y + 15 + (Math.random() - 0.5) * 2,
       vx: -dir * (16 + Math.random() * 14) + (Math.random() - 0.5) * 16,
-      vy: -7 - Math.random() * 9,
-      color: 'rgba(255, 248, 235, 0.48)',
+      vy: -7 - Math.random() * 8,
+      color: 'rgba(255, 248, 235, 0.46)',
       size: 2.5 + Math.random() * 1.4,
       life: 0.22,
       maxLife: 0.22,
       kind: 'puff',
       gravity: 0,
       drag: 2.8,
-      grow: 2.2,
+      grow: 2.1,
       spin: 0,
       spinVel: 0,
       ambient: true
@@ -211,55 +395,79 @@ function drawChopMotionTicks(ctx, ca, sa, pulse, accentCol) {
   ctx.restore();
 }
 
-// Per-chef walk-cycle, hysteresis, lean, and independent blink state
-function getWalkState(c, normAng, speed, ca, isDashing, isChopping) {
-  const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
-  const targetLean = (isDashing || isChopping) ? 0 : clamp((c.vx || 0) / FULL_WALK_SPEED, -1, 1) * MAX_LEAN_RAD;
-  const isMoving = speed > 14 && !isDashing && !isChopping;
+function drawAlignedFrame(ctx, sheet, frameSpec, alpha = 1) {
+  const info = sheet.frames[frameSpec.r][frameSpec.c];
+  const dw = info.sw * info.scale;
+  const dh = info.sh * info.scale;
 
-  let st = c._walk4x5;
+  ctx.save();
+  if (alpha < 1) ctx.globalAlpha *= alpha;
+  if (frameSpec.flip) ctx.scale(-1, 1);
+  ctx.drawImage(
+    sheet.img,
+    info.sx, info.sy, info.sw, info.sh,
+    -info.anchorX * info.scale,
+    -info.anchorY * info.scale,
+    dw, dh
+  );
+  ctx.restore();
+}
+
+// Per-chef animation, facing, crossfade, lean, and independent blink state
+function getAnimState(c, normAng, vx, vy, speed, ca, isDashing, isChopping) {
+  const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
+  // Horizontal shear weight-shift: negative skewX leans upper body (y < 0) rightward into +vx
+  const targetShear = (isDashing || isChopping) ? 0 : -clamp(vx / FULL_WALK_SPEED, -1, 1) * MAX_SHEAR_X;
+  const isMoving = speed > VEL_DEADZONE && !isDashing && !isChopping;
+
+  let st = c._anim4x5;
   if (!st) {
+    const row = pickFacingRow(vx, vy, normAng, null);
     st = {
       lastTime: now,
-      row: pickCardinalRow(normAng, null),
-      walkAccum: 1,       // start on neutral standing pose (Col 1)
-      prevCol: 1,
-      lean: targetLean,
-      // Independent random blink timer: every 2.5–4.5s for ~140ms
+      row,
+      walkPhase: 0,
+      prevStepIdx: -1,
+      shearX: targetShear,
+      prevWasDash: isDashing,
+      lastDrawnFrame: null,
+      fadeFromFrame: null,
+      fadeStart: -99,
+      // Independent random happy blink timer: every 2.5–4.5s for ~130ms
       blinkCountdown: 2.5 + Math.random() * 2.0,
       blinkLeft: 0
     };
-    c._walk4x5 = st;
-    return { st, col: isMoving ? Math.floor(st.walkAccum) : 1, isMoving };
+    c._anim4x5 = st;
+    return { st, dt: 0, isMoving };
   }
 
   const dt = now < st.lastTime ? 0 : clamp(now - st.lastTime, 0, 0.05);
   st.lastTime = now;
 
-  // Cardinal direction with ~10° hysteresis margin to eliminate diagonal row flicker
-  st.row = pickCardinalRow(normAng, st.row);
+  const prevRow = st.row;
+  st.row = pickFacingRow(vx, vy, normAng, prevRow);
 
-  // Smooth exponential damping on subtle horizontal velocity lean
+  // Trigger ~80ms smoothstep crossfade on facing-row change or entering/exiting dash
+  const stateChanged = st.row !== prevRow || isDashing !== st.prevWasDash;
+  if (stateChanged && st.lastDrawnFrame) {
+    st.fadeFromFrame = st.lastDrawnFrame;
+    st.fadeStart = now;
+  }
+  st.prevWasDash = isDashing;
+
+  // Smooth exponential damping on subtle horizontal weight-shift shear
   if (dt > 0) {
-    st.lean += (targetLean - st.lean) * (1 - Math.exp(-12 * dt));
+    st.shearX += (targetShear - st.shearX) * (1 - Math.exp(-13 * dt));
   }
 
-  // Advance walk-cycle accumulator strictly proportional to ground speed (~9 fps @ 235 px/s)
-  let col = 1;
+  // Normalized walk phase (0..1) proportional to movement speed
   if (isMoving) {
-    const fps = (speed / FULL_WALK_SPEED) * WALK_FPS_AT_FULL;
-    st.walkAccum = (st.walkAccum + dt * fps) % 4;
-    col = Math.floor(st.walkAccum);
-
-    // Subtle soft footstep dust puffs on stride peaks (Col 0 and Col 2)
-    if (col !== st.prevCol && (col === 0 || col === 2) && speed > 45 && game.state === 'PLAYING') {
-      spawnStridePuff(c, ca);
-    }
+    const rate = (speed / FULL_WALK_SPEED) * CYCLES_PER_SEC;
+    st.walkPhase = (st.walkPhase + dt * rate) % 1;
   } else {
-    st.walkAccum = 1;
-    col = 1;
+    st.walkPhase = 0;
+    st.prevStepIdx = -1;
   }
-  st.prevCol = col;
 
   // Independent random happy blink timer (idle & facing front Row 0 only)
   if (dt > 0) {
@@ -268,21 +476,13 @@ function getWalkState(c, normAng, speed, ca, isDashing, isChopping) {
     } else {
       st.blinkCountdown -= dt;
       if (st.blinkCountdown <= 0) {
-        st.blinkLeft = 0.14;
+        st.blinkLeft = 0.13;
         st.blinkCountdown = 2.5 + Math.random() * 2.0;
       }
     }
   }
 
-  return { st, col, isMoving };
-}
-
-function drawSheetCell(ctx, img, cellW, cellH, col, row, anchorY) {
-  ctx.drawImage(
-    img,
-    col * cellW, row * cellH, cellW, cellH,
-    -DRAW_SIZE / 2, -DRAW_SIZE * anchorY, DRAW_SIZE, DRAW_SIZE
-  );
+  return { st, dt, isMoving };
 }
 
 // =========================================================================
@@ -300,13 +500,16 @@ export function drawChef(c) {
   const normAng = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   const ca = Math.cos(ang); // +1 right, -1 left
   const sa = Math.sin(ang); // +1 down/front, -1 up/back
+  const vx = c.vx || 0;
+  const vy = c.vy || 0;
+  const speed = Math.hypot(vx, vy);
   const itemBehind = sa < -0.15;
 
-  const speed = Math.hypot(c.vx || 0, c.vy || 0);
   const isDashing = c.dashTimer > 0;
   const isChopping = c.workTimer > 0 && !isDashing && !c.held;
 
-  const { st, col: walkCol, isMoving } = getWalkState(c, normAng, speed, ca, isDashing, isChopping);
+  const { st, isMoving } = getAnimState(c, normAng, vx, vy, speed, ca, isDashing, isChopping);
+  const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
 
   // Held item rendered cleanly in front/behind active directional frame (never Row 4, Col 1)
   const holdWorldX = c.x + ca * 14.5;
@@ -364,40 +567,75 @@ export function drawChef(c) {
   }
 
   const sheet = SPRITE_SHEETS[c.idx] || SPRITE_SHEETS[0];
-  if (sheet && sheet.loaded && sheet.img.naturalWidth > 0) {
-    const cellW = sheet.img.naturalWidth / SHEET_COLS;
-    const cellH = sheet.img.naturalHeight / SHEET_ROWS;
+  if (sheet && sheet.loaded && sheet.frames) {
+    const seqMap = CHEF_SEQUENCES[c.idx] || CHEF_SEQUENCES[0];
+    const dirSeq = seqMap[st.row] || seqMap[0];
+
+    // Pick exact target frame specification { r, c, flip }
+    let currFrame;
+    if (isDashing) {
+      // Row 4, Col 2: Dashing Right (flip left when vx < 0 or facing left)
+      const flipLeft = vx < -1 ? true : (vx > 1 ? false : ca < 0);
+      currFrame = { r: 4, c: 2, flip: flipLeft };
+    } else if (isChopping) {
+      // Clean counter-facing idle frame (never Row 4, Col 3 baked-in board)
+      currFrame = dirSeq.idle;
+    } else if (isMoving) {
+      const seq = dirSeq.walk;
+      const stepIdx = Math.floor(st.walkPhase * seq.length) % seq.length;
+      if (stepIdx !== st.prevStepIdx && speed > 45 && game.state === 'PLAYING') {
+        spawnFootstepPuff(c, vx, ca);
+      }
+      st.prevStepIdx = stepIdx;
+      currFrame = seq[stepIdx];
+    } else {
+      // Real happy blink frame (Row 4, Col 0) when idle & facing Down/Front (Row 0)
+      const showBlink = st.row === 0 && st.blinkLeft > 0 && c.blinkTimer < 90;
+      currFrame = showBlink ? { r: 4, c: 0, flip: false } : dirSeq.idle;
+    }
 
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
 
-    if (isDashing) {
-      // Row 4, Col 2: Dashing Right (flip horizontally when moving left: Math.cos(facingAngle) < 0)
-      if (ca < 0) ctx.scale(-1, 1);
-      drawSheetCell(ctx, sheet.img, cellW, cellH, 2, 4, DASH_ANCHOR_Y);
-    } else if (isChopping) {
-      // Active directional row (Col 1) with rhythmic downward micro-squash & motion ticks (NEVER Row 4, Col 3)
-      const pulse = Math.pow(Math.max(0, Math.sin((game.totalTime || 0) * 20)), 2);
-      ctx.save();
-      ctx.scale(1 + pulse * 0.05, 1 - pulse * 0.07);
-      drawSheetCell(ctx, sheet.img, cellW, cellH, 1, st.row, STAND_ANCHOR_Y);
+    if (isChopping) {
+      // Crisp counter-facing micro-squash (scaleY: 0.92, scaleX: 1.06) + side ticks
+      const pulse = Math.pow(Math.max(0, Math.sin(now * 20)), 2);
+      ctx.scale(1 + pulse * 0.06, 1 - pulse * 0.08);
+      drawAlignedFrame(ctx, sheet, currFrame, 1);
       ctx.restore();
+      ctx.save();
       drawChopMotionTicks(ctx, ca, sa, pulse, ringCol);
+      ctx.restore();
     } else {
-      // Subtle ±0.03 rad horizontal velocity lean into travel (zero vertical bounce or waddle)
-      if (st.lean) ctx.rotate(st.lean);
-
-      // Real illustrated happy blink (Row 4, Col 0) only when idle & facing Down/Front (Row 0)
-      const showBlink = !isMoving && st.row === 0 && st.blinkLeft > 0 && c.blinkTimer < 90;
-      if (showBlink) {
-        drawSheetCell(ctx, sheet.img, cellW, cellH, 0, 4, STAND_ANCHOR_Y);
-      } else {
-        drawSheetCell(ctx, sheet.img, cellW, cellH, walkCol, st.row, STAND_ANCHOR_Y);
+      // Subtle grounded horizontal weight-shift lean/shear (feet stay glued to floor)
+      if (!isDashing && Math.abs(st.shearX) > 0.0005) {
+        ctx.transform(1, 0, st.shearX, 1, 0, 0);
       }
+
+      // Gentle foot-anchored idle breathing (±1.5% scaleY, inverse scaleX)
+      if (!isMoving && !isDashing) {
+        const breath = Math.sin(now * 2.6 + c.idx * 1.4) * 0.015;
+        const sy = 1 + breath;
+        ctx.scale(1 / sy, sy);
+      }
+
+      // ~80ms smoothstep crossfade ONLY on direction-row change or dash enter/exit
+      const fadeElapsed = now - st.fadeStart;
+      if (st.fadeFromFrame && fadeElapsed >= 0 && fadeElapsed < CROSSFADE_DURATION) {
+        const u = fadeElapsed / CROSSFADE_DURATION;
+        const t = u * u * (3 - 2 * u); // smoothstep
+        drawAlignedFrame(ctx, sheet, st.fadeFromFrame, 1 - t);
+        drawAlignedFrame(ctx, sheet, currFrame, t);
+      } else {
+        st.fadeFromFrame = null;
+        drawAlignedFrame(ctx, sheet, currFrame, 1);
+      }
+
+      ctx.restore();
     }
 
-    ctx.restore();
+    st.lastDrawnFrame = currFrame;
   } else {
     drawFallbackCat(ctx, isCalico, fallbackFill, '#fff9f0');
   }
