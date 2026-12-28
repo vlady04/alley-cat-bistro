@@ -1,4 +1,4 @@
-import { dom, game } from './state.js';
+import { dom, game, pushParticle } from './state.js';
 import { drawItemIcon } from './kitchen.js';
 
 // =========================================================================
@@ -73,26 +73,145 @@ export function createChef(idx, x, y) {
 //     Row 1 (y=1):  90° Front  | 112.5°      | 135° Front-Left  | 157.5°
 //     Row 2 (y=2): 180° Left   | 202.5°      | 225° Back-Left   | 247.5°
 //     Row 3 (y=3): 270° Back   | 292.5°      | 315° Back-Right  | 337.5°
-//     Row 4 (y=4): Col 0: Idle | Col 1: (unused in gameplay) | Col 2: Dash | Col 3: Chop
+//     Row 4 (y=4): Col 0: Idle | Col 1: (unused) | Col 2: Dash | Col 3: (unused)
 // =========================================================================
 const SHEET_COLS = 4;
 const SHEET_ROWS = 5;
-const DRAW_SIZE = 62;
-const STAND_ANCHOR_Y = 0.985; // rows 0–3 feet bottom (~441/448) rest squarely on (0, 0)
-const DASH_ANCHOR_Y = 0.955;  // row 4, col 2 dash feet bottom (~424/448)
-const CHOP_ANCHOR_Y = 0.975;  // row 4, col 3 chopping base (~438/448)
-const CROSSFADE_DURATION = 0.065; // ~65ms smooth turn-crossfade
-const MAX_LEAN_RAD = 0.035;   // subtle ±0.035 rad velocity lean into horizontal travel
+const ALPHA_THRESHOLD = 20;
+const TARGET_VISUAL_HEIGHT = 58;  // consistent silhouette height across all 16 directions
+const FULL_WALK_SPEED = 235;
+const CROSSFADE_DURATION = 0.08;  // ~80ms smoothstep crossfade on turn & dash enter/exit
+const MAX_SHEAR_X = 0.06;         // subtle ±0.06 rad horizontal weight-shift shear into velocity
+const MAX_WADDLE_RAD = 0.035;     // tiny alternating foot-anchored waddle tilt (zero lift)
+const FOOTSTEP_DISTANCE = 24;     // px traveled between soft footstep dust puffs
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
+function median(arr) {
+  if (!arr.length) return 0;
+  const s = arr.slice().sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return (s.length & 1) ? s[mid] : (s[mid - 1] + s[mid]) * 0.5;
+}
+
+// Scan every cell once on load (alpha > 20) to anchor feet at maxY, center upper-75% torso X
+// (ignoring protruding tails), and normalize heights across the 16 directional frames.
+function analyzeSpriteSheet(img) {
+  const cellW = Math.floor(img.naturalWidth / SHEET_COLS);
+  const cellH = Math.floor(img.naturalHeight / SHEET_ROWS);
+  const frames = [];
+  const dirHeights = [];
+
+  let tmpCanvas = null;
+  let tmpCtx = null;
+  let canScan = true;
+  try {
+    tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = cellW;
+    tmpCanvas.height = cellH;
+    tmpCtx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+    if (!tmpCtx) canScan = false;
+  } catch {
+    canScan = false;
+  }
+
+  for (let r = 0; r < SHEET_ROWS; r++) {
+    const rowArr = [];
+    for (let c = 0; c < SHEET_COLS; c++) {
+      const sx = c * cellW;
+      const sy = r * cellH;
+      const info = {
+        sx, sy, sw: cellW, sh: cellH,
+        anchorX: cellW * 0.5,
+        anchorY: cellH * 0.985,
+        boxH: cellH * 0.92,
+        scale: 1.0
+      };
+
+      if (canScan) {
+        try {
+          tmpCtx.clearRect(0, 0, cellW, cellH);
+          tmpCtx.drawImage(img, sx, sy, cellW, cellH, 0, 0, cellW, cellH);
+          const data = tmpCtx.getImageData(0, 0, cellW, cellH).data;
+
+          let minX = cellW;
+          let maxX = -1;
+          let minY = cellH;
+          let maxY = -1;
+
+          for (let y = 0; y < cellH; y++) {
+            const rowOff = y * cellW * 4;
+            for (let x = 0; x < cellW; x++) {
+              if (data[rowOff + x * 4 + 3] > ALPHA_THRESHOLD) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+
+          if (maxX >= minX && maxY >= minY) {
+            const boxH = maxY - minY + 1;
+            info.anchorY = maxY; // feet flush on ground shadow ring
+            info.boxH = boxH;
+
+            // Median X midpoint over upper ~75% (head + torso) so tails never wobble spin center
+            const upperEnd = Math.min(cellH - 1, minY + Math.floor(boxH * 0.75));
+            const rowMids = [];
+            for (let y = minY; y <= upperEnd; y++) {
+              const rowOff = y * cellW * 4;
+              let rMin = -1;
+              let rMax = -1;
+              for (let x = minX; x <= maxX; x++) {
+                if (data[rowOff + x * 4 + 3] > ALPHA_THRESHOLD) {
+                  if (rMin === -1) rMin = x;
+                  rMax = x;
+                }
+              }
+              if (rMin !== -1) rowMids.push((rMin + rMax) * 0.5);
+            }
+            info.anchorX = rowMids.length ? median(rowMids) : (minX + maxX) * 0.5;
+            if (r < 4) dirHeights.push(boxH);
+          }
+        } catch {
+          canScan = false;
+        }
+      }
+      rowArr.push(info);
+    }
+    frames.push(rowArr);
+  }
+
+  const medianH = dirHeights.length ? median(dirHeights) : cellH * 0.92;
+  const basePxScale = TARGET_VISUAL_HEIGHT / medianH;
+
+  for (let r = 0; r < SHEET_ROWS; r++) {
+    for (let c = 0; c < SHEET_COLS; c++) {
+      const f = frames[r][c];
+      if (r < 4 || (r === 4 && c === 0)) {
+        const norm = clamp(medianH / Math.max(1, f.boxH), 0.92, 1.08);
+        f.scale = basePxScale * norm;
+      } else {
+        // Keep natural leaning sprint size on Dash (4,2) without over-scaling
+        f.scale = basePxScale;
+      }
+    }
+  }
+
+  return frames;
+}
+
 function loadSpriteSheet(src) {
-  const entry = { img: new Image(), loaded: false, failed: false };
+  const entry = { img: new Image(), loaded: false, failed: false, frames: null };
   entry.img.decoding = 'async';
   entry.img.onload = () => {
-    entry.loaded = entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0;
+    if (entry.img.naturalWidth > 0 && entry.img.naturalHeight > 0) {
+      entry.frames = analyzeSpriteSheet(entry.img);
+      entry.loaded = true;
+    }
   };
   entry.img.onerror = () => {
     entry.failed = true;
@@ -129,19 +248,70 @@ function drawFallbackCat(ctx, isCalico, bodyColor, accentColor) {
   ctx.restore();
 }
 
-// Per-chef crossfade & lean state (lazy-initialized for zero cross-file coupling)
-function getSpriteState(c, dirIndex, isDashing) {
+function spawnFootstepPuff(c, vx, ca) {
+  const dir = Math.abs(vx) > 20 ? Math.sign(vx) : (Math.abs(ca) > 0.25 ? Math.sign(ca) : 0);
+  for (let i = 0; i < 2; i++) {
+    pushParticle({
+      x: c.x - dir * 5 + (Math.random() - 0.5) * 9,
+      y: c.y + 15 + (Math.random() - 0.5) * 2,
+      vx: -dir * (16 + Math.random() * 14) + (Math.random() - 0.5) * 16,
+      vy: -7 - Math.random() * 8,
+      color: 'rgba(255, 248, 235, 0.46)',
+      size: 2.5 + Math.random() * 1.4,
+      life: 0.22,
+      maxLife: 0.22,
+      kind: 'puff',
+      gravity: 0,
+      drag: 2.8,
+      grow: 2.1,
+      spin: 0,
+      spinVel: 0,
+      ambient: true
+    }, true);
+  }
+}
+
+function drawChopMotionTicks(ctx, ca, sa, pulse, accentCol) {
+  const cx = ca * 14;
+  const cy = -14 + sa * 8;
+  const ext = 2.5 + pulse * 3.0;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = accentCol;
+  ctx.globalAlpha = 0.6 + pulse * 0.35;
+  ctx.lineWidth = 2.1;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-15, -3); ctx.lineTo(-15 - ext, -3 - ext * 0.5);
+  ctx.moveTo(-16, 4); ctx.lineTo(-16 - ext * 0.9, 4 + ext * 0.2);
+  ctx.moveTo(15, -3); ctx.lineTo(15 + ext, -3 - ext * 0.5);
+  ctx.moveTo(16, 4); ctx.lineTo(16 + ext * 0.9, 4 + ext * 0.2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Per-chef crossfade, damped shear lean, waddle factor & distance-synced footsteps
+function getSpriteState(c, dirIndex, vx, vy, speed, ca, isDashing, isChopping) {
   const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
-  const targetLean = isDashing ? 0 : clamp((c.vx || 0) / 235, -1, 1) * MAX_LEAN_RAD;
+  // Negative skewX leans upper body (y < 0) rightward into +vx while feet stay planted at (0, 0)
+  const targetShear = (isDashing || isChopping) ? 0 : -clamp(vx / FULL_WALK_SPEED, -1, 1) * MAX_SHEAR_X;
+  const targetSpeedFactor = (isDashing || isChopping) ? 0 : clamp(speed / FULL_WALK_SPEED, 0, 1);
 
   let st = c._sprite16;
   if (!st) {
     st = {
       lastTime: now,
+      lastX: c.x,
+      lastY: c.y,
+      stepDist: 0,
       prevDirIdx: dirIndex,
-      currDirIdx: dirIndex,
+      prevWasDash: isDashing,
+      lastDrawnFrame: null,
+      fadeFromFrame: null,
       fadeStart: -99,
-      lean: targetLean
+      shearX: targetShear,
+      speedFactor: targetSpeedFactor
     };
     c._sprite16 = st;
     return st;
@@ -150,27 +320,53 @@ function getSpriteState(c, dirIndex, isDashing) {
   const dt = now < st.lastTime ? 0 : clamp(now - st.lastTime, 0, 0.05);
   st.lastTime = now;
 
-  // Smooth exponential damping on subtle horizontal velocity lean
+  // Smooth exponential damping on horizontal shear lean & speed-scaled waddle amplitude
   if (dt > 0) {
-    st.lean += (targetLean - st.lean) * (1 - Math.exp(-12 * dt));
+    const k = 1 - Math.exp(-13 * dt);
+    st.shearX += (targetShear - st.shearX) * k;
+    st.speedFactor += (targetSpeedFactor - st.speedFactor) * k;
   }
 
-  if (st.currDirIdx !== dirIndex) {
-    st.prevDirIdx = st.currDirIdx;
-    st.currDirIdx = dirIndex;
+  // Distance-synced soft footstep dust puffs (ignores teleports > 60px)
+  const moved = Math.hypot(c.x - st.lastX, c.y - st.lastY);
+  st.lastX = c.x;
+  st.lastY = c.y;
+  if (moved < 60 && speed > 45 && !isDashing && !isChopping && game.state === 'PLAYING') {
+    st.stepDist += moved;
+    if (st.stepDist >= FOOTSTEP_DISTANCE) {
+      st.stepDist %= FOOTSTEP_DISTANCE;
+      spawnFootstepPuff(c, vx, ca);
+    }
+  } else if (speed <= 14) {
+    st.stepDist = 0;
+  }
+
+  // Trigger ~80ms smoothstep crossfade on angle change or entering/exiting Dash
+  const stateChanged = dirIndex !== st.prevDirIdx || isDashing !== st.prevWasDash;
+  if (stateChanged && st.lastDrawnFrame) {
+    st.fadeFromFrame = st.lastDrawnFrame;
     st.fadeStart = now;
   }
+  st.prevDirIdx = dirIndex;
+  st.prevWasDash = isDashing;
 
   return st;
 }
 
-function drawSheetCell(ctx, img, cellW, cellH, col, row, anchorY, alpha = 1) {
+function drawAlignedFrame(ctx, sheet, frameSpec, alpha = 1) {
+  const info = sheet.frames[frameSpec.r][frameSpec.c];
+  const dw = info.sw * info.scale;
+  const dh = info.sh * info.scale;
+
   ctx.save();
   if (alpha < 1) ctx.globalAlpha *= alpha;
+  if (frameSpec.flip) ctx.scale(-1, 1);
   ctx.drawImage(
-    img,
-    col * cellW, row * cellH, cellW, cellH,
-    -DRAW_SIZE / 2, -DRAW_SIZE * anchorY, DRAW_SIZE, DRAW_SIZE
+    sheet.img,
+    info.sx, info.sy, info.sw, info.sh,
+    -info.anchorX * info.scale,
+    -info.anchorY * info.scale,
+    dw, dh
   );
   ctx.restore();
 }
@@ -189,6 +385,9 @@ export function drawChef(c) {
   const ang = Number.isFinite(c.facingAngle) ? c.facingAngle : Math.atan2(c.facingY, c.facingX);
   const ca = Math.cos(ang); // +1 right, -1 left
   const sa = Math.sin(ang); // +1 down/front, -1 up/back
+  const vx = c.vx || 0;
+  const vy = c.vy || 0;
+  const speed = Math.hypot(vx, vy);
   const itemBehind = sa < -0.15;
 
   const isDashing = c.dashTimer > 0;
@@ -200,7 +399,8 @@ export function drawChef(c) {
   const normAng = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   const dirIndex = Math.round(normAng / (Math.PI / 8)) % 16;
 
-  const st = getSpriteState(c, dirIndex, isDashing);
+  const st = getSpriteState(c, dirIndex, vx, vy, speed, ca, isDashing, isChopping);
+  const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
 
   // Held item grounded at paw height (never using Row 4, Col 1 baked-in salmon)
   const holdWorldX = c.x + ca * 14.5;
@@ -258,47 +458,66 @@ export function drawChef(c) {
   }
 
   const sheet = SPRITE_SHEETS[c.idx] || SPRITE_SHEETS[0];
-  if (sheet && sheet.loaded && sheet.img.naturalWidth > 0) {
-    const cellW = sheet.img.naturalWidth / SHEET_COLS;
-    const cellH = sheet.img.naturalHeight / SHEET_ROWS;
+  if (sheet && sheet.loaded && sheet.frames) {
+    const dirRow = Math.floor(dirIndex / SHEET_COLS);
+    const dirCol = dirIndex % SHEET_COLS;
+
+    let currFrame;
+    if (isDashing) {
+      // Row 4, Col 2: Dashing (Right) — flip horizontally only when moving left (cos(facingAngle) < 0)
+      currFrame = { r: 4, c: 2, flip: ca < 0 };
+    } else {
+      // Rows 0–3: exact 16-direction frame (used for Walking, Idle, Holding, and Chopping — never Row 4, Col 3)
+      currFrame = { r: dirRow, c: dirCol, flip: false };
+    }
 
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
 
-    if (isDashing) {
-      // Row 4, Col 2: Dashing (Right) — flip horizontally only when moving left (cos(facingAngle) < 0)
-      if (ca < 0) ctx.scale(-1, 1);
-      drawSheetCell(ctx, sheet.img, cellW, cellH, 2, 4, DASH_ANCHOR_Y, 1);
-    } else if (isChopping) {
-      // Row 4, Col 3: Chopping with a subtle, grounded downward pulse synced to chop progress
-      const pulse = Math.max(0, Math.sin((c.workTimer || 0) * Math.PI * 10));
-      ctx.scale(1 + pulse * 0.035, 1 - pulse * 0.045);
-      drawSheetCell(ctx, sheet.img, cellW, cellH, 3, 4, CHOP_ANCHOR_Y, 1);
+    if (isChopping) {
+      // Crisp counter-facing micro-squash (scaleY: 0.92, scaleX: 1.06) + subtle side sparks (never Row 4, Col 3)
+      const pulse = Math.pow(Math.max(0, Math.sin(now * 20)), 2);
+      ctx.scale(1 + pulse * 0.06, 1 - pulse * 0.08);
+      drawAlignedFrame(ctx, sheet, currFrame, 1);
+      ctx.restore();
+      ctx.save();
+      drawChopMotionTicks(ctx, ca, sa, pulse, ringCol);
+      ctx.restore();
     } else {
-      // Rows 0–3: 16-direction frame (also used for Holding so real held item never clashes with Row 4, Col 1)
-      if (st.lean) ctx.rotate(st.lean);
-
-      const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
-      const elapsed = now - st.fadeStart;
-      const crossfading = st.prevDirIdx !== st.currDirIdx && elapsed >= 0 && elapsed < CROSSFADE_DURATION;
-
-      if (crossfading) {
-        const t = elapsed / CROSSFADE_DURATION;
-        const prevRow = Math.floor(st.prevDirIdx / SHEET_COLS);
-        const prevCol = st.prevDirIdx % SHEET_COLS;
-        const currRow = Math.floor(st.currDirIdx / SHEET_COLS);
-        const currCol = st.currDirIdx % SHEET_COLS;
-        drawSheetCell(ctx, sheet.img, cellW, cellH, prevCol, prevRow, STAND_ANCHOR_Y, 1 - t);
-        drawSheetCell(ctx, sheet.img, cellW, cellH, currCol, currRow, STAND_ANCHOR_Y, t);
-      } else {
-        const row = Math.floor(dirIndex / SHEET_COLS);
-        const col = dirIndex % SHEET_COLS;
-        drawSheetCell(ctx, sheet.img, cellW, cellH, col, row, STAND_ANCHOR_Y, 1);
+      // Grounded locomotion (zero vertical pogo bounce):
+      //   - Walk/Run: lateral weight-shift shear + tiny foot-anchored waddle tilt (±0.035 rad max)
+      //   - Idle: subtle foot-anchored breathing (±1.5% scaleY, inverse scaleX)
+      if (!isDashing) {
+        if (Math.abs(st.shearX) > 0.0005) {
+          ctx.transform(1, 0, st.shearX, 1, 0, 0);
+        }
+        if (st.speedFactor > 0.01) {
+          const waddle = Math.sin(c.walkPhase) * MAX_WADDLE_RAD * st.speedFactor;
+          ctx.rotate(waddle);
+        } else {
+          const breath = Math.sin(now * 2.6 + c.idx * 1.4) * 0.015;
+          const sy = 1 + breath;
+          ctx.scale(1 / sy, sy);
+        }
       }
+
+      // ~80ms smoothstep crossfade on angle changes & entering/exiting Dash
+      const fadeElapsed = now - st.fadeStart;
+      if (st.fadeFromFrame && fadeElapsed >= 0 && fadeElapsed < CROSSFADE_DURATION) {
+        const u = fadeElapsed / CROSSFADE_DURATION;
+        const t = u * u * (3 - 2 * u); // smoothstep
+        drawAlignedFrame(ctx, sheet, st.fadeFromFrame, 1 - t);
+        drawAlignedFrame(ctx, sheet, currFrame, t);
+      } else {
+        st.fadeFromFrame = null;
+        drawAlignedFrame(ctx, sheet, currFrame, 1);
+      }
+
+      ctx.restore();
     }
 
-    ctx.restore();
+    st.lastDrawnFrame = currFrame;
   } else {
     drawFallbackCat(ctx, isCalico, fallbackFill, '#fff9f0');
   }
