@@ -173,7 +173,8 @@ function getRigState(c, ang, speed, isHolding, isChopping, isDashing, dirIdx) {
   const ca = Math.cos(ang);
   let targetLean = 0;
   if (speed > 8 || isDashing) {
-    const vxNorm = Math.abs(c.vx) > 2 ? clamp(c.vx / 235, -1, 1) : (isDashing ? (ca >= -0.1 ? 1 : -1) : 0);
+    // Canvas +X = Right, +Y = Down: positive rotate(+θ) tilts upright torso clockwise (into +vx)
+    const vxNorm = Math.abs(c.vx) > 2 ? clamp(c.vx / 235, -1, 1) : (isDashing ? (ca < 0 ? -1 : 1) : 0);
     targetLean = vxNorm * 0.052;
   }
 
@@ -323,7 +324,7 @@ function drawPuppetTail(ctx, pal, isCalico, ca, sa, rig, isBackView, forceRightD
 
   // Softly blend toward dash streamline if settling out of dash on a non-dash sprite frame
   if (!forceRightDash && dashW > 0.01) {
-    const dir = ca >= -0.1 ? -1 : 1;
+    const dir = ca < 0 ? 1 : -1;
     c1X = lerp(c1X, dir * 13.5, dashW);
     c1Y = lerp(c1Y, -10.8 + wMid * 1.1, dashW);
     c2X = lerp(c2X, dir * 20.0, dashW);
@@ -428,7 +429,7 @@ function computeFootPose(side, walkPhase, ca, sa, rig, time, forceRightDash) {
   //   Side (0°/180°): horizontal forward/back swing + tiny ground-skimming lift on forward pass
   //   Front/Back (90°/270°): alternating depth scale + slight vertical offset
   const strideX = fCos * 4.5 * ca * spd;
-  const liftY = -Math.max(0, fSin) * (1.85 + 0.55 * absCa) * spd;
+  const liftY = -Math.max(0, -fSin) * (1.85 + 0.55 * absCa) * spd;
   const depthOffsetY = fCos * 1.45 * sa * spd;
   const depthScale = 1 + fCos * 0.095 * sa * spd;
 
@@ -453,7 +454,7 @@ function computeFootPose(side, walkPhase, ca, sa, rig, time, forceRightDash) {
   // Smoothly blend into rapid trailing sprint kick during dash (anchored inside dash torso bottom)
   if (dashW > 0.01) {
     const kick = Math.sin(time * 28 + (side < 0 ? 0 : Math.PI));
-    const dashDir = forceRightDash ? 1 : (ca >= -0.1 ? 1 : -1);
+    const dashDir = forceRightDash ? 1 : (ca < 0 ? -1 : 1);
     const kickX = forceRightDash
       ? (side < 0 ? -5.8 : -1.2) + kick * 2.8
       : (side * 2.5 - dashDir * 3.8) + kick * 2.6 * dashDir;
@@ -547,27 +548,30 @@ function computeArmPose(side, opts) {
   const sxBase = lerp(side * 7.6, side * 1.6, sideMode) + ca * 1.1;
   const syBase = -14.1;
 
-  // --- 1. Idle / Counter-Swing Walk (opposite the feet, with wrist/elbow follow-through) ---
+  // --- 1. Idle / Counter-Swing Walk (exact 180° opposite the same-side foot's cos(phase)) ---
+  // Left arm swings forward (+1) when right foot steps forward (+1), projected along (ca, sa).
   const footPhase = walkPhase + (side < 0 ? 0 : Math.PI);
-  const swing = -Math.sin(footPhase) * spd;
-  const wristLag = -Math.sin(footPhase - WRIST_PHASE_LAG) * spd;
+  const swing = -Math.cos(footPhase) * spd;
+  const wristLag = -Math.cos(footPhase - WRIST_PHASE_LAG) * spd;
 
-  const sideDir = ca >= 0 ? 1 : -1;
-  const walkDx = lerp(side * 2.2, (swing * 4.4) * sideDir, sideMode);
-  const walkDy = lerp(3.4 + swing * 2.5, 3.3 - Math.abs(swing) * 1.25, sideMode);
+  const restDx = side * lerp(2.2, 0.4, sideMode);
+  const restDy = 3.4;
+  const walkDx = restDx + swing * 4.4 * ca;
+  const walkDy = restDy + swing * 2.2 * sa - Math.abs(swing) * 0.9 * absCa;
 
   let sx = sxBase;
   let sy = syBase;
   let px = sxBase + walkDx;
   let py = syBase + walkDy;
-  let rot = lerp(side * 0.22 - swing * 0.16, wristLag * 0.48 * sideDir, sideMode);
+  // Canvas +Y down: rotating a downward-hanging arm counter-clockwise (-θ) swings paw toward +X (right)
+  let rot = side * 0.22 - wristLag * 0.46 * ca - swing * 0.14 * side * sa;
 
-  // --- 2. Hold pose (ease forward to cradle held ingredient with gentle walk carry-sway) ---
+  // --- 2. Hold pose (both paws projected forward along (ca, sa) to cradle held item) ---
   if (holdW > 0.01) {
     const carrySwayX = Math.sin(walkPhase) * 1.1 * spd;
-    const holdSpread = isBackView ? 6.8 : lerp(6.9, 3.8, sideMode);
-    const holdPx = ca * 6.8 + side * holdSpread + carrySwayX;
-    const holdPy = isBackView ? -15.6 : -11.9 + sa * 1.8;
+    const holdSpread = lerp(6.8, 3.4, sideMode);
+    const holdPx = ca * lerp(7.2, 8.0, absCa) + side * holdSpread + carrySwayX;
+    const holdPy = -12.2 + sa * 3.4;
     const holdRot = side * 0.28 + carrySwayX * 0.06;
 
     px = lerp(px, holdPx, holdW);
@@ -575,14 +579,13 @@ function computeArmPose(side, opts) {
     rot = lerp(rot, holdRot, holdW);
   }
 
-  // --- 3. Chop pose (asymmetric snappy downstroke, slightly slower lift-back) ---
+  // --- 3. Chop pose (both paws projected forward along (ca, sa) toward cutting board) ---
   if (chopW > 0.01) {
     const chopOff = side < 0 ? 0 : Math.PI;
     const strike = chopCurve(rig.chopPhase + chopOff); // -1 raised, +1 struck down
-    const chopPx = isBackView
-      ? side * 9.8
-      : ca * 2.8 + side * 6.2;
-    const chopPy = -12.0 + strike * 3.85;
+    const chopSpread = lerp(6.0, 3.0, sideMode);
+    const chopPx = ca * 6.8 + side * chopSpread;
+    const chopPy = -12.2 + sa * 2.8 + strike * 3.6;
     const chopRot = side * (0.34 - strike * 0.22);
 
     px = lerp(px, chopPx, chopW);
@@ -596,11 +599,11 @@ function computeArmPose(side, opts) {
     const dashSy = forceRightDash ? (side < 0 ? -14.8 : -13.0) : syBase;
     const dashPx = forceRightDash
       ? (side < 0 ? 8.8 : 7.2)
-      : ca * 5.8 + side * 4.2;
+      : ca * 6.6 + side * lerp(4.2, 2.2, absCa);
     const dashPy = forceRightDash
       ? (side < 0 ? -13.8 : -10.8)
-      : -11.8 + sa * 1.4;
-    const dashRot = forceRightDash ? (side < 0 ? 0.5 : 0.62) : side * 0.35;
+      : -12.0 + sa * 2.4;
+    const dashRot = forceRightDash ? (side < 0 ? -0.48 : -0.58) : side * 0.35 - 0.35 * ca;
 
     sx = lerp(sx, dashSx, dashW);
     sy = lerp(sy, dashSy, dashW);
@@ -673,7 +676,9 @@ export function drawChef(c) {
   const isChopping = c.workTimer > 0 && !isDashing && !c.held;
   const isHolding = Boolean(c.held) && !isDashing;
 
-  // Nearest of 8 directional frames (Rows 0 & 1)
+  // Nearest of 8 directional frames in Canvas coordinates (+X = Right, +Y = Down/Front):
+  //   0: 0° Right (R0,C0)      | 1: 45° Front-Right (R0,C1) | 2: 90° Front (R0,C2) | 3: 135° Front-Left (R0,C3)
+  //   4: 180° Left (R1,C0)     | 5: 225° Back-Left (R1,C1)  | 6: 270° Back (R1,C2) | 7: 315° Back-Right (R1,C3)
   const normAng = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   const dirIdx = Math.round(normAng / (Math.PI / 4)) % 8;
 
@@ -764,10 +769,10 @@ export function drawChef(c) {
     const useDashSprite = isDashing || rig.dashW > 0.55;
 
     if (useDashSprite) {
-      // Row 2, Col 2: Dashing (Right); flip horizontally when dashing left
+      // Row 2, Col 2: Dashing (Right); flip horizontally only when moving left (cos(facingAngle) < 0)
       row = 2;
       col = 2;
-      flipX = ca < -0.1;
+      flipX = ca < 0;
       anchorY = DASH_ANCHOR_Y;
     } else if ((isChopping || rig.chopW > 0.5) && sa >= -0.25) {
       // Row 2, Col 3: Chopping (front/side); directional frame when facing away
