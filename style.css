@@ -208,27 +208,28 @@ button {
 #orders-strip {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   height: 100%;
+  padding-right: 4px;
 }
 
 .ticket {
   background: #fffaf0;
-  border: 1.5px solid rgba(107, 66, 38, 0.52);
-  border-radius: 8px;
-  padding: 2px 6px;
-  min-width: 88px;
-  max-width: 124px;
+  border: 1.5px solid rgba(107, 66, 38, 0.55);
+  border-radius: 7px;
+  padding: 2px 5px;
+  min-width: 72px;
+  max-width: 100px;
   height: 34px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   color: var(--ink);
-  flex-shrink: 0;
+  flex: 0 1 96px;
 }
 
 .ticket.vip {
@@ -245,10 +246,10 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: 9.8px;
   font-weight: 800;
   color: #5c3a21;
-  gap: 4px;
+  gap: 2px;
   line-height: 1.05;
 }
 
@@ -267,7 +268,7 @@ button {
 }
 
 .ticket-sub {
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 700;
   color: #78716c;
   white-space: nowrap;
@@ -278,8 +279,8 @@ button {
 
 .ticket-bar-bg {
   width: 100%;
-  height: 3.5px;
-  background: rgba(107, 66, 38, 0.18);
+  height: 4px;
+  background: rgba(30, 20, 16, 0.2);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -287,7 +288,7 @@ button {
 .ticket-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: #10b981;
+  background: linear-gradient(90deg, #ef4444 0%, #f59e0b 48%, #10b981 100%);
   transition: width 0.12s linear;
 }
 
@@ -320,15 +321,35 @@ button {
 .hud-pill:active { transform: scale(0.95); }
 
 .hud-swap-pill {
-  border-color: rgba(167, 139, 250, 0.65);
-  background: rgba(76, 58, 128, 0.55);
-  padding: 2px 8px 2px 5px;
-  font-size: 10.5px;
-  color: #ede9fe;
+  border-color: rgba(245, 158, 11, 0.72);
+  background: rgba(46, 36, 68, 0.72);
+  padding: 2px 7px 2px 6px;
+  font-size: 10px;
+  letter-spacing: 0.2px;
+  color: #fff7ed;
+  gap: 4px;
+}
+.hud-swap-pill.is-ofelia {
+  border-color: rgba(245, 158, 11, 0.78);
+}
+.hud-swap-pill.is-stella {
+  border-color: rgba(20, 184, 166, 0.82);
+}
+.hud-active-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.85);
+  flex-shrink: 0;
+}
+.hud-swap-pill.is-stella .hud-active-dot {
+  background: #14b8a6;
+  box-shadow: 0 0 6px rgba(20, 184, 166, 0.85);
 }
 .hud-swap-icon {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -362,6 +383,30 @@ button {
 
 .timer-pill { min-width: 48px; justify-content: center; }
 .timer-pill.urgent { color: #fda4af; border-color: var(--coral); }
+
+@media (max-width: 780px) {
+  #hud { gap: 4px; padding-right: max(6px, env(safe-area-inset-right, 0px)); }
+  #orders-strip {
+    gap: 3px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 94%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 94%, transparent 100%);
+  }
+  .ticket {
+    min-width: 0;
+    max-width: 84px;
+    flex: 1 1 70px;
+    padding: 3px 3px;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+  .ticket-head { font-size: 8.6px; gap: 1px; }
+  .ticket-sub { display: none; }
+  .hud-right { gap: 3px; }
+  .hud-pill { padding: 2px 5px; font-size: 10px; gap: 3px; }
+  .hud-swap-pill { padding: 2px 6px 2px 5px; font-size: 9.5px; }
+  .hud-icon-btn { width: 25px; padding: 0; }
+  .timer-pill { min-width: 40px; }
+}
 
 /* =========================================================================
    FULL-WIDTH, FULL-HEIGHT PLAYFIELD (100% BELOW TOP HUD)

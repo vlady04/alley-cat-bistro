@@ -17,6 +17,7 @@ export function resetRoomba() {
   roomba.ledBlink = 0;
   roomba.spinBoost = 0;
   roomba.bumpCooldown = 0;
+  roomba.boopSquash = 0;
 }
 
 export function isRoombaTargeted(chef) {
@@ -90,10 +91,11 @@ export function handleRoombaAct(chef) {
     roomba.turboTimer = 5.0;
     roomba.spinBoost = 1.0;
     roomba.ledBlink = 0.4;
+    roomba.boopSquash = 0.34;
     sfx.playRoombaChirp();
     vibrate([10, 12, 16]);
-    spawnParticles(roomba.x, roomba.y - 8, '#f472b6', 10, 110, 3.8);
-    spawnParticles(roomba.x, roomba.y - 8, '#fde047', 8, 120, 3.2);
+    spawnParticles(roomba.x, roomba.y - 8, '#f472b6', 10, 115, 3.8);
+    spawnParticles(roomba.x, roomba.y - 8, '#fde047', 10, 130, 4.0, { kind: 'sparkle', upBias: 20, drag: 2.5 });
     addPopup(roomba.x, roomba.y - 24, 'TURBO! ♥', '#fde047', 1.15);
     return true;
   }
@@ -105,6 +107,7 @@ export function updateRoomba(dt) {
   if (roomba.ledBlink > 0) roomba.ledBlink = Math.max(0, roomba.ledBlink - dt);
   if (roomba.bumpCooldown > 0) roomba.bumpCooldown = Math.max(0, roomba.bumpCooldown - dt);
   if (roomba.spinBoost > 0) roomba.spinBoost = Math.max(0, roomba.spinBoost - dt * 1.8);
+  if (roomba.boopSquash > 0) roomba.boopSquash = Math.max(0, roomba.boopSquash - dt);
 
   const isTurbo = roomba.turboTimer > 0;
   const isFever = game.feverTimer > 0;
@@ -251,11 +254,13 @@ export function updateRoomba(dt) {
         roomba.impulseY = ny * 360;
         roomba.spinBoost = 1.0;
         roomba.ledBlink = 0.4;
+        roomba.boopSquash = 0.28;
         if (roomba.bumpCooldown <= 0) {
           roomba.bumpCooldown = 0.45;
           sfx.playRoombaBump();
           vibrate(14);
           spawnParticles(roomba.x, roomba.y + 8, 'rgba(255,249,240,0.85)', 8, 110, 3.6);
+          spawnParticles(roomba.x, roomba.y - 4, '#fde047', 6, 120, 3.4, { kind: 'sparkle', upBias: 16, drag: 2.6 });
           addPopup(roomba.x, roomba.y - 22, 'WHEEE!', '#38bdf8', 1.0);
         }
       } else {
@@ -302,102 +307,215 @@ export function updateRoomba(dt) {
 
 export function drawRoomba() {
   const ctx = dom.ctx;
+  const t = game.totalTime;
   const myChef = game.chefs[game.activeChefIdx];
   const targeted = game.state === 'PLAYING' && isRoombaTargeted(myChef);
   const promptText = targeted ? getRoombaActionLabel(myChef) : null;
   const isTurbo = roomba.turboTimer > 0;
+  const isHappy = isTurbo || (roomba.boopSquash || 0) > 0 || roomba.ledBlink > 0;
+  const outline = '#1E1B18';
+
+  // Squash & stretch pop when booped or dash-bumped
+  const sq = roomba.boopSquash || 0;
+  let sx = 1, sy = 1, liftY = 0;
+  if (sq > 0) {
+    const k = sq / 0.34;
+    const wave = Math.sin(k * Math.PI * 2.5);
+    sx = 1 + wave * 0.16 * k;
+    sy = 1 - wave * 0.14 * k;
+    liftY = -Math.abs(Math.sin(k * Math.PI)) * 4;
+  }
 
   ctx.save();
   ctx.translate(roomba.x, roomba.y);
 
-  // Soft floor shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.beginPath(); ctx.ellipse(0, 6, 22, 16, 0, 0, Math.PI * 2); ctx.fill();
+  // Grounded soft ambient drop shadow (stays anchored on deck)
+  ctx.fillStyle = 'rgba(12, 8, 22, 0.36)';
+  ctx.beginPath(); ctx.ellipse(0, 10, 21.5 * sx, 11.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(12, 8, 22, 0.22)';
+  ctx.beginPath(); ctx.ellipse(0, 8, 17 * sx, 9, 0, 0, Math.PI * 2); ctx.fill();
 
   // Glowing golden selection ring when active chef is in reach
   if (targeted && promptText) {
     ctx.save();
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     ctx.shadowColor = '#fcd34d';
-    ctx.shadowBlur = 12;
+    ctx.shadowBlur = 11;
     ctx.beginPath();
-    ctx.arc(0, 0, roomba.r + 7 + Math.sin(game.totalTime * 8) * 1.5, 0, Math.PI * 2);
+    ctx.ellipse(0, 7, roomba.r + 7 + Math.sin(t * 8) * 1.4, (roomba.r + 7) * 0.62, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  // Spinning cyan-gold Turbo LED ring (or golden Rush Hour Fever aura)
+  // Subtle spinning Turbo / Fever aura
   if (isTurbo || game.feverTimer > 0) {
     ctx.save();
-    ctx.rotate(game.totalTime * (isTurbo ? 6 : 3.5));
+    ctx.translate(0, 5);
+    ctx.scale(1, 0.62);
+    ctx.rotate(t * (isTurbo ? 6 : 3.5));
     ctx.strokeStyle = isTurbo ? '#38bdf8' : 'rgba(251, 191, 36, 0.72)';
     ctx.lineWidth = isTurbo ? 3 : 2.2;
     ctx.setLineDash([8, 6]);
-    ctx.beginPath(); ctx.arc(0, 0, roomba.r + 3, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, roomba.r + 5, 0, Math.PI * 2); ctx.stroke();
     if (isTurbo) {
       ctx.strokeStyle = '#fde047';
       ctx.lineDashOffset = 7;
-      ctx.beginPath(); ctx.arc(0, 0, roomba.r + 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, roomba.r + 5, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.restore();
   }
 
-  // Spinning 3-prong side brushes
+  ctx.translate(0, liftY);
+  ctx.scale(sx, sy);
+
+  // Subtle brass spinning 3-prong side sweeper brushes
   for (const side of [-1, 1]) {
+    const bx = Math.cos(roomba.angle + side * 0.85) * 17;
+    const by = 6 + Math.sin(roomba.angle + side * 0.85) * 9.5;
     ctx.save();
-    ctx.translate(Math.cos(roomba.angle + side * 0.8) * 18, Math.sin(roomba.angle + side * 0.8) * 18);
+    ctx.translate(bx, by);
     ctx.rotate(roomba.spin * side);
-    ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 1.7;
+    ctx.lineCap = 'round';
     for (let b = 0; b < 3; b++) {
       const a = (b * Math.PI * 2) / 3;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 8, Math.sin(a) * 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 7.5, Math.sin(a) * 5.2); ctx.stroke();
     }
     ctx.restore();
   }
 
-  // Matte charcoal chassis & curved front bumper
-  ctx.fillStyle = '#1e293b';
-  ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, 0, roomba.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // 2.5D espresso lower bumper skirt
+  ctx.fillStyle = '#3b242c';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.ellipse(0, 6, 19.5, 11.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.arc(0, 0, roomba.r - 1.5, roomba.angle - 0.85, roomba.angle + 0.85);
-  ctx.stroke();
+  // Warm cream & sage-gold retro dome body (distinct from dark floor and orange/teal chef rings!)
+  const domeGrad = ctx.createRadialGradient(-5, -3, 2, 0, 2, 20);
+  domeGrad.addColorStop(0, '#fffdf7');
+  domeGrad.addColorStop(0.65, '#f4e8d1');
+  domeGrad.addColorStop(1, '#d7c2a3');
+  ctx.fillStyle = domeGrad;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.ellipse(0, 2, 18.5, 11.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // Silver faceplate & wooden/brass serving tray ring
-  ctx.fillStyle = '#475569';
-  ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+  // Cute coral-rose decorative trim band around dome
+  ctx.strokeStyle = '#fb7185';
+  ctx.lineWidth = 2.1;
+  ctx.beginPath(); ctx.ellipse(0, 3.2, 16.5, 9.2, 0, 0.18, Math.PI - 0.18); ctx.stroke();
+
+  // Adorable upright cat ears on top rim (oriented subtly with travel direction)
+  const faceX = Math.cos(roomba.angle) * 2.2;
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.translate(faceX * 0.45 + s * 10.5, -5.5);
+    ctx.rotate(s * 0.22);
+    ctx.fillStyle = '#f4e8d1';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-4.8, 3);
+    ctx.lineTo(0, -6.5);
+    ctx.lineTo(4.8, 3);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // Blush-pink inner ear
+    ctx.fillStyle = '#f9a8d4';
+    ctx.beginPath();
+    ctx.moveTo(-2.3, 1.8);
+    ctx.lineTo(0, -3.2);
+    ctx.lineTo(2.3, 1.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Dark espresso face visor band on the front edge
+  ctx.fillStyle = '#251c2e';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.roundRect(faceX - 10.5, -0.8, 21, 7.6, 3.8); ctx.fill(); ctx.stroke();
+
+  // Expressive glowing LED eyes inside the visor
+  let eyeCol = '#7dd3fc';
+  if (roomba.ledBlink > 0) eyeCol = '#ffffff';
+  else if (isTurbo) eyeCol = '#fde047';
+  else if (roomba.item || roomba.mode !== 'PATROL') eyeCol = '#fbbf24';
+
+  ctx.save();
+  ctx.strokeStyle = eyeCol;
+  ctx.fillStyle = eyeCol;
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = 'round';
+  if (isHappy) {
+    // Happy ^ ^ eyes when booped, turbo, or flashing
+    for (const s of [-1, 1]) {
+      const ex = faceX + s * 4.8;
+      ctx.beginPath();
+      ctx.arc(ex, 4.0, 2.3, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    }
+  } else {
+    // Cute round glowing bistro-bot eyes
+    ctx.beginPath();
+    ctx.arc(faceX - 4.8, 3.0, 2.1, 0, Math.PI * 2);
+    ctx.arc(faceX + 4.8, 3.0, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(faceX - 5.4, 2.3, 0.75, 0, Math.PI * 2);
+    ctx.arc(faceX + 4.2, 2.3, 0.75, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Tiny whisker dashes flanking visor
+  ctx.strokeStyle = '#6b4c3b';
+  ctx.lineWidth = 1.15;
+  ctx.lineCap = 'round';
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(faceX + s * 11.5, 2.0); ctx.lineTo(faceX + s * 14.5, 1.3);
+    ctx.moveTo(faceX + s * 11.5, 4.2); ctx.lineTo(faceX + s * 14.2, 4.7);
+    ctx.stroke();
+  }
+
+  // Warm miniature wooden/brass serving tray recess on top center
   ctx.fillStyle = '#8b5e34';
-  ctx.beginPath(); ctx.arc(0, 0, 10.5, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#d97706';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.ellipse(0, -3.2, 9.2, 4.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // Status LED (cyan = patrol, amber = bussing/carrying, gold = turbo, white flash on bump)
-  let ledCol = '#38bdf8';
-  if (roomba.ledBlink > 0) ledCol = '#ffffff';
-  else if (isTurbo) ledCol = '#fde047';
-  else if (roomba.item || roomba.mode !== 'PATROL') ledCol = '#f59e0b';
-
-  ctx.fillStyle = ledCol;
-  ctx.beginPath();
-  ctx.arc(Math.cos(roomba.angle) * 14, Math.sin(roomba.angle) * 14, 3.2, 0, Math.PI * 2);
-  ctx.fill();
+  // Glowing mini rooftop lantern bulb on the front-top lip (casts soft warm glow)
+  const lampCol = isTurbo ? '#fde047' : (roomba.item ? '#fb923c' : '#fef3c7');
+  ctx.save();
+  const lampGlow = ctx.createRadialGradient(faceX, -10.5, 1, faceX, -10.5, isTurbo ? 14 : 9.5);
+  lampGlow.addColorStop(0, isTurbo ? 'rgba(253, 224, 71, 0.75)' : 'rgba(255, 232, 163, 0.5)');
+  lampGlow.addColorStop(1, 'rgba(255, 232, 163, 0)');
+  ctx.fillStyle = lampGlow;
+  ctx.beginPath(); ctx.arc(faceX, -10.5, isTurbo ? 14 : 9.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(faceX, -6.5); ctx.lineTo(faceX, -9.2); ctx.stroke();
+  ctx.fillStyle = lampCol;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(faceX, -10.5, 2.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
   ctx.restore();
 
   if (roomba.item) {
-    drawItemIcon(roomba.item, roomba.x, roomba.y - 6, 20);
+    drawItemIcon(roomba.item, roomba.x, roomba.y - 10 + liftY, 20);
   }
 
   // Floating prompt badge when chef is in reach
   if (targeted && promptText) {
     ctx.save();
-    ctx.font = '800 10px sans-serif';
+    ctx.font = '800 9.5px "Nunito", sans-serif';
     const tw = ctx.measureText(promptText).width + 12;
     const bx = roomba.x - tw / 2;
     const by = roomba.y - roomba.r - 24;

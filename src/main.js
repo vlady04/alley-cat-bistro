@@ -176,11 +176,17 @@ function updateSwapBadge() {
   dom.btnSwap.classList.remove('hidden', 'coop-locked');
   dom.btnSwap.disabled = false;
   if (game.activeChefIdx === 0) {
+    dom.btnSwap.classList.add('is-ofelia');
+    dom.btnSwap.classList.remove('is-stella');
+    dom.btnSwap.title = 'Active: Ofelia — Tap to switch to Stella (Tab)';
     if (dom.swapIcon) dom.swapIcon.innerHTML = getMiniChibiSVG(false);
-    if (dom.swapLabel) dom.swapLabel.textContent = 'STELLA';
+    if (dom.swapLabel) dom.swapLabel.textContent = '⇄ STELLA';
   } else {
+    dom.btnSwap.classList.add('is-stella');
+    dom.btnSwap.classList.remove('is-ofelia');
+    dom.btnSwap.title = 'Active: Stella — Tap to switch to Ofelia (Tab)';
     if (dom.swapIcon) dom.swapIcon.innerHTML = getMiniChibiSVG(true);
-    if (dom.swapLabel) dom.swapLabel.textContent = 'OFELIA';
+    if (dom.swapLabel) dom.swapLabel.textContent = '⇄ OFELIA';
   }
 }
 
@@ -196,13 +202,14 @@ function renderOrdersDOM() {
       div.style.boxShadow = '0 0 10px rgba(251, 191, 36, 0.72)';
     }
     const priceLabel = o.vip
-      ? getIconSVG('crown', 11) + '<span>$' + (rec.price * VIP_TIP_MULT) + '</span>'
+      ? getIconSVG('crown', 10) + '<span>$' + (rec.price * VIP_TIP_MULT) + '</span>'
       : '<span>$' + rec.price + '</span>';
     const subLabel = o.vip ? 'VIP 2x • ' + rec.sub : rec.sub;
+    const initPct = Math.max(0, (o.timeLeft / o.maxTime) * 100);
     div.innerHTML =
-      '<div class="ticket-head"><span class="ticket-title">' + getIconSVG(o.recipeId, 13) + '<span>' + rec.name + '</span></span><span class="ticket-price">' + priceLabel + '</span></div>' +
+      '<div class="ticket-head"><span class="ticket-title">' + getIconSVG(o.recipeId, 12) + '<span>' + rec.name + '</span></span><span class="ticket-price">' + priceLabel + '</span></div>' +
       '<div class="ticket-sub">' + subLabel + '</div>' +
-      '<div class="ticket-bar-bg"><div class="ticket-bar-fill" style="width:' + ((o.timeLeft / o.maxTime) * 100) + '%"></div></div>';
+      '<div class="ticket-bar-bg"><div class="ticket-bar-fill" style="width:' + initPct + '%"></div></div>';
     dom.ordersStrip.appendChild(div);
   }
 }
@@ -217,9 +224,17 @@ function updateOrderBarsDOM() {
       el.style.boxShadow = '0 0 10px rgba(251, 191, 36, 0.72)';
     }
     const fill = el.querySelector('.ticket-bar-fill');
-    const pct = Math.max(0, (o.timeLeft / o.maxTime) * 100);
+    const pct = Math.max(0, Math.min(100, (o.timeLeft / o.maxTime) * 100));
     fill.style.width = pct + '%';
-    fill.style.background = pct < 30 ? '#ef4444' : (pct < 60 ? '#f59e0b' : (o.vip ? '#fbbf24' : '#10b981'));
+    if (pct < 30) {
+      fill.style.background = 'linear-gradient(90deg, #dc2626 0%, #ef4444 100%)';
+    } else if (pct < 60) {
+      fill.style.background = 'linear-gradient(90deg, #f97316 0%, #f59e0b 55%, #fbbf24 100%)';
+    } else {
+      fill.style.background = o.vip
+        ? 'linear-gradient(90deg, #f59e0b 0%, #fde047 100%)'
+        : 'linear-gradient(90deg, #f59e0b 0%, #22c55e 45%, #10b981 100%)';
+    }
   }
 }
 
@@ -1378,8 +1393,14 @@ function performAct(chef) {
         renderOrdersDOM();
       } else {
         chef.scaleX = 1.1; chef.scaleY = 0.92;
-        addPopup(s.x + TILE / 2, s.y + 8, 'NO ORDER!', '#f06565', 1.0);
+        const msg = game.orders.length === 0 ? 'NO ORDERS' : 'CHECK ORDER';
+        addPopup(s.x + TILE / 2, s.y + 8, msg, '#f06565', 1.0);
       }
+    } else if (!chef.held) {
+      addPopup(s.x + TILE / 2, s.y + 8, 'GRAB A DISH', '#fde68a', 0.95);
+    } else {
+      chef.scaleX = 1.08; chef.scaleY = 0.93;
+      addPopup(s.x + TILE / 2, s.y + 8, 'PLATE FIRST!', '#fbbf24', 0.95);
     }
     return;
   }
