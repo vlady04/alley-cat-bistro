@@ -185,12 +185,12 @@ button {
 #hud {
   position: relative;
   z-index: 30;
-  flex: 0 0 calc(42px + env(safe-area-inset-top, 0px));
-  height: calc(42px + env(safe-area-inset-top, 0px));
+  flex: 0 0 calc(38px + env(safe-area-inset-top, 0px));
+  height: calc(38px + env(safe-area-inset-top, 0px));
   padding:
-    calc(3px + env(safe-area-inset-top, 0px))
+    calc(2px + env(safe-area-inset-top, 0px))
     calc(8px + env(safe-area-inset-right, 0px))
-    3px
+    2px
     max(50px, calc(12px + env(safe-area-inset-left, 0px)));
   background: linear-gradient(180deg, rgba(16, 14, 34, 0.96) 0%, rgba(24, 20, 48, 0.92) 100%);
   border-bottom: 1.5px solid rgba(252, 211, 77, 0.24);
@@ -223,7 +223,7 @@ button {
   padding: 2px 5px;
   min-width: 72px;
   max-width: 100px;
-  height: 34px;
+  height: 31px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
   display: flex;
   flex-direction: column;

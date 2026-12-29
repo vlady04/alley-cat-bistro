@@ -1,9 +1,9 @@
-import { TILE, WORLD_W, WORLD_H } from './levels.js';
+import { TILE, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, rowToY } from './levels.js';
 import { sfx, vibrate } from './audio.js';
 import { dom, game, roomba, raccoon, spawnParticles, addPopup, updateHUD } from './state.js';
 import { drawItemIcon, resolveCircleRect } from './kitchen.js';
 
-const ROOMBA_COL_R = 16.5;       // Slightly smaller physics collider than visual r=20 for smooth corner clearance
+const ROOMBA_COL_R = 16.5;       // Slightly smaller physics collider (<0.5 tile) for smooth 1-tile lane clearance
 const ENTITY_BUMP_COOLDOWN = 0.9; // Per-entity cooldown (~0.8-1.0s) preventing rapid BOOP/bump spam
 const BOOP_ACT_COOLDOWN = 0.95;   // Cooldown before re-triggering manual BOOP!/TURBO!
 const WATCHDOG_INTERVAL = 0.7;    // Check net displacement over ~0.7s
@@ -19,16 +19,16 @@ let lastColNormX = 0;
 let lastColNormY = 0;
 
 const OPEN_AISLE_WAYPOINTS = [
-  { x: 2.5 * TILE, y: 2.5 * TILE },
-  { x: 7.0 * TILE, y: 2.5 * TILE },
-  { x: 11.5 * TILE, y: 2.5 * TILE },
-  { x: 2.5 * TILE, y: 4.8 * TILE },
-  { x: 7.0 * TILE, y: 4.8 * TILE },
-  { x: 11.5 * TILE, y: 4.8 * TILE }
+  { x: 2.5 * TILE, y: rowToY(2.5) },
+  { x: 5.0 * TILE, y: rowToY(2.5) },
+  { x: 7.5 * TILE, y: rowToY(2.5) },
+  { x: 2.5 * TILE, y: rowToY(4.5) },
+  { x: 5.0 * TILE, y: rowToY(4.5) },
+  { x: 7.5 * TILE, y: rowToY(4.5) }
 ];
 
 function isPointClearOfStations(px, py, pad = ROOMBA_COL_R + 4) {
-  if (px < TILE + pad || px > WORLD_W - TILE - pad || py < 2 * TILE + pad || py > WORLD_H - TILE - pad) {
+  if (px < TILE + pad || px > WORLD_W - TILE - pad || py < FLOOR_TOP_Y + pad || py > FLOOR_BOT_Y - pad) {
     return false;
   }
   for (const s of game.stations) {
@@ -49,13 +49,13 @@ function pickEscapeWaypoint(fromX, fromY, normX, normY) {
     const d = Math.hypot(dx, dy);
     if (d < 0.9 * TILE) continue;
     const align = normX || normY ? (dx * normX + dy * normY) / d : 0;
-    const score = align * 140 - Math.abs(d - 2.6 * TILE) * 0.45;
+    const score = align * 140 - Math.abs(d - 2.2 * TILE) * 0.45;
     if (score > bestScore) {
       bestScore = score;
       best = wp;
     }
   }
-  return best || { x: 7.0 * TILE, y: 4.8 * TILE };
+  return best || { x: 5.0 * TILE, y: rowToY(4.5) };
 }
 
 function separateCircleFromRectMTV(pos, r, rectX, rectY, rectW, rectH) {
@@ -99,8 +99,8 @@ function canBumpEntity(key, nowSec) {
 }
 
 export function resetRoomba() {
-  roomba.x = 7.0 * TILE;
-  roomba.y = 4.75 * TILE;
+  roomba.x = 5.0 * TILE;
+  roomba.y = rowToY(4.5);
   roomba.vx = 0;
   roomba.vy = 0;
   roomba.impulseX = 0;
@@ -273,7 +273,7 @@ export function updateRoomba(dt) {
         for (let pass = 0; pass < 2; pass++) {
           for (const st of game.stations) resolveCircleRect(drop, st);
           drop.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, drop.x));
-          drop.y = Math.max(2 * TILE + 18, Math.min(WORLD_H - TILE - 18, drop.y));
+          drop.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, drop.y));
         }
         game.floorItems.push({ item: raccoon.stolenItem, x: drop.x, y: drop.y, z: 14, vz: 150, bounce: 0.45 });
         raccoon.stolenItem = null;
@@ -329,9 +329,9 @@ export function updateRoomba(dt) {
       }
     }
   } else {
-    // Lower open walkway lane well clear of the 4 center island corners
-    tx = roomba.patrolDir > 0 ? 11.2 * TILE : 2.8 * TILE;
-    ty = 4.8 * TILE;
+    // Lower open walkway lane well clear of the 2-tile center island
+    tx = roomba.patrolDir > 0 ? 8.0 * TILE : 2.0 * TILE;
+    ty = rowToY(4.5);
     if (Math.abs(roomba.x - tx) < 20) roomba.patrolDir *= -1;
   }
 
@@ -380,8 +380,8 @@ export function updateRoomba(dt) {
     }
     const minX = TILE + ROOMBA_COL_R + 2;
     const maxX = WORLD_W - TILE - ROOMBA_COL_R - 2;
-    const minY = 2 * TILE + ROOMBA_COL_R + 2;
-    const maxY = WORLD_H - TILE - ROOMBA_COL_R - 2;
+    const minY = FLOOR_TOP_Y + ROOMBA_COL_R + 2;
+    const maxY = FLOOR_BOT_Y - ROOMBA_COL_R - 2;
     if (roomba.x < minX) { roomba.x = minX; lastColNormX = 1; lastColNormY = 0; roomba.patrolDir = 1; }
     else if (roomba.x > maxX) { roomba.x = maxX; lastColNormX = -1; lastColNormY = 0; roomba.patrolDir = -1; }
     if (roomba.y < minY) { roomba.y = minY; lastColNormX = 0; lastColNormY = 1; }
@@ -440,7 +440,7 @@ export function updateRoomba(dt) {
 
   // Final quick clamp inside walkable deck after chef separation
   roomba.x = Math.max(TILE + ROOMBA_COL_R + 2, Math.min(WORLD_W - TILE - ROOMBA_COL_R - 2, roomba.x));
-  roomba.y = Math.max(2 * TILE + ROOMBA_COL_R + 2, Math.min(WORLD_H - TILE - ROOMBA_COL_R - 2, roomba.y));
+  roomba.y = Math.max(FLOOR_TOP_Y + ROOMBA_COL_R + 2, Math.min(FLOOR_BOT_Y - ROOMBA_COL_R - 2, roomba.y));
 
   // 3) Stuck watchdog: if net displacement stays < 0.4 tiles over ~0.7s while trying to move, reroute to open aisle
   if (waitingAtTarget) {

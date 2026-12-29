@@ -1,5 +1,5 @@
 import {
-  TILE, WORLD_W, WORLD_H, SHIFT_DURATION,
+  TILE, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, WORLD_H, rowToY, SHIFT_DURATION,
   FEVER_DURATION, FEVER_SPEED_MULT, FEVER_TIP_MULT,
   VIP_TIME_MULT, VIP_TIP_MULT, MAX_STREAK_MULT,
   ITEM_META, RECIPES, LEVELS
@@ -420,10 +420,10 @@ function startService(lvlIdx, opts) {
   } else {
     buildBistro();
   }
-  const sp = game.level.chefSpawns || [{ x: 3.5, y: 4.7 }, { x: 10.5, y: 4.7 }];
+  const sp = game.level.chefSpawns || [{ x: 2.5, y: 4.5 }, { x: 7.5, y: 4.5 }];
   game.chefs = [
-    createChef(0, sp[0].x * TILE, sp[0].y * TILE),
-    createChef(1, sp[1].x * TILE, sp[1].y * TILE)
+    createChef(0, sp[0].x * TILE, rowToY(sp[0].y)),
+    createChef(1, sp[1].x * TILE, rowToY(sp[1].y))
   ];
   // Strict role locking: Guest is ALWAYS Player 2 (Stella, idx 1)
   game.activeChefIdx = coopRole === 'guest' ? 1 : 0;
@@ -581,8 +581,11 @@ function applyCoopSnapshot(snap) {
   const servedDelta = snap.sv - guestPrevServed;
   if (scoreDelta > 0 && servedDelta > 0) {
     sfx.playServiceBell(snap.sk >= 3);
-    spawnServeBurst(4.5 * TILE, 1.35 * TILE, scoreDelta >= 60);
-    addPopup(5.0 * TILE, 1.5 * TILE, '+$' + scoreDelta, '#fde047', 1.15);
+    const winSt = game.stations.find(st => st.type === 'window');
+    const wx = winSt ? winSt.x + TILE : 2.0 * TILE;
+    const wy = winSt ? winSt.y + TILE * 0.35 : rowToY(1.35);
+    spawnServeBurst(wx, wy, scoreDelta >= 60);
+    addPopup(wx + 12, wy + 8, '+$' + scoreDelta, '#fde047', 1.15);
   } else if (scoreDelta > 0) {
     sfx.playCatch();
   }
@@ -806,7 +809,7 @@ function dropItemToFloor(item, x, y, initialVz = 140) {
   for (let pass = 0; pass < 2; pass++) {
     for (const s of game.stations) resolveCircleRect(pt, s);
     pt.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, pt.x));
-    pt.y = Math.max(2 * TILE + 18, Math.min(WORLD_H - TILE - 18, pt.y));
+    pt.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, pt.y));
   }
   game.floorItems.push({ item, x: pt.x, y: pt.y, z: 10, vz: initialVz, bounce: 0.45 });
 }
@@ -1062,7 +1065,7 @@ function computeAimPreview(chef) {
   for (let pass = 0; pass < 2; pass++) {
     for (const s of game.stations) resolveCircleRect(dropPt, s);
     dropPt.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, dropPt.x));
-    dropPt.y = Math.max(2 * TILE + 18, Math.min(WORLD_H - TILE - 18, dropPt.y));
+    dropPt.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, dropPt.y));
   }
   return { points, x: dropPt.x, y: dropPt.y, mode: 'floor', station: null, kind: 'neutral' };
 }
@@ -1139,10 +1142,10 @@ function updateWeather(dt) {
       d.x -= 85 * dt;
       d.y += d.spd * dt;
       if (d.y > WORLD_H + 10) {
-        if (weather.splashes.length < 14 && Math.random() < 0.32 && d.y > TILE) {
+        if (weather.splashes.length < 14 && Math.random() < 0.32 && d.y > FLOOR_TOP_Y) {
           weather.splashes.push({
             x: 20 + Math.random() * (WORLD_W - 40),
-            y: TILE + 24 + Math.random() * (WORLD_H - TILE - 48),
+            y: FLOOR_TOP_Y + 12 + Math.random() * (FLOOR_BOT_Y - FLOOR_TOP_Y - 24),
             life: 0.32,
             maxLife: 0.32
           });
@@ -1205,7 +1208,7 @@ function updateRaccoon(dt) {
       if (pick.row >= 5) ty = pick.y - 18;
       else if (pick.row === 1) ty = pick.y + TILE + 18;
       tx = Math.max(TILE + 20, Math.min(WORLD_W - TILE - 20, tx));
-      ty = Math.max(2 * TILE + 20, Math.min(WORLD_H - TILE - 20, ty));
+      ty = Math.max(FLOOR_TOP_Y + 20, Math.min(FLOOR_BOT_Y - 20, ty));
 
       const fromLeft = tx < WORLD_W / 2;
       raccoon.active = true;
@@ -1216,7 +1219,7 @@ function updateRaccoon(dt) {
       raccoon.targetX = tx;
       raccoon.targetY = ty;
       raccoon.x = fromLeft ? -34 : WORLD_W + 34;
-      raccoon.y = Math.max(2.3 * TILE, Math.min(5.2 * TILE, ty));
+      raccoon.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, ty));
       raccoon.exitX = fromLeft ? -48 : WORLD_W + 48;
       raccoon.exitY = raccoon.y;
       raccoon.facingX = fromLeft ? 1 : -1;
@@ -2102,7 +2105,7 @@ function moveChef(chef, dx, dy, dt) {
   for (let pass = 0; pass < 2; pass++) {
     for (const s of game.stations) resolveCircleRect(chef, s);
     chef.x = Math.max(TILE + chef.radius, Math.min(WORLD_W - TILE - chef.radius, chef.x));
-    chef.y = Math.max(2 * TILE + chef.radius, Math.min(WORLD_H - TILE - chef.radius, chef.y));
+    chef.y = Math.max(FLOOR_TOP_Y + chef.radius, Math.min(FLOOR_BOT_Y - chef.radius, chef.y));
   }
 
   // Subtle screen micro-shake & opposite squash when dashing into a counter/wall
@@ -2316,7 +2319,7 @@ function update(dt) {
   game.spillTimer -= dt;
   if (game.spillTimer <= 0 && game.spills.length < 3) {
     game.spillTimer = 11 + Math.random() * 5;
-    game.spills.push({ x: (3 + Math.random() * 8) * TILE, y: 4.6 * TILE + (Math.random() - 0.5) * 24 });
+    game.spills.push({ x: (2 + Math.random() * 6) * TILE, y: rowToY(4.5) + (Math.random() - 0.5) * 18 });
   }
 
   // Stray Laser Pointer (Level 2+)
@@ -2326,9 +2329,9 @@ function update(dt) {
       if (laser.cooldown <= 0) {
         laser.active = true;
         laser.timer = 12;
-        laser.x = 7 * TILE; laser.y = 4.6 * TILE;
-        laser.tx = (2.5 + Math.random() * 9) * TILE;
-        laser.ty = 4.5 * TILE;
+        laser.x = 5 * TILE; laser.y = rowToY(4.5);
+        laser.tx = (2.0 + Math.random() * 6) * TILE;
+        laser.ty = rowToY(4.4);
         sfx.playLaserBleep();
         showBanner('laser', 'STRAY LASER! POUNCE FOR +$15');
       }
@@ -2337,8 +2340,8 @@ function update(dt) {
       const ldx = laser.tx - laser.x, ldy = laser.ty - laser.y;
       const ld = Math.hypot(ldx, ldy) || 1;
       if (ld < 18) {
-        laser.tx = (2.2 + Math.random() * 9.6) * TILE;
-        laser.ty = (2.4 + Math.random() * 2.8) * TILE;
+        laser.tx = (1.8 + Math.random() * 6.4) * TILE;
+        laser.ty = rowToY(2.35 + Math.random() * 2.3);
       } else {
         laser.x += (ldx / ld) * 140 * dt;
         laser.y += (ldy / ld) * 140 * dt;
@@ -3176,8 +3179,8 @@ updateSwapBadge();
 renderLevels();
 buildBistro();
 game.chefs = [
-  createChef(0, 3.5 * TILE, 4.7 * TILE),
-  createChef(1, 10.5 * TILE, 4.7 * TILE)
+  createChef(0, 2.5 * TILE, rowToY(4.5)),
+  createChef(1, 7.5 * TILE, rowToY(4.5))
 ];
 updateLayoutAndCanvas();
 lastTime = performance.now();

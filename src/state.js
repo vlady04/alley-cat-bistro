@@ -1,4 +1,4 @@
-import { TILE, WORLD_W, SHIFT_DURATION, HUD_HEIGHT, MAX_STREAK_MULT, LEVELS } from './levels.js';
+import { TILE, SKY_H, WORLD_W, SHIFT_DURATION, HUD_HEIGHT, MAX_STREAK_MULT, LEVELS, rowToY } from './levels.js';
 import { getIconSVG } from './icons.js';
 
 // =========================================================================
@@ -104,12 +104,12 @@ export const game = {
 
 export const MAX_PARTICLES = 140;
 
-export const stars = Array.from({ length: 38 }, (_, i) => {
+export const stars = Array.from({ length: 34 }, (_, i) => {
   const depth = i % 3 === 0 ? 0.35 : (i % 3 === 1 ? 0.65 : 1.0);
   return {
     x: Math.random() * WORLD_W,
-    y: 5 + Math.random() * 44,
-    r: (0.65 + Math.random() * 1.1) * (0.75 + depth * 0.35),
+    y: 4 + Math.random() * (SKY_H - 12),
+    r: (0.65 + Math.random() * 1.0) * (0.75 + depth * 0.35),
     ph: Math.random() * Math.PI * 2,
     depth,
     bright: i % 7 === 0
@@ -117,12 +117,12 @@ export const stars = Array.from({ length: 38 }, (_, i) => {
 });
 
 export const clouds = [
-  { x: 90,  y: 26, w: 112, h: 11, spd: 4.5, layer: 0 },
-  { x: 420, y: 17, w: 136, h: 12, spd: 3.5, layer: 0 },
-  { x: 740, y: 24, w: 102, h: 10, spd: 5.0, layer: 0 },
-  { x: 240, y: 31, w: 88,  h: 9,  spd: 9.5, layer: 1 },
-  { x: 610, y: 20, w: 108, h: 11, spd: 8.0, layer: 1 },
-  { x: 890, y: 30, w: 80,  h: 9,  spd: 10.5, layer: 1 }
+  { x: 80,  y: 19, w: 96,  h: 8.5, spd: 4.5, layer: 0 },
+  { x: 320, y: 13, w: 112, h: 9.0, spd: 3.5, layer: 0 },
+  { x: 560, y: 18, w: 88,  h: 8.0, spd: 5.0, layer: 0 },
+  { x: 180, y: 23, w: 74,  h: 7.0, spd: 9.5, layer: 1 },
+  { x: 450, y: 15, w: 92,  h: 8.0, spd: 8.0, layer: 1 },
+  { x: 650, y: 22, w: 68,  h: 7.0, spd: 10.5, layer: 1 }
 ];
 
 export const PATRON_BREEDS = [
@@ -135,12 +135,12 @@ export const PATRON_BREEDS = [
 ];
 
 export const patrons = [
-  { x: 4.5 * TILE, y: 0.72 * TILE, variant: 'tabby', heartTimer: 0, bobPhase: 0.2 },
-  { x: 5.5 * TILE, y: 0.72 * TILE, variant: 'siamese', heartTimer: 0, bobPhase: 1.9 }
+  { x: 1.5 * TILE, y: SKY_H - 12, variant: 'tabby', heartTimer: 0, bobPhase: 0.2 },
+  { x: 2.5 * TILE, y: SKY_H - 12, variant: 'siamese', heartTimer: 0, bobPhase: 1.9 }
 ];
 
 export const roomba = {
-  x: 7.0 * TILE, y: 4.5 * TILE,
+  x: 5.0 * TILE, y: rowToY(4.5),
   vx: 0, vy: 0,
   impulseX: 0, impulseY: 0,
   r: 20, angle: 0, spin: 0, spinBoost: 0,
@@ -152,8 +152,8 @@ export const roomba = {
   bumpCooldown: 0
 };
 
-export const laser = { active: false, x: 450, y: 260, tx: 300, ty: 300, timer: 0, cooldown: 14, trail: [] };
-export const kitten = { active: false, x: 450, y: 200, stationId: null, timer: 0, maxTimer: 9.0, cooldown: 18 };
+export const laser = { active: false, x: 340, y: 210, tx: 220, ty: 260, timer: 0, cooldown: 14, trail: [] };
+export const kitten = { active: false, x: 340, y: 180, stationId: null, timer: 0, maxTimer: 9.0, cooldown: 18 };
 
 export const weather = {
   mode: 'CLEAR', // CLEAR | WIND_GUST | LIGHT_RAIN
@@ -175,9 +175,9 @@ export const raccoon = {
   active: false,
   phase: 'CLIMB_IN', // CLIMB_IN | STEALING | ESCAPE
   x: -36,
-  y: 4.5 * TILE,
+  y: rowToY(4.5),
   exitX: -48,
-  exitY: 4.5 * TILE,
+  exitY: rowToY(4.5),
   targetX: 0,
   targetY: 0,
   targetStationId: null,

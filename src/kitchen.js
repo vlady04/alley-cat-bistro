@@ -1,4 +1,4 @@
-import { TILE, WORLD_W, WORLD_H, ITEM_META } from './levels.js';
+import { TILE, COLS, ROWS, SKY_H, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, WORLD_H, rowToY, ITEM_META } from './levels.js';
 import { dom, game, stars, clouds, patrons, weather, raccoon } from './state.js';
 
 // =========================================================================
@@ -9,7 +9,7 @@ export function makeStation(id, type, col, row, extra) {
   return {
     id, type, col, row,
     x: col * TILE,
-    y: row * TILE,
+    y: rowToY(row),
     item: ex.item || null,
     progress: 0,
     burnProgress: 0,
@@ -19,44 +19,36 @@ export function makeStation(id, type, col, row, extra) {
 
 export function buildBistro() {
   game.stations = [];
-  // Top Row (row 1)
-  game.stations.push(makeStation('c_t1', 'counter', 1, 1));
-  game.stations.push(makeStation('c_t2', 'counter', 2, 1));
-  game.stations.push(makeStation('c_t3', 'counter', 3, 1));
-  game.stations.push(makeStation('win_1', 'window', 4, 1));
-  game.stations.push(makeStation('win_2', 'window', 5, 1));
-  game.stations.push(makeStation('ret_1', 'plate_return', 6, 1, { stackCount: 0 }));
-  game.stations.push(makeStation('plt_1', 'plate_stack', 7, 1, { stackCount: 4 }));
-  game.stations.push(makeStation('sink_1', 'sink', 8, 1, { stackCount: 0 }));
-  game.stations.push(makeStation('trash_1', 'trash', 9, 1));
-  game.stations.push(makeStation('c_t10', 'counter', 10, 1));
-  game.stations.push(makeStation('c_t11', 'counter', 11, 1));
-  game.stations.push(makeStation('bin_milk', 'milk_bin', 12, 1));
+  // Top Row (row 1, cols 1..8): zero dead left spacer, zero gap between TRASH and SAUCER
+  game.stations.push(makeStation('win_1', 'window', 1, 1));
+  game.stations.push(makeStation('win_2', 'window', 2, 1));
+  game.stations.push(makeStation('ret_1', 'plate_return', 3, 1, { stackCount: 0 }));
+  game.stations.push(makeStation('plt_1', 'plate_stack', 4, 1, { stackCount: 4 }));
+  game.stations.push(makeStation('sink_1', 'sink', 5, 1, { stackCount: 0 }));
+  game.stations.push(makeStation('trash_1', 'trash', 6, 1));
+  game.stations.push(makeStation('bin_milk', 'milk_bin', 7, 1));
+  game.stations.push(makeStation('c_t8', 'counter', 8, 1));
 
-  // Left Wall (col 0)
+  // Left Wall (col 0, rows 2..4)
   game.stations.push(makeStation('bin_salmon', 'salmon_bin', 0, 2));
   game.stations.push(makeStation('bin_tuna', 'tuna_bin', 0, 3));
   game.stations.push(makeStation('bin_herb', 'herb_bin', 0, 4));
-  game.stations.push(makeStation('c_l5', 'counter', 0, 5));
 
-  // Right Wall (col 13)
-  game.stations.push(makeStation('grill_1', 'grill', 13, 2));
-  game.stations.push(makeStation('grill_2', 'grill', 13, 3));
-  game.stations.push(makeStation('steam_1', 'steam', 13, 4));
-  game.stations.push(makeStation('c_r5', 'counter', 13, 5));
+  // Right Wall (col 9, rows 2..4)
+  game.stations.push(makeStation('grill_1', 'grill', 9, 2));
+  game.stations.push(makeStation('grill_2', 'grill', 9, 3));
+  game.stations.push(makeStation('steam_1', 'steam', 9, 4));
 
-  // Bottom Wall (row 6)
-  for (let c = 1; c <= 12; c++) {
-    if (c === 4) game.stations.push(makeStation('chop_1', 'chop', c, 6));
-    else if (c === 9) game.stations.push(makeStation('chop_2', 'chop', c, 6));
-    else game.stations.push(makeStation('c_b' + c, 'counter', c, 6));
+  // Bottom Wall (row 5, cols 1..8): CHOP 1 at col 3 (clear of joystick), CHOP 2 at col 6
+  for (let c = 1; c <= COLS - 2; c++) {
+    if (c === 3) game.stations.push(makeStation('chop_1', 'chop', c, 5));
+    else if (c === 6) game.stations.push(makeStation('chop_2', 'chop', c, 5));
+    else game.stations.push(makeStation('c_b' + c, 'counter', c, 5));
   }
 
-  // Center Prep Island (row 3)
-  game.stations.push(makeStation('isl_1', 'counter', 5, 3));
-  game.stations.push(makeStation('isl_2', 'counter', 6, 3));
-  game.stations.push(makeStation('isl_3', 'counter', 7, 3));
-  game.stations.push(makeStation('isl_4', 'counter', 8, 3));
+  // Compact 2-tile center plating island (row 3, cols 4..5 — 3 open tiles left/right, 1 full lane top/bottom)
+  game.stations.push(makeStation('isl_1', 'counter', 4, 3));
+  game.stations.push(makeStation('isl_2', 'counter', 5, 3));
 }
 
 export function findTargetStation(chef) {
@@ -97,49 +89,49 @@ export function resolveCircleRect(c, r) {
 }
 
 // =========================================================================
-// PAINTERLY 2.5D TWILIGHT RENDERING
+// PAINTERLY 2.5D TWILIGHT RENDERING (SLEEK SKY_H STRIP)
 // =========================================================================
 export function drawTwilightSkyAndPatrons() {
   const ctx = dom.ctx;
   const t = game.totalTime;
 
   // Deep sunset-to-twilight sky gradient
-  const sky = ctx.createLinearGradient(0, 0, 0, TILE);
+  const sky = ctx.createLinearGradient(0, 0, 0, SKY_H);
   sky.addColorStop(0, '#0f0d22');
   sky.addColorStop(0.45, '#301e4a');
   sky.addColorStop(0.78, '#9a4c4b');
   sky.addColorStop(1, '#e08e5a');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, WORLD_W, TILE);
+  ctx.fillRect(0, 0, WORLD_W, SKY_H);
 
   // Subtle warm sunset horizon halo
-  const horizonGlow = ctx.createRadialGradient(WORLD_W * 0.52, TILE + 8, 20, WORLD_W * 0.52, TILE + 8, WORLD_W * 0.48);
+  const horizonGlow = ctx.createRadialGradient(WORLD_W * 0.5, SKY_H + 6, 16, WORLD_W * 0.5, SKY_H + 6, WORLD_W * 0.5);
   horizonGlow.addColorStop(0, 'rgba(255, 198, 128, 0.34)');
   horizonGlow.addColorStop(1, 'rgba(255, 198, 128, 0)');
   ctx.fillStyle = horizonGlow;
-  ctx.fillRect(0, 0, WORLD_W, TILE);
+  ctx.fillRect(0, 0, WORLD_W, SKY_H);
 
-  // Soft harvest moon
-  const moonX = WORLD_W * 0.84;
-  const moonY = 18;
-  const moonHalo = ctx.createRadialGradient(moonX, moonY, 4, moonX, moonY, 32);
-  moonHalo.addColorStop(0, 'rgba(254, 243, 199, 0.36)');
+  // Soft harvest moon placed in clear open sky above skyline
+  const moonX = WORLD_W * 0.43;
+  const moonY = 12;
+  const moonHalo = ctx.createRadialGradient(moonX, moonY, 3, moonX, moonY, 24);
+  moonHalo.addColorStop(0, 'rgba(254, 243, 199, 0.38)');
   moonHalo.addColorStop(1, 'rgba(254, 243, 199, 0)');
   ctx.fillStyle = moonHalo;
-  ctx.beginPath(); ctx.arc(moonX, moonY, 32, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX, moonY, 24, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#fef3c7';
-  ctx.beginPath(); ctx.arc(moonX, moonY, 9.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX, moonY, 7.8, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#24183d';
-  ctx.beginPath(); ctx.arc(moonX + 3.5, moonY - 1.5, 8.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX + 3, moonY - 1.2, 6.7, 0, Math.PI * 2); ctx.fill();
 
-  // Parallax twinkling stars (subtle slow drift based on depth)
+  // Parallax twinkling stars
   for (const st of stars) {
     const sx = (st.x + t * (1.2 + st.depth * 2.2)) % WORLD_W;
     const twinkle = 0.45 + 0.55 * Math.sin(t * (1.8 + st.depth * 1.6) + st.ph);
     ctx.fillStyle = 'rgba(255, 250, 224, ' + (twinkle * (0.45 + st.depth * 0.5)) + ')';
     ctx.beginPath(); ctx.arc(sx, st.y, st.r, 0, Math.PI * 2); ctx.fill();
     if (st.bright && twinkle > 0.72) {
-      const len = st.r * 2.8;
+      const len = st.r * 2.4;
       ctx.strokeStyle = 'rgba(255, 250, 224, ' + ((twinkle - 0.5) * 0.9) + ')';
       ctx.lineWidth = 0.8;
       ctx.beginPath();
@@ -155,18 +147,18 @@ export function drawTwilightSkyAndPatrons() {
     const hw = cl.w / 2;
     ctx.fillStyle = 'rgba(255, 200, 175, 0.14)';
     ctx.beginPath(); ctx.ellipse(cl.x, cl.y, hw, cl.h, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cl.x - hw * 0.38, cl.y + 3, hw * 0.52, cl.h * 0.72, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cl.x + hw * 0.34, cl.y + 2, hw * 0.56, cl.h * 0.78, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cl.x - hw * 0.38, cl.y + 2, hw * 0.52, cl.h * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cl.x + hw * 0.34, cl.y + 1.5, hw * 0.56, cl.h * 0.78, 0, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Distant mid-tone skyline silhouette (parallax depth backdrop)
+  // Distant mid-tone skyline silhouette (compact across WORLD_W)
   ctx.fillStyle = '#2d1f49';
   const farBldgs = [
-    [52, 34, 42], [116, 26, 48], [186, 36, 40], [320, 38, 52],
-    [560, 36, 48], [625, 28, 46], [705, 32, 40], [835, 30, 44]
+    [22, 22, 34], [68, 17, 40], [185, 24, 38], [260, 21, 44],
+    [390, 22, 42], [470, 16, 40], [540, 20, 38], [610, 18, 42]
   ];
   for (const [bx, by, bw] of farBldgs) {
-    ctx.fillRect(bx, by, bw, TILE - by);
+    ctx.fillRect(bx, by, bw, SKY_H - by);
   }
 
   // Near parallax cloud wisps
@@ -182,47 +174,51 @@ export function drawTwilightSkyAndPatrons() {
   // Foreground dark indigo city buildings & warm softly glowing windows
   ctx.fillStyle = '#1b1633';
   const bldgs = [
-    [20, 26, 48], [80, 18, 56], [148, 30, 44], [210, 22, 52],
-    [660, 20, 54], [730, 28, 46], [790, 16, 58], [865, 26, 48]
+    [8, 18, 38], [52, 12, 42], [220, 16, 38], [320, 14, 44],
+    [440, 12, 46], [510, 19, 38], [568, 11, 44], [626, 17, 40]
   ];
   for (const [bx, by, bw] of bldgs) {
-    ctx.fillRect(bx, by, bw, TILE - by);
-    // Subtle rim highlight along right rooftop edge from sunset
+    ctx.fillRect(bx, by, bw, SKY_H - by);
     ctx.fillStyle = 'rgba(252, 211, 77, 0.12)';
-    ctx.fillRect(bx, by, bw, 1.5);
-    for (let wy = by + 6; wy < TILE - 10; wy += 10) {
-      for (let wx = bx + 6; wx < bx + bw - 8; wx += 11) {
+    ctx.fillRect(bx, by, bw, 1.4);
+    for (let wy = by + 5; wy < SKY_H - 6; wy += 9) {
+      for (let wx = bx + 5; wx < bx + bw - 6; wx += 10) {
         if ((wx + wy) % 3 !== 0) {
           const glow = 0.72 + 0.22 * Math.sin(t * 1.1 + wx * 0.4 + wy * 0.7);
           ctx.fillStyle = 'rgba(253, 230, 138, ' + glow.toFixed(2) + ')';
-          ctx.fillRect(wx, wy, 5, 6);
+          ctx.fillRect(wx, wy, 4.5, 5);
         }
       }
     }
     ctx.fillStyle = '#1b1633';
   }
-  // Rooftop water tower silhouette
-  ctx.fillRect(102, 10, 16, 10);
+  // Rooftop antenna / water tower silhouettes
+  ctx.fillRect(66, 6, 13, 7);
   ctx.strokeStyle = '#1b1633';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(818, 16); ctx.lineTo(818, 6); ctx.stroke();
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(590, 11); ctx.lineTo(590, 4); ctx.stroke();
 
   // Rooftop planter foliage along parapet
-  for (const px of [120, 260, 680, 820]) {
+  for (const px of [58, 290, 468, 624]) {
     ctx.fillStyle = 'rgba(12, 10, 24, 0.35)';
-    ctx.beginPath(); ctx.ellipse(px + 2, TILE - 4, 15, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(px + 2, SKY_H - 3, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#2d6a4f';
-    ctx.beginPath(); ctx.arc(px, TILE - 6, 13, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, SKY_H - 5, 10.5, Math.PI, 0); ctx.fill();
     ctx.fillStyle = '#52b788';
-    ctx.beginPath(); ctx.arc(px + 8, TILE - 8, 9, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.arc(px + 6.5, SKY_H - 6.5, 7, Math.PI, 0); ctx.fill();
   }
 
-  // Cute varied-breed cat patrons waiting at serving pass
+  // Cute varied-breed cat patrons dynamically peeking behind the active SERVE pass tiles
+  const winStations = game.stations.filter(s => s.type === 'window');
   for (let pi = 0; pi < patrons.length; pi++) {
     const p = patrons[pi];
+    if (winStations[pi]) {
+      p.x = winStations[pi].x + TILE / 2;
+      p.y = SKY_H - 12;
+    }
     const v = p.variant || 'tabby';
     const phase = p.bobPhase !== undefined ? p.bobPhase : pi * 1.7;
-    const bob = Math.sin(t * 2.9 + phase) * 2.0;
+    const bob = Math.sin(t * 2.9 + phase) * 1.6;
     const earTwitch = Math.sin(t * 3.4 + phase * 2.1) > 0.94 ? 0.14 : 0;
 
     // Breed palette
@@ -347,25 +343,27 @@ export function drawTwilightSkyAndPatrons() {
 let cachedDeckCanvas = null;
 
 function getStaticDeckCanvas() {
-  if (cachedDeckCanvas) return cachedDeckCanvas;
+  if (cachedDeckCanvas && cachedDeckCanvas.width === WORLD_W && cachedDeckCanvas.height === WORLD_H) {
+    return cachedDeckCanvas;
+  }
   const off = document.createElement('canvas');
   off.width = WORLD_W;
   off.height = WORLD_H;
   const c = off.getContext('2d');
 
   // Warm low-contrast espresso-cedar deck base (dark enough that chefs, rings, and spills pop)
-  const deckGrad = c.createLinearGradient(0, TILE, 0, WORLD_H);
+  const deckGrad = c.createLinearGradient(0, SKY_H, 0, WORLD_H);
   deckGrad.addColorStop(0, '#5e3b25');
   deckGrad.addColorStop(0.5, '#50311f');
   deckGrad.addColorStop(1, '#412618');
   c.fillStyle = deckGrad;
-  c.fillRect(0, TILE, WORLD_W, WORLD_H - TILE);
+  c.fillRect(0, SKY_H, WORLD_W, WORLD_H - SKY_H);
 
   // Staggered warm wood planks with subtle tone variation, fine grain, bevel seams & nail dots
   const plankH = 24;
-  const plankW = 112;
-  for (let y = TILE, rowIdx = 0; y < WORLD_H; y += plankH, rowIdx++) {
-    const offX = (rowIdx * 53) % plankW;
+  const plankW = 104;
+  for (let y = SKY_H, rowIdx = 0; y < WORLD_H; y += plankH, rowIdx++) {
+    const offX = (rowIdx * 49) % plankW;
     for (let x = -offX, colIdx = 0; x < WORLD_W; x += plankW, colIdx++) {
       const hash = ((rowIdx * 17 + colIdx * 31) % 7) - 3; // -3..+3
       if (hash > 0) {
@@ -409,59 +407,62 @@ function getStaticDeckCanvas() {
     c.beginPath(); c.moveTo(0, y + 1.5); c.lineTo(WORLD_W, y + 1.5); c.stroke();
   }
 
-  // Cozy low-contrast woven terracotta bistro runner rug in center walkway
+  // Cozy low-contrast woven terracotta bistro runner rug framed inside the compact floor
+  const rugX = TILE + 12;
+  const rugY = FLOOR_TOP_Y + 8;
+  const rugW = WORLD_W - 2 * TILE - 24;
+  const rugH = (FLOOR_BOT_Y - FLOOR_TOP_Y) - 16;
+  const rugCx = rugX + rugW / 2;
+  const rugCy = rugY + rugH / 2;
   c.save();
   c.fillStyle = 'rgba(14, 7, 5, 0.24)';
   c.beginPath();
-  c.roundRect(1.5 * TILE + 2, 2.1 * TILE + 4, 11 * TILE, 3.8 * TILE, 12);
+  c.roundRect(rugX + 2, rugY + 4, rugW, rugH, 12);
   c.fill();
 
-  const rugGrad = c.createRadialGradient(
-    WORLD_W / 2, 4.0 * TILE, 42,
-    WORLD_W / 2, 4.0 * TILE, 5.8 * TILE
-  );
+  const rugGrad = c.createRadialGradient(rugCx, rugCy, 34, rugCx, rugCy, rugW * 0.56);
   rugGrad.addColorStop(0, 'rgba(138, 72, 44, 0.42)');
   rugGrad.addColorStop(1, 'rgba(98, 48, 30, 0.36)');
   c.fillStyle = rugGrad;
   c.strokeStyle = 'rgba(252, 211, 77, 0.24)';
   c.lineWidth = 1.8;
   c.beginPath();
-  c.roundRect(1.5 * TILE, 2.1 * TILE, 11 * TILE, 3.8 * TILE, 12);
+  c.roundRect(rugX, rugY, rugW, rugH, 12);
   c.fill(); c.stroke();
 
   c.strokeStyle = 'rgba(255, 240, 200, 0.1)';
   c.lineWidth = 1;
   c.setLineDash([7, 6]);
   c.beginPath();
-  c.roundRect(1.5 * TILE + 8, 2.1 * TILE + 8, 11 * TILE - 16, 3.8 * TILE - 16, 8);
+  c.roundRect(rugX + 8, rugY + 8, rugW - 16, rugH - 16, 8);
   c.stroke();
   c.setLineDash([]);
   c.restore();
 
   // Soft ambient shadows tucked along inner perimeter of counters for grounded 2.5D depth
-  const shTop = c.createLinearGradient(0, 2 * TILE, 0, 2 * TILE + 22);
+  const shTop = c.createLinearGradient(0, FLOOR_TOP_Y, 0, FLOOR_TOP_Y + 20);
   shTop.addColorStop(0, 'rgba(12, 6, 8, 0.42)');
   shTop.addColorStop(1, 'rgba(12, 6, 8, 0)');
   c.fillStyle = shTop;
-  c.fillRect(TILE, 2 * TILE, WORLD_W - 2 * TILE, 22);
+  c.fillRect(TILE, FLOOR_TOP_Y, WORLD_W - 2 * TILE, 20);
 
-  const shBot = c.createLinearGradient(0, 6 * TILE, 0, 6 * TILE - 16);
+  const shBot = c.createLinearGradient(0, FLOOR_BOT_Y, 0, FLOOR_BOT_Y - 14);
   shBot.addColorStop(0, 'rgba(12, 6, 8, 0.28)');
   shBot.addColorStop(1, 'rgba(12, 6, 8, 0)');
   c.fillStyle = shBot;
-  c.fillRect(TILE, 6 * TILE - 16, WORLD_W - 2 * TILE, 16);
+  c.fillRect(TILE, FLOOR_BOT_Y - 14, WORLD_W - 2 * TILE, 14);
 
-  const shLeft = c.createLinearGradient(TILE, 0, TILE + 18, 0);
+  const shLeft = c.createLinearGradient(TILE, 0, TILE + 16, 0);
   shLeft.addColorStop(0, 'rgba(12, 6, 8, 0.34)');
   shLeft.addColorStop(1, 'rgba(12, 6, 8, 0)');
   c.fillStyle = shLeft;
-  c.fillRect(TILE, 2 * TILE, 18, 4 * TILE);
+  c.fillRect(TILE, FLOOR_TOP_Y, 16, FLOOR_BOT_Y - FLOOR_TOP_Y);
 
-  const shRight = c.createLinearGradient(WORLD_W - TILE, 0, WORLD_W - TILE - 18, 0);
+  const shRight = c.createLinearGradient(WORLD_W - TILE, 0, WORLD_W - TILE - 16, 0);
   shRight.addColorStop(0, 'rgba(12, 6, 8, 0.34)');
   shRight.addColorStop(1, 'rgba(12, 6, 8, 0)');
   c.fillStyle = shRight;
-  c.fillRect(WORLD_W - TILE - 18, 2 * TILE, 18, 4 * TILE);
+  c.fillRect(WORLD_W - TILE - 16, FLOOR_TOP_Y, 16, FLOOR_BOT_Y - FLOOR_TOP_Y);
 
   cachedDeckCanvas = off;
   return off;
@@ -475,34 +476,34 @@ export function drawWoodDeck() {
   // Warm ambient pools of light cast onto deck & top ledge by rooftop string lanterns
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const passGlow = ctx.createRadialGradient(5 * TILE, 2.05 * TILE, 12, 5 * TILE, 2.3 * TILE, 155);
-  passGlow.addColorStop(0, 'rgba(252, 211, 77, 0.2)');
+  const passGlow = ctx.createRadialGradient(2.2 * TILE, FLOOR_TOP_Y + 4, 10, 2.2 * TILE, FLOOR_TOP_Y + 18, 128);
+  passGlow.addColorStop(0, 'rgba(252, 211, 77, 0.18)');
   passGlow.addColorStop(0.55, 'rgba(245, 158, 11, 0.06)');
   passGlow.addColorStop(1, 'rgba(252, 211, 77, 0)');
   ctx.fillStyle = passGlow;
-  ctx.beginPath(); ctx.arc(5 * TILE, 2.3 * TILE, 155, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(2.2 * TILE, FLOOR_TOP_Y + 18, 128, 0, Math.PI * 2); ctx.fill();
 
   const isWind = weather.mode === 'WIND_GUST';
-  const sway = Math.sin(t * (isWind ? 2.6 : 1.15)) * (isWind ? 9 : 4);
+  const sway = Math.sin(t * (isWind ? 2.6 : 1.15)) * (isWind ? 8 : 3.5);
   // Pools directly under the top-ledge string lanterns
-  for (let i = 1; i <= 5; i++) {
-    const px = WORLD_W * (i / 6) + sway * 0.45;
-    const py = 2.15 * TILE;
-    const ledgePool = ctx.createRadialGradient(px, py, 6, px, py, 92);
-    ledgePool.addColorStop(0, 'rgba(255, 220, 140, 0.14)');
+  for (let i = 1; i <= 4; i++) {
+    const px = WORLD_W * (i / 5) + sway * 0.4;
+    const py = FLOOR_TOP_Y + 10;
+    const ledgePool = ctx.createRadialGradient(px, py, 5, px, py, 82);
+    ledgePool.addColorStop(0, 'rgba(255, 220, 140, 0.13)');
     ledgePool.addColorStop(1, 'rgba(255, 210, 120, 0)');
     ctx.fillStyle = ledgePool;
-    ctx.beginPath(); ctx.arc(px, py, 92, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 82, 0, Math.PI * 2); ctx.fill();
   }
   // Softer secondary pools across the main floor
-  for (let i = 1; i <= 3; i++) {
-    const px = WORLD_W * (i / 4) + sway * 0.3;
-    const py = 4.15 * TILE;
-    const pool = ctx.createRadialGradient(px, py, 8, px, py, 118);
-    pool.addColorStop(0, 'rgba(255, 214, 130, 0.075)');
+  for (let i = 1; i <= 2; i++) {
+    const px = WORLD_W * (i / 3) + sway * 0.25;
+    const py = rowToY(3.5);
+    const pool = ctx.createRadialGradient(px, py, 8, px, py, 108);
+    pool.addColorStop(0, 'rgba(255, 214, 130, 0.07)');
     pool.addColorStop(1, 'rgba(255, 214, 130, 0)');
     ctx.fillStyle = pool;
-    ctx.beginPath(); ctx.arc(px, py, 118, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 108, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 }
@@ -878,7 +879,7 @@ export function drawStations() {
   for (const s of game.stations) {
     const x = s.x, y = s.y;
     const cx = x + TILE / 2, cy = y + TILE / 2;
-    const isIsland = s.row > 1 && s.row < 6 && s.col > 0 && s.col < 13;
+    const isIsland = s.row > 1 && s.row < ROWS - 1 && s.col > 0 && s.col < COLS - 1;
     ctx.save();
 
     // Multi-pass grounded 2.5D drop shadow (deeper under center island counters)
@@ -1356,32 +1357,32 @@ export function drawStringLights() {
   const t = game.totalTime;
   const isWind = weather.mode === 'WIND_GUST';
   ctx.save();
-  const swayAmp = isWind ? 13.5 : 5.5;
+  const swayAmp = isWind ? 9.5 : 3.8;
   const swayFreq = isWind ? 2.6 : 1.15;
-  const windBias = isWind ? weather.windDir * 6.5 : 0;
-  const sway = Math.sin(t * swayFreq) * swayAmp + Math.sin(t * (swayFreq * 1.8)) * (isWind ? 3.5 : 1.4) + windBias * 0.4;
-  const sagY = 34 + sway;
+  const windBias = isWind ? weather.windDir * 5.5 : 0;
+  const sway = Math.sin(t * swayFreq) * swayAmp + Math.sin(t * (swayFreq * 1.8)) * (isWind ? 2.8 : 1.1) + windBias * 0.4;
+  const sagY = 23 + sway * 0.65;
 
   // Soft shadow cord slightly below wire
   ctx.strokeStyle = 'rgba(16, 12, 28, 0.25)';
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.moveTo(0, 11);
-  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY + 3, WORLD_W, 13);
+  ctx.moveTo(0, 8);
+  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY + 2.5, WORLD_W, 9.5);
   ctx.stroke();
 
   // Main dark festoon cable
   ctx.strokeStyle = 'rgba(28, 19, 38, 0.7)';
-  ctx.lineWidth = 1.7;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(0, 8);
-  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY, WORLD_W, 10);
+  ctx.moveTo(0, 5.5);
+  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY, WORLD_W, 7);
   ctx.stroke();
 
-  for (let i = 1; i <= 9; i++) {
-    const u = i / 10;
+  for (let i = 1; i <= 7; i++) {
+    const u = i / 8;
     const bx = WORLD_W * u + 2 * (1 - u) * u * windBias;
-    const by = (1 - u) * (1 - u) * 8 + 2 * (1 - u) * u * sagY + u * u * 10;
+    const by = (1 - u) * (1 - u) * 5.5 + 2 * (1 - u) * u * sagY + u * u * 7;
     const pulse = 0.88 + 0.12 * Math.sin(t * 2.3 + i * 1.1);
 
     // Subtle socket cap
