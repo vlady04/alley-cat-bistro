@@ -344,119 +344,133 @@ export function drawTwilightSkyAndPatrons() {
   }
 }
 
-export function drawWoodDeck() {
-  const ctx = dom.ctx;
-  const t = game.totalTime;
+let cachedDeckCanvas = null;
+
+function getStaticDeckCanvas() {
+  if (cachedDeckCanvas) return cachedDeckCanvas;
+  const off = document.createElement('canvas');
+  off.width = WORLD_W;
+  off.height = WORLD_H;
+  const c = off.getContext('2d');
 
   // Warm low-contrast espresso-cedar deck base (dark enough that chefs, rings, and spills pop)
-  const deckGrad = ctx.createLinearGradient(0, TILE, 0, WORLD_H);
+  const deckGrad = c.createLinearGradient(0, TILE, 0, WORLD_H);
   deckGrad.addColorStop(0, '#5e3b25');
   deckGrad.addColorStop(0.5, '#50311f');
   deckGrad.addColorStop(1, '#412618');
-  ctx.fillStyle = deckGrad;
-  ctx.fillRect(0, TILE, WORLD_W, WORLD_H - TILE);
+  c.fillStyle = deckGrad;
+  c.fillRect(0, TILE, WORLD_W, WORLD_H - TILE);
 
   // Staggered warm wood planks with subtle tone variation, fine grain, bevel seams & nail dots
   const plankH = 24;
   const plankW = 112;
   for (let y = TILE, rowIdx = 0; y < WORLD_H; y += plankH, rowIdx++) {
-    const off = (rowIdx * 53) % plankW;
-    for (let x = -off, colIdx = 0; x < WORLD_W; x += plankW, colIdx++) {
+    const offX = (rowIdx * 53) % plankW;
+    for (let x = -offX, colIdx = 0; x < WORLD_W; x += plankW, colIdx++) {
       const hash = ((rowIdx * 17 + colIdx * 31) % 7) - 3; // -3..+3
       if (hash > 0) {
-        ctx.fillStyle = 'rgba(255, 212, 168, ' + (hash * 0.012).toFixed(3) + ')';
-        ctx.fillRect(x, y, plankW, plankH);
+        c.fillStyle = 'rgba(255, 212, 168, ' + (hash * 0.012).toFixed(3) + ')';
+        c.fillRect(x, y, plankW, plankH);
       } else if (hash < 0) {
-        ctx.fillStyle = 'rgba(18, 8, 6, ' + (-hash * 0.014).toFixed(3) + ')';
-        ctx.fillRect(x, y, plankW, plankH);
+        c.fillStyle = 'rgba(18, 8, 6, ' + (-hash * 0.014).toFixed(3) + ')';
+        c.fillRect(x, y, plankW, plankH);
       }
 
       // Organic subtle wood grain curve inside each plank
-      ctx.strokeStyle = 'rgba(28, 14, 9, 0.16)';
-      ctx.lineWidth = 1;
+      c.strokeStyle = 'rgba(28, 14, 9, 0.16)';
+      c.lineWidth = 1;
       const gy = y + 9 + ((rowIdx + colIdx) % 3) * 3;
-      ctx.beginPath();
-      ctx.moveTo(x + 8, gy);
-      ctx.quadraticCurveTo(x + plankW * 0.5, gy + (hash % 2 === 0 ? -2 : 2), x + plankW - 8, gy - 0.5);
-      ctx.stroke();
+      c.beginPath();
+      c.moveTo(x + 8, gy);
+      c.quadraticCurveTo(x + plankW * 0.5, gy + (hash % 2 === 0 ? -2 : 2), x + plankW - 8, gy - 0.5);
+      c.stroke();
 
       // Staggered vertical butt joint + subtle nail heads
       if (x > 0) {
-        ctx.strokeStyle = 'rgba(24, 12, 8, 0.36)';
-        ctx.lineWidth = 1.3;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + plankH); ctx.stroke();
+        c.strokeStyle = 'rgba(24, 12, 8, 0.36)';
+        c.lineWidth = 1.3;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x, y + plankH); c.stroke();
 
-        ctx.fillStyle = 'rgba(24, 12, 8, 0.35)';
-        ctx.beginPath();
-        ctx.arc(x + 4, y + 6, 1.1, 0, Math.PI * 2);
-        ctx.arc(x + 4, y + plankH - 6, 1.1, 0, Math.PI * 2);
-        ctx.fill();
+        c.fillStyle = 'rgba(24, 12, 8, 0.35)';
+        c.beginPath();
+        c.arc(x + 4, y + 6, 1.1, 0, Math.PI * 2);
+        c.arc(x + 4, y + plankH - 6, 1.1, 0, Math.PI * 2);
+        c.fill();
       }
     }
 
     // Horizontal plank bevel seam & faint top catch-edge
-    ctx.strokeStyle = 'rgba(22, 11, 7, 0.4)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
+    c.strokeStyle = 'rgba(22, 11, 7, 0.4)';
+    c.lineWidth = 1.4;
+    c.beginPath(); c.moveTo(0, y); c.lineTo(WORLD_W, y); c.stroke();
 
-    ctx.strokeStyle = 'rgba(255, 214, 170, 0.055)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, y + 1.5); ctx.lineTo(WORLD_W, y + 1.5); ctx.stroke();
+    c.strokeStyle = 'rgba(255, 214, 170, 0.055)';
+    c.lineWidth = 1;
+    c.beginPath(); c.moveTo(0, y + 1.5); c.lineTo(WORLD_W, y + 1.5); c.stroke();
   }
 
   // Cozy low-contrast woven terracotta bistro runner rug in center walkway
-  ctx.save();
-  ctx.fillStyle = 'rgba(14, 7, 5, 0.24)';
-  ctx.beginPath();
-  ctx.roundRect(1.5 * TILE + 2, 2.1 * TILE + 4, 11 * TILE, 3.8 * TILE, 12);
-  ctx.fill();
+  c.save();
+  c.fillStyle = 'rgba(14, 7, 5, 0.24)';
+  c.beginPath();
+  c.roundRect(1.5 * TILE + 2, 2.1 * TILE + 4, 11 * TILE, 3.8 * TILE, 12);
+  c.fill();
 
-  const rugGrad = ctx.createRadialGradient(
+  const rugGrad = c.createRadialGradient(
     WORLD_W / 2, 4.0 * TILE, 42,
     WORLD_W / 2, 4.0 * TILE, 5.8 * TILE
   );
   rugGrad.addColorStop(0, 'rgba(138, 72, 44, 0.42)');
   rugGrad.addColorStop(1, 'rgba(98, 48, 30, 0.36)');
-  ctx.fillStyle = rugGrad;
-  ctx.strokeStyle = 'rgba(252, 211, 77, 0.24)';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.roundRect(1.5 * TILE, 2.1 * TILE, 11 * TILE, 3.8 * TILE, 12);
-  ctx.fill(); ctx.stroke();
+  c.fillStyle = rugGrad;
+  c.strokeStyle = 'rgba(252, 211, 77, 0.24)';
+  c.lineWidth = 1.8;
+  c.beginPath();
+  c.roundRect(1.5 * TILE, 2.1 * TILE, 11 * TILE, 3.8 * TILE, 12);
+  c.fill(); c.stroke();
 
-  ctx.strokeStyle = 'rgba(255, 240, 200, 0.1)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([7, 6]);
-  ctx.beginPath();
-  ctx.roundRect(1.5 * TILE + 8, 2.1 * TILE + 8, 11 * TILE - 16, 3.8 * TILE - 16, 8);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
+  c.strokeStyle = 'rgba(255, 240, 200, 0.1)';
+  c.lineWidth = 1;
+  c.setLineDash([7, 6]);
+  c.beginPath();
+  c.roundRect(1.5 * TILE + 8, 2.1 * TILE + 8, 11 * TILE - 16, 3.8 * TILE - 16, 8);
+  c.stroke();
+  c.setLineDash([]);
+  c.restore();
 
   // Soft ambient shadows tucked along inner perimeter of counters for grounded 2.5D depth
-  const shTop = ctx.createLinearGradient(0, 2 * TILE, 0, 2 * TILE + 22);
+  const shTop = c.createLinearGradient(0, 2 * TILE, 0, 2 * TILE + 22);
   shTop.addColorStop(0, 'rgba(12, 6, 8, 0.42)');
   shTop.addColorStop(1, 'rgba(12, 6, 8, 0)');
-  ctx.fillStyle = shTop;
-  ctx.fillRect(TILE, 2 * TILE, WORLD_W - 2 * TILE, 22);
+  c.fillStyle = shTop;
+  c.fillRect(TILE, 2 * TILE, WORLD_W - 2 * TILE, 22);
 
-  const shBot = ctx.createLinearGradient(0, 6 * TILE, 0, 6 * TILE - 16);
+  const shBot = c.createLinearGradient(0, 6 * TILE, 0, 6 * TILE - 16);
   shBot.addColorStop(0, 'rgba(12, 6, 8, 0.28)');
   shBot.addColorStop(1, 'rgba(12, 6, 8, 0)');
-  ctx.fillStyle = shBot;
-  ctx.fillRect(TILE, 6 * TILE - 16, WORLD_W - 2 * TILE, 16);
+  c.fillStyle = shBot;
+  c.fillRect(TILE, 6 * TILE - 16, WORLD_W - 2 * TILE, 16);
 
-  const shLeft = ctx.createLinearGradient(TILE, 0, TILE + 18, 0);
+  const shLeft = c.createLinearGradient(TILE, 0, TILE + 18, 0);
   shLeft.addColorStop(0, 'rgba(12, 6, 8, 0.34)');
   shLeft.addColorStop(1, 'rgba(12, 6, 8, 0)');
-  ctx.fillStyle = shLeft;
-  ctx.fillRect(TILE, 2 * TILE, 18, 4 * TILE);
+  c.fillStyle = shLeft;
+  c.fillRect(TILE, 2 * TILE, 18, 4 * TILE);
 
-  const shRight = ctx.createLinearGradient(WORLD_W - TILE, 0, WORLD_W - TILE - 18, 0);
+  const shRight = c.createLinearGradient(WORLD_W - TILE, 0, WORLD_W - TILE - 18, 0);
   shRight.addColorStop(0, 'rgba(12, 6, 8, 0.34)');
   shRight.addColorStop(1, 'rgba(12, 6, 8, 0)');
-  ctx.fillStyle = shRight;
-  ctx.fillRect(WORLD_W - TILE - 18, 2 * TILE, 18, 4 * TILE);
+  c.fillStyle = shRight;
+  c.fillRect(WORLD_W - TILE - 18, 2 * TILE, 18, 4 * TILE);
+
+  cachedDeckCanvas = off;
+  return off;
+}
+
+export function drawWoodDeck() {
+  const ctx = dom.ctx;
+  const t = game.totalTime;
+  ctx.drawImage(getStaticDeckCanvas(), 0, 0);
 
   // Warm ambient pools of light cast onto deck & top ledge by rooftop string lanterns
   ctx.save();
@@ -1272,19 +1286,23 @@ export function drawStations() {
       ctx.fillText(weather.mode === 'LIGHT_RAIN' ? 'RAIN SLOW' : 'BURN!', cx, y - 6);
     }
 
-    // Crisp warm cream/gold pulsing pre-interaction highlight on active target station
+    // Crisp warm cream/gold pulsing pre-interaction highlight (no expensive shadowBlur per frame)
     if (s === targetS) {
       const pulse = 0.72 + 0.28 * Math.sin(t * 7);
       ctx.save();
       ctx.globalAlpha = 1.0;
-      ctx.shadowColor = 'rgba(253, 224, 71, ' + (0.62 * pulse).toFixed(2) + ')';
-      ctx.shadowBlur = 11;
+      // Soft outer halo stroke
+      ctx.strokeStyle = 'rgba(253, 224, 71, ' + (0.28 * pulse).toFixed(2) + ')';
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.roundRect(x + 0.5, y + 0.5, TILE - 1, TILE - 1 + skirtExt, 10);
+      ctx.stroke();
+      // Crisp cream-gold inner highlight
       ctx.strokeStyle = 'rgba(254, 243, 199, ' + (0.86 + 0.14 * pulse).toFixed(2) + ')';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.roundRect(x + 1, y + 1, TILE - 2, TILE - 2 + skirtExt, 9);
       ctx.stroke();
-      ctx.shadowBlur = 0;
       // Subtle crisp corner ticks
       ctx.strokeStyle = '#fde047';
       ctx.lineWidth = 2.2;
@@ -1297,6 +1315,38 @@ export function drawStations() {
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+}
+
+export function drawChopPrompts() {
+  if (game.state !== 'PLAYING') return;
+  const ctx = dom.ctx;
+  const t = game.totalTime;
+  const myChef = game.chefs[game.activeChefIdx];
+  const targetS = myChef ? findTargetStation(myChef) : null;
+
+  for (const s of game.stations) {
+    if (s.type !== 'chop' || (s.item !== 'salmon_raw' && s.item !== 'tuna_raw') || s.progress >= 1) continue;
+    const cx = s.x + TILE / 2;
+    const isTargetedChop = s === targetS;
+    const tp = 0.8 + 0.2 * Math.sin(t * 9);
+    const bob = Math.sin(t * 6.5) * 1.4;
+    const ty = s.y + 8 + bob;
+    ctx.save();
+    ctx.globalAlpha = isTargetedChop ? 1.0 : tp * 0.92;
+    ctx.fillStyle = isTargetedChop ? 'rgba(250, 204, 21, 0.98)' : 'rgba(20, 14, 26, 0.92)';
+    ctx.strokeStyle = isTargetedChop ? '#1E1B18' : '#fde047';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(cx - 18, ty - 7, 36, 14, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isTargetedChop ? '#1E1B18' : '#fef08a';
+    ctx.font = '900 8.8px "Nunito", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TAP!', cx, ty + 0.3);
     ctx.restore();
   }
 }

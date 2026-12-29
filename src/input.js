@@ -200,6 +200,8 @@ export function initInput(triggerAction, opts) {
   const onDoubleTapToss = options.onDoubleTapToss || null;
   const canDoubleTapToss = options.canDoubleTapToss || (() => false);
 
+  const isChoppingTap = options.isChoppingTap || (() => false);
+
   function clientToWorld(clientX, clientY) {
     const rect = dom.canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
@@ -240,19 +242,58 @@ export function initInput(triggerAction, opts) {
     }
   });
 
-  // RIGHT HALF: Full-Screen Gesture Zone (Tap=ACT, Slide >28px=DASH, Double-Tap=TOSS)
+  // RIGHT HALF: Full-Screen Gesture Zone (Instant ACT, Slide >28px=DASH, non-blocking 2xTap=TOSS)
   if (gestureZoneEl) {
     gestureZoneEl.addEventListener('pointerdown', (e) => {
       if (game.state !== 'PLAYING' || portraitBlocked) return;
       if (rightGesture !== null) return;
       e.preventDefault();
       sfx.unlock();
+      const worldPt = clientToWorld(e.clientX, e.clientY);
+      const choppingNow = isChoppingTap(worldPt.x, worldPt.y);
+
+      if (choppingNow) {
+        // Manual tap-to-chop fires IMMEDIATELY on pointerdown (0ms latency, exempt from Toss)
+        clearPendingTap();
+        showRipple(e.clientX, e.clientY, false);
+        triggerAction('act');
+        rightGesture = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startTime: performance.now(),
+          swiped: false,
+          handledOnDown: true
+        };
+        return;
+      }
+
+      // Check rapid second tap for non-blocking TOSS (only when holding a tossable item away from CHOP)
+      const now = performance.now();
+      const allowToss = canDoubleTapToss();
+      if (allowToss && now - lastRightTapTime <= DOUBLE_TAP_MS) {
+        clearPendingTap();
+        showRipple(e.clientX, e.clientY, true);
+        if (typeof onDoubleTapToss === 'function') onDoubleTapToss(worldPt.x, worldPt.y);
+        else triggerAction('toss');
+        rightGesture = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startTime: now,
+          swiped: false,
+          handledOnDown: true
+        };
+        return;
+      }
+
       rightGesture = {
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        startTime: performance.now(),
-        swiped: false
+        startTime: now,
+        swiped: false,
+        handledOnDown: false
       };
     });
   }
@@ -276,7 +317,7 @@ export function initInput(triggerAction, opts) {
     }
 
     // Right Gesture Slide -> DASH (>28px)
-    if (rightGesture && e.pointerId === rightGesture.pointerId && !rightGesture.swiped) {
+    if (rightGesture && e.pointerId === rightGesture.pointerId && !rightGesture.swiped && !rightGesture.handledOnDown) {
       const dx = e.clientX - rightGesture.startX;
       const dy = e.clientY - rightGesture.startY;
       const dist = Math.hypot(dx, dy);
@@ -301,50 +342,27 @@ export function initInput(triggerAction, opts) {
       dom.joyKnob.style.transform = 'translate(0px, 0px)';
     }
 
-    // Resolve right gesture zone
+    // Resolve right gesture zone with ZERO setTimeout wait
     if (rightGesture && e.pointerId === rightGesture.pointerId) {
       const g = rightGesture;
       rightGesture = null;
-      if (e.type !== 'pointerup' || g.swiped || game.state !== 'PLAYING' || portraitBlocked) return;
+      if (g.handledOnDown || e.type !== 'pointerup' || g.swiped || game.state !== 'PLAYING' || portraitBlocked) return;
 
       const now = performance.now();
-      const elapsed = now - g.startTime;
-      if (elapsed > TAP_MAX_DURATION_MS) return;
+      if (now - g.startTime > TAP_MAX_DURATION_MS) return;
 
-      if (now - lastRightTapTime <= DOUBLE_TAP_MS) {
-        // Double-Tap within 240ms -> TOSS
-        clearPendingTap();
-        showRipple(e.clientX, e.clientY, true);
-        const w = clientToWorld(e.clientX, e.clientY);
-        if (typeof onDoubleTapToss === 'function') onDoubleTapToss(w.x, w.y);
-        else triggerAction('toss');
-      } else if (canDoubleTapToss()) {
-        // Holding a tossable raw item: brief 240ms window prevents accidental ACT before double-tap TOSS
-        lastRightTapTime = now;
-        const rx = e.clientX;
-        const ry = e.clientY;
-        singleTapTimer = setTimeout(() => {
-          singleTapTimer = null;
-          lastRightTapTime = 0;
-          if (game.state === 'PLAYING' && !portraitBlocked) {
-            showRipple(rx, ry, false);
-            triggerAction('act');
-          }
-        }, DOUBLE_TAP_MS);
-      } else {
-        // Not holding a tossable item -> instant 0ms ACT
-        lastRightTapTime = now;
-        showRipple(e.clientX, e.clientY, false);
-        triggerAction('act');
-      }
+      // Record timestamp so a rapid 2nd tap triggers non-blocking Toss; ACT fires IMMEDIATELY (0ms delay)
+      lastRightTapTime = now;
+      showRipple(e.clientX, e.clientY, false);
+      triggerAction('act');
     }
   }
   window.addEventListener('pointerup', handlePointerEnd);
   window.addEventListener('pointercancel', handlePointerEnd);
 
-  // Solo compact Swap pill in top HUD bar
+  // Solo compact Swap pill in top HUD bar (instant pointerdown, no 300ms click delay)
   if (dom.btnSwap) {
-    dom.btnSwap.addEventListener('click', (e) => {
+    dom.btnSwap.addEventListener('pointerdown', (e) => {
       if (game.state !== 'PLAYING' || portraitBlocked) return;
       e.preventDefault();
       e.stopPropagation();

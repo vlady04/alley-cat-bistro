@@ -319,15 +319,19 @@ export function sendP2Input(mx, my) {
   }
 }
 
-export function sendP2Action(action) {
+export function sendP2Action(action, actionSeq) {
   if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return;
   if (action !== 'act' && action !== 'toss' && action !== 'dash') return;
-  sendOn(hostEventsConn, { type: 'ACTION_P2', action });
+  const payload = { type: 'ACTION_P2', action };
+  if (typeof actionSeq === 'number') payload.aq = actionSeq;
+  sendOn(hostEventsConn, payload);
 }
 
-export function sendP2TossTarget(tx, ty) {
+export function sendP2TossTarget(tx, ty, actionSeq) {
   if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return;
-  sendOn(hostEventsConn, { type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) });
+  const payload = { type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) };
+  if (typeof actionSeq === 'number') payload.aq = actionSeq;
+  sendOn(hostEventsConn, payload);
 }
 
 export function roundAngle(a) {
@@ -482,11 +486,11 @@ function handleHostIncomingMessage(guest, channelKind, msg) {
     }
   } else if (msg.type === 'ACTION_P2') {
     if (handlers.onRemoteAction && (msg.action === 'act' || msg.action === 'toss' || msg.action === 'dash')) {
-      handlers.onRemoteAction(msg.action, guest.slot);
+      handlers.onRemoteAction(msg.action, guest.slot, typeof msg.aq === 'number' ? msg.aq : 0);
     }
   } else if (msg.type === 'TOSS_TARGET_P2') {
     if (handlers.onRemoteTossTarget && Number.isFinite(msg.tx) && Number.isFinite(msg.ty)) {
-      handlers.onRemoteTossTarget(msg.tx, msg.ty, guest.slot);
+      handlers.onRemoteTossTarget(msg.tx, msg.ty, guest.slot, typeof msg.aq === 'number' ? msg.aq : 0);
     }
   } else if (msg.type === 'REQUEST_RESTART') {
     if (handlers.onRequestRestart) {

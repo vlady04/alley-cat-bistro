@@ -3,9 +3,104 @@ import { sfx, vibrate } from './audio.js';
 import { dom, game, roomba, raccoon, spawnParticles, addPopup, updateHUD } from './state.js';
 import { drawItemIcon, resolveCircleRect } from './kitchen.js';
 
+const ROOMBA_COL_R = 16.5;       // Slightly smaller physics collider than visual r=20 for smooth corner clearance
+const ENTITY_BUMP_COOLDOWN = 0.9; // Per-entity cooldown (~0.8-1.0s) preventing rapid BOOP/bump spam
+const BOOP_ACT_COOLDOWN = 0.95;   // Cooldown before re-triggering manual BOOP!/TURBO!
+const WATCHDOG_INTERVAL = 0.7;    // Check net displacement over ~0.7s
+const WATCHDOG_MIN_MOVE = 0.4 * TILE;
+const entityBumpCooldowns = new Map();
+let boopActCooldown = 0;
+let watchdogTimer = 0;
+let watchdogX = 0;
+let watchdogY = 0;
+let escapeTimer = 0;
+let escapeTarget = null;
+let lastColNormX = 0;
+let lastColNormY = 0;
+
+const OPEN_AISLE_WAYPOINTS = [
+  { x: 2.5 * TILE, y: 2.5 * TILE },
+  { x: 7.0 * TILE, y: 2.5 * TILE },
+  { x: 11.5 * TILE, y: 2.5 * TILE },
+  { x: 2.5 * TILE, y: 4.8 * TILE },
+  { x: 7.0 * TILE, y: 4.8 * TILE },
+  { x: 11.5 * TILE, y: 4.8 * TILE }
+];
+
+function isPointClearOfStations(px, py, pad = ROOMBA_COL_R + 4) {
+  if (px < TILE + pad || px > WORLD_W - TILE - pad || py < 2 * TILE + pad || py > WORLD_H - TILE - pad) {
+    return false;
+  }
+  for (const s of game.stations) {
+    if (px > s.x - pad && px < s.x + TILE + pad && py > s.y - pad && py < s.y + TILE + pad) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function pickEscapeWaypoint(fromX, fromY, normX, normY) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const wp of OPEN_AISLE_WAYPOINTS) {
+    if (!isPointClearOfStations(wp.x, wp.y)) continue;
+    const dx = wp.x - fromX;
+    const dy = wp.y - fromY;
+    const d = Math.hypot(dx, dy);
+    if (d < 0.9 * TILE) continue;
+    const align = normX || normY ? (dx * normX + dy * normY) / d : 0;
+    const score = align * 140 - Math.abs(d - 2.6 * TILE) * 0.45;
+    if (score > bestScore) {
+      bestScore = score;
+      best = wp;
+    }
+  }
+  return best || { x: 7.0 * TILE, y: 4.8 * TILE };
+}
+
+function separateCircleFromRectMTV(pos, r, rectX, rectY, rectW, rectH) {
+  const cx = Math.max(rectX, Math.min(pos.x, rectX + rectW));
+  const cy = Math.max(rectY, Math.min(pos.y, rectY + rectH));
+  const dx = pos.x - cx;
+  const dy = pos.y - cy;
+  const dSq = dx * dx + dy * dy;
+
+  if (dSq === 0) {
+    // Center is inside rect — push cleanly out along the minimum penetration axis!
+    const leftPen = pos.x - rectX;
+    const rightPen = rectX + rectW - pos.x;
+    const topPen = pos.y - rectY;
+    const botPen = rectY + rectH - pos.y;
+    const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+    if (minPen === topPen) { pos.y = rectY - r; return { nx: 0, ny: -1 }; }
+    if (minPen === botPen) { pos.y = rectY + rectH + r; return { nx: 0, ny: 1 }; }
+    if (minPen === leftPen) { pos.x = rectX - r; return { nx: -1, ny: 0 }; }
+    pos.x = rectX + rectW + r;
+    return { nx: 1, ny: 0 };
+  }
+
+  if (dSq < r * r) {
+    const d = Math.sqrt(dSq);
+    const nx = dx / d;
+    const ny = dy / d;
+    const push = r - d;
+    pos.x += nx * push;
+    pos.y += ny * push;
+    return { nx, ny };
+  }
+  return null;
+}
+
+function canBumpEntity(key, nowSec) {
+  const until = entityBumpCooldowns.get(key) || 0;
+  if (nowSec < until) return false;
+  entityBumpCooldowns.set(key, nowSec + ENTITY_BUMP_COOLDOWN);
+  return true;
+}
+
 export function resetRoomba() {
   roomba.x = 7.0 * TILE;
-  roomba.y = 4.6 * TILE;
+  roomba.y = 4.75 * TILE;
   roomba.vx = 0;
   roomba.vy = 0;
   roomba.impulseX = 0;
@@ -18,6 +113,15 @@ export function resetRoomba() {
   roomba.spinBoost = 0;
   roomba.bumpCooldown = 0;
   roomba.boopSquash = 0;
+  entityBumpCooldowns.clear();
+  boopActCooldown = 0;
+  watchdogTimer = 0;
+  watchdogX = roomba.x;
+  watchdogY = roomba.y;
+  escapeTimer = 0;
+  escapeTarget = null;
+  lastColNormX = 0;
+  lastColNormY = 0;
 }
 
 export function isRoombaTargeted(chef) {
@@ -86,8 +190,10 @@ export function handleRoombaAct(chef) {
     addPopup(roomba.x, roomba.y - 22, roomba.item === 'plate_dirty' ? 'TO SINK!' : 'FERRYING!', '#fcd34d', 1.0);
     return true;
   }
-  // 3d. Boop empty Roomba for 5-second Turbo Boost!
+  // 3d. Boop empty Roomba for 5-second Turbo Boost (with 0.95s cooldown to prevent spam)
   if (!chef.held && !roomba.item) {
+    if (boopActCooldown > 0) return true;
+    boopActCooldown = BOOP_ACT_COOLDOWN;
     roomba.turboTimer = 5.0;
     roomba.spinBoost = 1.0;
     roomba.ledBlink = 0.4;
@@ -108,7 +214,13 @@ export function updateRoomba(dt) {
   if (roomba.bumpCooldown > 0) roomba.bumpCooldown = Math.max(0, roomba.bumpCooldown - dt);
   if (roomba.spinBoost > 0) roomba.spinBoost = Math.max(0, roomba.spinBoost - dt * 1.8);
   if (roomba.boopSquash > 0) roomba.boopSquash = Math.max(0, roomba.boopSquash - dt);
+  if (boopActCooldown > 0) boopActCooldown = Math.max(0, boopActCooldown - dt);
+  if (escapeTimer > 0) {
+    escapeTimer = Math.max(0, escapeTimer - dt);
+    if (escapeTimer === 0) escapeTarget = null;
+  }
 
+  const nowSec = game.totalTime;
   const isTurbo = roomba.turboTimer > 0;
   const isFever = game.feverTimer > 0;
   roomba.spin += dt * (isTurbo ? 18 : (isFever ? 13 : 9)) + roomba.spinBoost * dt * 14;
@@ -141,14 +253,21 @@ export function updateRoomba(dt) {
   }
 
   let tx = roomba.x, ty = roomba.y;
+  let waitingAtTarget = false;
   const baseSpd = roomba.mode === 'PATROL' ? 76 : (roomba.mode === 'CHASE_RACCOON' ? 168 : 114);
   const spd = baseSpd * (isTurbo ? 1.65 : 1.0) * (isFever ? 1.25 : 1.0);
 
-  if (roomba.mode === 'CHASE_RACCOON' && raccoon.active) {
+  if (escapeTimer > 0 && escapeTarget) {
+    tx = escapeTarget.x;
+    ty = escapeTarget.y;
+    if (Math.hypot(roomba.x - tx, roomba.y - ty) < 20) {
+      escapeTimer = 0;
+      escapeTarget = null;
+    }
+  } else if (roomba.mode === 'CHASE_RACCOON' && raccoon.active) {
     tx = raccoon.x;
     ty = raccoon.y;
-    if (racDist < roomba.r + 24) {
-      // Bump raccoon off the rooftop!
+    if (racDist < ROOMBA_COL_R + 24) {
       if (raccoon.stolenItem) {
         const drop = { x: raccoon.x, y: raccoon.y, radius: 14 };
         for (let pass = 0; pass < 2; pass++) {
@@ -175,7 +294,7 @@ export function updateRoomba(dt) {
   } else if (roomba.mode === 'FETCH_DIRTY' && ret) {
     tx = ret.x + TILE / 2;
     ty = ret.y + TILE + 26;
-    if (Math.hypot(roomba.x - tx, roomba.y - ty) < 18) {
+    if (Math.hypot(roomba.x - tx, roomba.y - ty) < 20) {
       if (ret.stackCount > 0) {
         ret.stackCount--;
         roomba.item = 'plate_dirty';
@@ -190,7 +309,7 @@ export function updateRoomba(dt) {
   } else if (roomba.mode === 'DELIVER_SINK' && sink) {
     tx = sink.x + TILE / 2;
     ty = sink.y + TILE + 26;
-    if (Math.hypot(roomba.x - tx, roomba.y - ty) < 18) {
+    if (Math.hypot(roomba.x - tx, roomba.y - ty) < 20) {
       sink.stackCount++;
       roomba.item = null;
       roomba.mode = 'PATROL';
@@ -201,23 +320,24 @@ export function updateRoomba(dt) {
   } else if (roomba.mode === 'FERRY_CHEF') {
     const targetChef = game.chefs[roomba.ferryTargetIdx] || game.chefs[0];
     if (targetChef) {
-      const cdx = targetChef.x - roomba.x;
-      const cdy = targetChef.y - roomba.y;
-      const cdist = Math.hypot(cdx, cdy) || 1;
-      if (cdist > 52) {
+      const cdist = Math.hypot(targetChef.x - roomba.x, targetChef.y - roomba.y) || 1;
+      if (cdist > 54) {
         tx = targetChef.x;
         ty = targetChef.y;
+      } else {
+        waitingAtTarget = true;
       }
     }
   } else {
+    // Lower open walkway lane well clear of the 4 center island corners
     tx = roomba.patrolDir > 0 ? 11.2 * TILE : 2.8 * TILE;
-    ty = 4.6 * TILE;
-    if (Math.abs(roomba.x - tx) < 18) roomba.patrolDir *= -1;
+    ty = 4.8 * TILE;
+    if (Math.abs(roomba.x - tx) < 20) roomba.patrolDir *= -1;
   }
 
   const dx = tx - roomba.x, dy = ty - roomba.y;
   const dist = Math.hypot(dx, dy) || 1;
-  if (dist > 5) {
+  if (!waitingAtTarget && dist > 5) {
     roomba.vx = (dx / dist) * spd;
     roomba.vy = (dy / dist) * spd;
     roomba.angle = Math.atan2(dy, dx);
@@ -226,37 +346,79 @@ export function updateRoomba(dt) {
     roomba.vy = 0;
   }
 
-  // Apply movement + soft bump/dash impulse decay
+  // Apply movement + damped bump/dash impulse
   roomba.x += (roomba.vx + roomba.impulseX) * dt;
   roomba.y += (roomba.vy + roomba.impulseY) * dt;
   const damp = Math.exp(-7.5 * dt);
   roomba.impulseX *= damp;
   roomba.impulseY *= damp;
 
-  // Soft physical collision & playful dash nudge with both chefs
+  // 1) MTV positional separation & gentle aisle deflection against all stations and walls (2 passes)
+  let hitStationNormal = null;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const s of game.stations) {
+      const hit = separateCircleFromRectMTV(roomba, ROOMBA_COL_R, s.x, s.y, TILE, TILE);
+      if (hit) {
+        hitStationNormal = hit;
+        lastColNormX = hit.nx;
+        lastColNormY = hit.ny;
+        // Reflect/slide velocity cleanly along tangent so Roomba glides around island corners
+        const vDot = roomba.vx * hit.nx + roomba.vy * hit.ny;
+        if (vDot < 0) {
+          roomba.vx -= hit.nx * vDot * 1.1;
+          roomba.vy -= hit.ny * vDot * 1.1;
+        }
+        const iDot = roomba.impulseX * hit.nx + roomba.impulseY * hit.ny;
+        if (iDot < 0) {
+          roomba.impulseX -= hit.nx * iDot * 1.35;
+          roomba.impulseY -= hit.ny * iDot * 1.35;
+        }
+        if (pass === 0 && roomba.mode === 'PATROL' && Math.abs(hit.nx) > 0.7) {
+          roomba.patrolDir = hit.nx > 0 ? 1 : -1;
+        }
+      }
+    }
+    const minX = TILE + ROOMBA_COL_R + 2;
+    const maxX = WORLD_W - TILE - ROOMBA_COL_R - 2;
+    const minY = 2 * TILE + ROOMBA_COL_R + 2;
+    const maxY = WORLD_H - TILE - ROOMBA_COL_R - 2;
+    if (roomba.x < minX) { roomba.x = minX; lastColNormX = 1; lastColNormY = 0; roomba.patrolDir = 1; }
+    else if (roomba.x > maxX) { roomba.x = maxX; lastColNormX = -1; lastColNormY = 0; roomba.patrolDir = -1; }
+    if (roomba.y < minY) { roomba.y = minY; lastColNormX = 0; lastColNormY = 1; }
+    else if (roomba.y > maxY) { roomba.y = maxY; lastColNormX = 0; lastColNormY = -1; }
+  }
+
+  // 2) Clean chef separation + per-entity 0.9s cooldown (gentle glide past idle chefs)
   for (const c of game.chefs) {
     const bdx = roomba.x - c.x;
     const bdy = roomba.y - c.y;
     const bdist = Math.hypot(bdx, bdy) || 0.001;
-    const minD = roomba.r + c.radius;
+    const minD = ROOMBA_COL_R + c.radius;
     if (bdist < minD) {
       const nx = bdx / bdist;
       const ny = bdy / bdist;
       const overlap = minD - bdist;
-      // Push Roomba mostly aside so chefs never snag
-      roomba.x += nx * overlap * 0.78;
-      roomba.y += ny * overlap * 0.78;
-      c.x -= nx * overlap * 0.22;
-      c.y -= ny * overlap * 0.22;
+      // Push Roomba cleanly outside chef collider along separation normal
+      roomba.x += nx * overlap * 0.85;
+      roomba.y += ny * overlap * 0.85;
+      c.x -= nx * overlap * 0.15;
+      c.y -= ny * overlap * 0.15;
+      lastColNormX = nx;
+      lastColNormY = ny;
 
+      // Re-clamp against nearby stations immediately so a chef bump never shoves Roomba into a counter
+      for (const s of game.stations) {
+        separateCircleFromRectMTV(roomba, ROOMBA_COL_R, s.x, s.y, TILE, TILE);
+      }
+
+      const entityKey = 'chef_' + c.idx;
       if (c.dashTimer > 0) {
-        roomba.impulseX = nx * 360;
-        roomba.impulseY = ny * 360;
+        roomba.impulseX = nx * 320;
+        roomba.impulseY = ny * 320;
         roomba.spinBoost = 1.0;
         roomba.ledBlink = 0.4;
         roomba.boopSquash = 0.28;
-        if (roomba.bumpCooldown <= 0) {
-          roomba.bumpCooldown = 0.45;
+        if (canBumpEntity(entityKey, nowSec)) {
           sfx.playRoombaBump();
           vibrate(14);
           spawnParticles(roomba.x, roomba.y + 8, 'rgba(255,249,240,0.85)', 8, 110, 3.6);
@@ -264,33 +426,42 @@ export function updateRoomba(dt) {
           addPopup(roomba.x, roomba.y - 22, 'WHEEE!', '#38bdf8', 1.0);
         }
       } else {
-        roomba.impulseX += nx * 95;
-        roomba.impulseY += ny * 95;
-        roomba.ledBlink = 0.25;
-        if (roomba.bumpCooldown <= 0) {
-          roomba.bumpCooldown = 0.55;
+        // Gentle tangent aisle steer around idle chefs instead of pinning head-on
+        const sideSign = ((roomba.x - c.x) * (ty - roomba.y) - (roomba.y - c.y) * (tx - roomba.x)) >= 0 ? 1 : -1;
+        roomba.impulseX += (-ny * sideSign * 70) + nx * 45;
+        roomba.impulseY += (nx * sideSign * 70) + ny * 45;
+        if (canBumpEntity(entityKey, nowSec)) {
+          roomba.ledBlink = 0.2;
           sfx.playRoombaBump();
         }
       }
     }
   }
 
-  // Keep Roomba cleanly inside walkable deck & out of stations
-  for (const s of game.stations) {
-    const rx = s.x, ry = s.y, rw = TILE, rh = TILE;
-    const cx = Math.max(rx, Math.min(roomba.x, rx + rw));
-    const cy = Math.max(ry, Math.min(roomba.y, ry + rh));
-    const sdx = roomba.x - cx, sdy = roomba.y - cy;
-    const sdSq = sdx * sdx + sdy * sdy;
-    if (sdSq > 0.0001 && sdSq < roomba.r * roomba.r) {
-      const sd = Math.sqrt(sdSq);
-      const push = roomba.r - sd;
-      roomba.x += (sdx / sd) * push;
-      roomba.y += (sdy / sd) * push;
+  // Final quick clamp inside walkable deck after chef separation
+  roomba.x = Math.max(TILE + ROOMBA_COL_R + 2, Math.min(WORLD_W - TILE - ROOMBA_COL_R - 2, roomba.x));
+  roomba.y = Math.max(2 * TILE + ROOMBA_COL_R + 2, Math.min(WORLD_H - TILE - ROOMBA_COL_R - 2, roomba.y));
+
+  // 3) Stuck watchdog: if net displacement stays < 0.4 tiles over ~0.7s while trying to move, reroute to open aisle
+  if (waitingAtTarget) {
+    watchdogTimer = 0;
+    watchdogX = roomba.x;
+    watchdogY = roomba.y;
+  } else {
+    watchdogTimer += dt;
+    if (watchdogTimer >= WATCHDOG_INTERVAL) {
+      const moved = Math.hypot(roomba.x - watchdogX, roomba.y - watchdogY);
+      if (moved < WATCHDOG_MIN_MOVE) {
+        escapeTarget = pickEscapeWaypoint(roomba.x, roomba.y, lastColNormX, lastColNormY);
+        escapeTimer = 1.1;
+        if (hitStationNormal) roomba.patrolDir = hitStationNormal.nx >= 0 ? 1 : -1;
+        else roomba.patrolDir *= -1;
+      }
+      watchdogTimer = 0;
+      watchdogX = roomba.x;
+      watchdogY = roomba.y;
     }
   }
-  roomba.x = Math.max(TILE + roomba.r + 2, Math.min(WORLD_W - TILE - roomba.r - 2, roomba.x));
-  roomba.y = Math.max(2 * TILE + roomba.r + 2, Math.min(WORLD_H - TILE - roomba.r - 2, roomba.y));
 
   // Sweep floor crumbs (+$5)
   for (let i = game.spills.length - 1; i >= 0; i--) {

@@ -18,7 +18,7 @@ import {
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
   drawTwilightSkyAndPatrons, drawWoodDeck, drawItemIcon,
-  drawStations, drawStringLights, drawAimReticle,
+  drawStations, drawChopPrompts, drawStringLights, drawAimReticle,
   drawWeatherEffects, drawWeatherIndicator, drawRaccoon
 } from './kitchen.js';
 import { getMiniChibiSVG, createChef, drawChef } from './cats.js';
@@ -52,8 +52,13 @@ let guestReconcilePos = null; // { x, y } soft pull target for Guest's predicted
 let guestTargetRoomba = null;
 let guestTargetRaccoon = null;
 let nextTossId = 1;
-const ACTION_BUFFER_MS = 120;
-const actionBuffer = { type: null, expiresAt: 0 };
+let guestActionSeq = 0;
+let hostLastGuestAq = 0;
+const pendingGuestActions = new Map(); // seq -> { type, stationId, expiresAt }
+const coopStationById = new Map();     // reused across snapshots to avoid per-frame allocations
+let summaryActionLocked = false;
+const ACTION_BUFFER_MS = 130;
+const actionBuffer = { type: null, opts: null, expiresAt: 0 };
 let patronBreedCursor = 2;
 
 function rotatePatronBreed(slotIdx) {
@@ -163,7 +168,7 @@ function showMenuOverlay(which) {
   dom.titleOverlay.classList.toggle('hidden', which !== 'title');
   if (levelSelectOverlay) levelSelectOverlay.classList.toggle('hidden', which !== 'levels');
   if (briefingOverlay) briefingOverlay.classList.toggle('hidden', which !== 'briefing');
-  if (which !== 'none') dom.summaryOverlay.classList.add('hidden');
+  dom.summaryOverlay.classList.add('hidden');
 }
 
 function updateSwapBadge() {
@@ -346,9 +351,17 @@ function spawnOrder() {
   renderOrdersDOM();
 }
 
+function flushCoopSnapshot() {
+  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+    coopSyncAccum = 0;
+    coopMod.sendStateSync(buildCoopSnapshot());
+  }
+}
+
 function startService(lvlIdx, opts) {
   sfx.unlock();
 
+  const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, Number(lvlIdx) || 0));
   if (opts && opts.role) coopRole = opts.role;
   coopSyncAccum = 0;
   coopInputAccum = 0;
@@ -361,11 +374,16 @@ function startService(lvlIdx, opts) {
   guestTargetRoomba = null;
   guestTargetRaccoon = null;
   nextTossId = 1;
+  guestActionSeq = 0;
+  hostLastGuestAq = 0;
+  pendingGuestActions.clear();
+  summaryActionLocked = false;
   actionBuffer.type = null;
+  actionBuffer.opts = null;
   actionBuffer.expiresAt = 0;
 
-  game.selectedLevelIdx = lvlIdx;
-  game.level = LEVELS[lvlIdx];
+  game.selectedLevelIdx = safeIdx;
+  game.level = LEVELS[safeIdx];
 
   game.shiftTimer = SHIFT_DURATION;
   game.score = 0;
@@ -391,7 +409,7 @@ function startService(lvlIdx, opts) {
   kitten.active = false;
   kitten.cooldown = 16;
 
-  resetWeather(lvlIdx >= 1);
+  resetWeather(safeIdx >= 1);
   resetRaccoon();
   resetRoomba();
 
@@ -415,7 +433,9 @@ function startService(lvlIdx, opts) {
     spawnOrder();
   }
 
+  // Unified overlay dismissal & control unlock
   showMenuOverlay('none');
+  dom.summaryOverlay.classList.add('hidden');
   dom.coopOverlay.classList.add('hidden');
   dom.hud.classList.remove('dimmed');
   setGameState('PLAYING');
@@ -425,9 +445,7 @@ function startService(lvlIdx, opts) {
   renderOrdersDOM();
   updateLayoutAndCanvas();
 
-  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
-    coopMod.sendStateSync(buildCoopSnapshot());
-  }
+  flushCoopSnapshot();
 }
 
 function showSummaryOverlay(st) {
@@ -441,6 +459,9 @@ function showSummaryOverlay(st) {
   const sumStatus = document.getElementById('sum-coop-status');
   const hasNext = game.selectedLevelIdx + 1 < LEVELS.length;
 
+  summaryActionLocked = false;
+  btnPlay.disabled = false;
+  btnNext.disabled = false;
   btnPlay.classList.remove('coop-restart-pulse');
   btnNext.classList.remove('coop-restart-pulse');
   btnPlay.textContent = 'PLAY AGAIN';
@@ -502,6 +523,7 @@ function buildCoopSnapshot() {
     bs: game.bestStreak,
     fv: r1(game.feverTimer),
     sh: r1(game.screenShake),
+    laq: hostLastGuestAq,
     bb: [r1(game.bellBounce[0]), r1(game.bellBounce[1])],
     o: game.orders.map(o => [o.id, o.recipeId, o.vip ? 1 : 0, r1(o.timeLeft), r1(o.maxTime)]),
     c: game.chefs.map(c => ({
@@ -540,6 +562,20 @@ function buildCoopSnapshot() {
 
 function applyCoopSnapshot(snap) {
   if (!snap || coopRole !== 'guest') return;
+
+  // Prune acknowledged or expired optimistic Guest actions so stale snapshots never rubber-band
+  const nowMs = performance.now();
+  const ackSeq = typeof snap.laq === 'number' ? snap.laq : 0;
+  let hasPendingInvAction = false;
+  const protectedStations = new Set();
+  for (const [seq, pa] of pendingGuestActions.entries()) {
+    if (seq <= ackSeq || nowMs > pa.expiresAt) {
+      pendingGuestActions.delete(seq);
+    } else {
+      if (pa.type === 'act' || pa.type === 'toss') hasPendingInvAction = true;
+      if (pa.stationId) protectedStations.add(pa.stationId);
+    }
+  }
 
   const scoreDelta = snap.sc - guestPrevScore;
   const servedDelta = snap.sv - guestPrevServed;
@@ -613,9 +649,11 @@ function applyCoopSnapshot(snap) {
         } else {
           guestReconcilePos = null;
         }
-        // Authoritative inventory/work state; preserve local facing/walk/dash feel while steering
-        c.held = sc.h;
-        c.workTimer = sc.wt;
+        // Keep optimistic local held/work state until Host acknowledges pending sequence
+        if (!hasPendingInvAction) {
+          c.held = sc.h;
+          c.workTimer = sc.wt;
+        }
         c.blinking = Boolean(sc.bl);
         if (!localMoving) {
           setChefFacingAngle(c, targetAngle);
@@ -640,12 +678,13 @@ function applyCoopSnapshot(snap) {
     }
   }
 
-  // Stations (compact stateful list; omitted stations reset to empty for packet-loss safety)
+  // Stations (reuse Map to avoid per-snapshot allocations; skip stations under optimistic grace)
   if (snap.s) {
-    const byId = new Map();
-    for (const st of snap.s) byId.set(st[0], st);
+    coopStationById.clear();
+    for (const st of snap.s) coopStationById.set(st[0], st);
     for (const st of game.stations) {
-      const ss = byId.get(st.id);
+      if (protectedStations.has(st.id)) continue;
+      const ss = coopStationById.get(st.id);
       if (ss) {
         st.item = ss[1];
         st.progress = ss[2];
@@ -1508,16 +1547,20 @@ function performAct(chef) {
   if (s.type === 'chop' || s.type === 'counter') {
     if (s.type === 'chop' && !chef.held && (s.item === 'salmon_raw' || s.item === 'tuna_raw')) {
       s.progress += 0.34 * (game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0);
-      chef.workTimer = 0.24;
-      chef.autoStationId = s.id;
-      chef.scaleX = 1.15; chef.scaleY = 0.86; chef.hopVy = -58;
+      chef.workTimer = 0.22;
+      chef.autoStationId = null;
+      chef.scaleX = 1.16; chef.scaleY = 0.85; chef.hopVy = -58;
       sfx.playChop();
-      spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#fff9f0', 5, 85, 3.2, { kind: 'puff', drag: 3.0 });
+      vibrate(8);
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2 - 4, '#fff9f0', 6, 95, 3.2, { kind: 'puff', drag: 3.0 });
       if (s.progress >= 1) {
         s.item = s.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
         s.progress = 0;
-        spawnParticles(s.x + TILE / 2, s.y + 14, '#fef08a', 6, 95, 4.6, { kind: 'sparkle', upBias: 24, drag: 2.5 });
-        addPopup(s.x + TILE / 2, s.y + 8, 'CHOPPED!', '#fcd34d', 0.95);
+        spawnParticles(s.x + TILE / 2, s.y + 14, '#fef08a', 8, 110, 4.8, { kind: 'sparkle', upBias: 26, drag: 2.4 });
+        addPopup(s.x + TILE / 2, s.y + 4, 'CHOPPED!', '#fcd34d', 1.0);
+      } else {
+        spawnParticles(s.x + TILE / 2, s.y + 16, '#fde68a', 4, 85, 3.2, { kind: 'sparkle', upBias: 18, drag: 2.8 });
+        addPopup(s.x + TILE / 2, s.y + 6, 'CHOP!', '#fef08a', 0.82);
       }
       return;
     }
@@ -1743,35 +1786,53 @@ function performTossToTarget(chef, wx, wy) {
   return true;
 }
 
+function isAtChoppableBoard(chef, wx, wy) {
+  if (!chef) return false;
+  const target = findTargetStation(chef);
+  if (!chef.held && target && target.type === 'chop' && (target.item === 'salmon_raw' || target.item === 'tuna_raw')) {
+    return true;
+  }
+  if (Number.isFinite(wx) && Number.isFinite(wy) && !chef.held) {
+    for (const s of game.stations) {
+      if (s.type === 'chop' && (s.item === 'salmon_raw' || s.item === 'tuna_raw')) {
+        if (wx >= s.x - 10 && wx <= s.x + TILE + 10 && wy >= s.y - 10 && wy <= s.y + TILE + 10) {
+          if (Math.hypot(chef.x - (s.x + TILE / 2), chef.y - (s.y + TILE / 2)) < 96) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function handleDoubleTapToss(wx, wy) {
   if (game.state !== 'PLAYING') return;
   if (coopRole === 'guest') {
     const p2 = game.chefs[1];
-    if (!p2 || !canTossNow(p2)) return;
+    if (!p2 || !canTossNow(p2) || isAtChoppableBoard(p2, wx, wy)) return;
+    // Optimistic local toss execution (0ms visual/audio feedback)
+    const seq = ++guestActionSeq;
+    pendingGuestActions.set(seq, { type: 'toss', stationId: null, expiresAt: performance.now() + 450 });
+    const didTargeted = performTossToTarget(p2, wx, wy);
+    if (!didTargeted) performToss(p2);
     if (coopMod && isCoopRemoteConnected()) {
       const mv = getLocalMoveVector();
       lastSentP2 = { x: mv.x, y: mv.y };
       coopInputAccum = 0;
       coopMod.sendP2Input(mv.x, mv.y);
-      // Try targeted toss first if a valid partner/station/raccoon/Roomba is under the double-tap
-      const hasPartner = game.chefs[0] && Math.hypot(wx - game.chefs[0].x, wy - game.chefs[0].y) <= 44;
-      const hasRaccoon = raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(wx - raccoon.x, wy - raccoon.y) <= 44;
-      const hasRoomba = !roomba.item && Math.hypot(wx - roomba.x, wy - roomba.y) <= 42;
-      const hasStation = game.stations.some(s => wx >= s.x - 10 && wx <= s.x + TILE + 10 && wy >= s.y - 10 && wy <= s.y + TILE + 10 && getStationLandingFor(p2.held, s));
-      if (hasPartner || hasRaccoon || hasRoomba || hasStation) {
-        coopMod.sendP2TossTarget(wx, wy);
-      } else {
-        coopMod.sendP2Action('toss');
-      }
+      if (didTargeted) coopMod.sendP2TossTarget(wx, wy, seq);
+      else coopMod.sendP2Action('toss', seq);
     }
     return;
   }
   const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
-  if (!chef) return;
+  if (!chef || isAtChoppableBoard(chef, wx, wy)) return;
   // Double-tap tries direct target lock first; falls back to green-reticle/facing toss
   if (!performTossToTarget(chef, wx, wy)) {
     performToss(chef);
   }
+  flushCoopSnapshot();
 }
 
 function performDash(chef, dirOverride) {
@@ -1814,82 +1875,102 @@ function canActNow(chef) {
 }
 
 function canTossNow(chef) {
-  return Boolean(chef && chef.held && ITEM_META[chef.held] && ITEM_META[chef.held].raw);
+  return Boolean(chef && chef.held && ITEM_META[chef.held] && ITEM_META[chef.held].raw && !isAtChoppableBoard(chef));
 }
 
 function flushActionBuffer(chef) {
   if (!actionBuffer.type) return;
   if (performance.now() > actionBuffer.expiresAt) {
     actionBuffer.type = null;
+    actionBuffer.opts = null;
     actionBuffer.expiresAt = 0;
     return;
   }
   if (!chef) return;
   if (actionBuffer.type === 'act' && canActNow(chef)) {
     actionBuffer.type = null;
+    actionBuffer.opts = null;
     actionBuffer.expiresAt = 0;
     performAct(chef);
+    flushCoopSnapshot();
   } else if (actionBuffer.type === 'toss' && canTossNow(chef)) {
     actionBuffer.type = null;
+    actionBuffer.opts = null;
     actionBuffer.expiresAt = 0;
     performToss(chef);
+    flushCoopSnapshot();
+  } else if (actionBuffer.type === 'dash' && chef.dashCooldown <= 0) {
+    const dashOpts = actionBuffer.opts;
+    actionBuffer.type = null;
+    actionBuffer.opts = null;
+    actionBuffer.expiresAt = 0;
+    performDash(chef, dashOpts);
+    flushCoopSnapshot();
   }
 }
 
-// Single-tap auto-chop: chops until done or until the chef walks away / grabs an item
-function updateChefAutoChop(chef, cookSpeedMult, dt) {
-  if (!chef || !chef.autoStationId || chef.held) {
-    if (chef) chef.autoStationId = null;
-    return;
-  }
-  const st = game.stations.find(x => x.id === chef.autoStationId);
-  if (!st || Math.hypot(chef.x - (st.x + TILE / 2), chef.y - (st.y + TILE / 2)) > 76) {
-    chef.autoStationId = null;
-    return;
-  }
-  if (st.type === 'chop' && (st.item === 'salmon_raw' || st.item === 'tuna_raw')) {
-    const prevTick = Math.floor(st.progress / 0.25);
-    st.progress += 0.68 * cookSpeedMult * dt;
-    chef.workTimer = 0.22;
-    const nextTick = Math.floor(st.progress / 0.25);
-    if (nextTick > prevTick && st.progress < 1) {
-      chef.scaleX = 1.1; chef.scaleY = 0.9; chef.hopVy = -42;
-      sfx.playChop();
-      spawnParticles(st.x + TILE / 2, st.y + TILE / 2, '#fff9f0', 4, 70, 2.8, { kind: 'puff', drag: 3.0 });
-    }
-    if (st.progress >= 1) {
-      st.item = st.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
-      st.progress = 0;
-      chef.autoStationId = null;
-      sfx.playChop();
-      spawnParticles(st.x + TILE / 2, st.y + 14, '#fef08a', 6, 95, 4.6, { kind: 'sparkle', upBias: 24, drag: 2.5 });
-      addPopup(st.x + TILE / 2, st.y + 8, 'CHOPPED!', '#fcd34d', 0.95);
-    }
-  } else {
-    chef.autoStationId = null;
-  }
+// CHOP counters are strictly manual tap-to-cut (no passive auto-chop)
+function updateChefAutoChop(chef) {
+  if (chef) chef.autoStationId = null;
 }
 
 function triggerAction(type, opts) {
   if (game.state !== 'PLAYING') return;
   sfx.unlock();
 
-  // Guest (P2 Stella): flush latest input (or swipe dash vector) + forward action reliably to Host
+  // Guest (P2 Stella): optimistic local execution + sequence-tagged immediate event flush
   if (coopRole === 'guest') {
     if (type === 'swap') return;
+    const p2 = game.chefs[1];
+    if (!p2) return;
     const isSwipeDash = type === 'dash' && opts && Number.isFinite(opts.dx) && Number.isFinite(opts.dy);
+    const seq = ++guestActionSeq;
+
+    if (type === 'act') {
+      if (canActNow(p2)) {
+        const tgt = findTargetStation(p2);
+        pendingGuestActions.set(seq, { type: 'act', stationId: tgt ? tgt.id : null, expiresAt: performance.now() + 450 });
+        performAct(p2);
+      } else {
+        actionBuffer.type = 'act';
+        actionBuffer.opts = null;
+        actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
+        return;
+      }
+    } else if (type === 'toss') {
+      if (canTossNow(p2)) {
+        pendingGuestActions.set(seq, { type: 'toss', stationId: null, expiresAt: performance.now() + 450 });
+        performToss(p2);
+      } else {
+        actionBuffer.type = 'toss';
+        actionBuffer.opts = null;
+        actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
+        return;
+      }
+    } else if (type === 'dash') {
+      if (p2.dashCooldown <= 0) {
+        pendingGuestActions.set(seq, { type: 'dash', stationId: null, expiresAt: performance.now() + 300 });
+        performDash(p2, isSwipeDash ? opts : null);
+      } else {
+        actionBuffer.type = 'dash';
+        actionBuffer.opts = isSwipeDash ? opts : null;
+        actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
+        return;
+      }
+    }
+
     if (coopMod && isCoopRemoteConnected()) {
       const mv = isSwipeDash ? { x: opts.dx, y: opts.dy } : getLocalMoveVector();
       lastSentP2 = { x: mv.x, y: mv.y };
       coopInputAccum = 0;
       coopMod.sendP2Input(mv.x, mv.y);
-      coopMod.sendP2Action(type);
+      coopMod.sendP2Action(type, seq);
     }
-    if (type === 'dash' && game.chefs[1]) performDash(game.chefs[1], isSwipeDash ? opts : null);
     return;
   }
 
-  // Host (P1 Ofelia): locked to chef 0 during 2P co-op
+  // Solo fast-path (!coopRole) skips all network overhead completely.
+  // Host (P1 Ofelia): locked to chef 0 during 2P co-op.
   if (coopRole === 'host' && type === 'swap') return;
 
   const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
@@ -1897,22 +1978,39 @@ function triggerAction(type, opts) {
   if (type === 'act') {
     if (canActNow(chef)) {
       actionBuffer.type = null;
+      actionBuffer.opts = null;
       performAct(chef);
+      flushCoopSnapshot();
     } else {
       actionBuffer.type = 'act';
+      actionBuffer.opts = null;
       actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
     }
   } else if (type === 'toss') {
     if (canTossNow(chef)) {
       actionBuffer.type = null;
+      actionBuffer.opts = null;
       performToss(chef);
+      flushCoopSnapshot();
     } else {
       actionBuffer.type = 'toss';
+      actionBuffer.opts = null;
       actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
     }
-  } else if (type === 'dash') performDash(chef, opts || null);
-  else if (type === 'swap') {
+  } else if (type === 'dash') {
+    if (chef.dashCooldown <= 0) {
+      actionBuffer.type = null;
+      actionBuffer.opts = null;
+      performDash(chef, opts || null);
+      flushCoopSnapshot();
+    } else {
+      actionBuffer.type = 'dash';
+      actionBuffer.opts = opts || null;
+      actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
+    }
+  } else if (type === 'swap') {
     actionBuffer.type = null;
+    actionBuffer.opts = null;
     game.activeChefIdx = game.activeChefIdx === 0 ? 1 : 0;
     const next = game.chefs[game.activeChefIdx];
     next.scaleX = 0.88; next.scaleY = 1.15; next.hopVy = -90;
@@ -2069,6 +2167,16 @@ function update(dt) {
     const myChef = game.chefs[1];
     if (myChef) {
       moveChef(myChef, mv.x, mv.y, dt);
+      if (actionBuffer.type && performance.now() <= actionBuffer.expiresAt) {
+        const bt = actionBuffer.type;
+        if ((bt === 'act' && canActNow(myChef)) || (bt === 'toss' && canTossNow(myChef)) || (bt === 'dash' && myChef.dashCooldown <= 0)) {
+          const bOpts = actionBuffer.opts;
+          actionBuffer.type = null;
+          actionBuffer.opts = null;
+          actionBuffer.expiresAt = 0;
+          triggerAction(bt, bOpts);
+        }
+      }
       if (guestReconcilePos) {
         const pull = 1 - Math.exp(-10 * dt);
         myChef.x += (guestReconcilePos.x - myChef.x) * pull;
@@ -2166,7 +2274,7 @@ function update(dt) {
   if (game.feverTimer > 0) game.feverTimer = Math.max(0, game.feverTimer - dt);
   const cookSpeedMult = game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0;
 
-  // Chef Movement (Host=P1 + remote P2 in co-op, or Solo + auto-assist)
+  // Chef Movement (Host=P1 + remote P2 in co-op, or Solo + sink auto-assist)
   const mv = getLocalMoveVector();
   const remoteP2Active = coopRole === 'host' && isCoopRemoteConnected();
   if (remoteP2Active) {
@@ -2175,37 +2283,28 @@ function update(dt) {
     const ri = coopMod.getRemoteInput();
     moveChef(game.chefs[1], ri.mx, ri.my, dt);
     flushActionBuffer(game.chefs[0]);
-    updateChefAutoChop(game.chefs[0], cookSpeedMult, dt);
-    updateChefAutoChop(game.chefs[1], cookSpeedMult, dt);
+    updateChefAutoChop(game.chefs[0]);
+    updateChefAutoChop(game.chefs[1]);
   } else {
     const activeChef = game.chefs[game.activeChefIdx];
     moveChef(activeChef, mv.x, mv.y, dt);
     flushActionBuffer(activeChef);
-    updateChefAutoChop(activeChef, cookSpeedMult, dt);
+    updateChefAutoChop(activeChef);
     const idleChef = game.chefs[game.activeChefIdx === 0 ? 1 : 0];
     moveChef(idleChef, 0, 0, dt);
 
+    // Idle partner assists ONLY at the wash sink (CHOP counters stay manual tap-to-cut)
     const nearSt = idleChef.autoStationId
       ? game.stations.find(x => x.id === idleChef.autoStationId)
       : findTargetStation(idleChef);
-    if (nearSt && !idleChef.held) {
-      if (nearSt.type === 'chop' && (nearSt.item === 'salmon_raw' || nearSt.item === 'tuna_raw')) {
-        nearSt.progress += 0.45 * cookSpeedMult * dt;
-        idleChef.workTimer = 0.2;
-        if (nearSt.progress >= 1) {
-          nearSt.item = nearSt.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
-          nearSt.progress = 0;
-          idleChef.autoStationId = null;
-        }
-      } else if (nearSt.type === 'sink' && nearSt.stackCount > 0) {
-        nearSt.progress += 0.45 * cookSpeedMult * dt;
-        idleChef.workTimer = 0.2;
-        if (nearSt.progress >= 1) {
-          nearSt.progress = 0; nearSt.stackCount--;
-          const ps = game.stations.find(x => x.type === 'plate_stack');
-          if (ps) ps.stackCount++;
-          if (nearSt.stackCount <= 0) idleChef.autoStationId = null;
-        }
+    if (nearSt && !idleChef.held && nearSt.type === 'sink' && nearSt.stackCount > 0) {
+      nearSt.progress += 0.45 * cookSpeedMult * dt;
+      idleChef.workTimer = 0.2;
+      if (nearSt.progress >= 1) {
+        nearSt.progress = 0; nearSt.stackCount--;
+        const ps = game.stations.find(x => x.type === 'plate_stack');
+        if (ps) ps.stackCount++;
+        if (nearSt.stackCount <= 0) idleChef.autoStationId = null;
       }
     }
   }
@@ -2653,6 +2752,7 @@ function render() {
   }
 
   drawRaccoon();
+  drawChopPrompts();
 
   if (kitten.active) {
     ctx.save();
@@ -2867,21 +2967,64 @@ document.getElementById('btn-briefing-back').addEventListener('click', () => {
   showMenuOverlay('levels');
 });
 
-// Pre-Level Briefing -> START SHIFT (Host launches both players in 2P Co-op)
-document.getElementById('btn-start-shift').addEventListener('click', () => {
+// Unified close-overlays-and-start helper for START SHIFT, PLAY AGAIN, and NEXT LEVEL
+function launchShift(targetIdx, mode) {
   sfx.unlock();
   enterFullscreenAndLock();
+  const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, Number(targetIdx) || 0));
+
+  if (mode === 'briefing') {
+    if (coopRole === 'guest') {
+      showBanner('timer', 'Waiting for Host (P1) to start shift...', 3.0);
+      return;
+    }
+    if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+      coopMod.sendStartGame(safeIdx);
+      startService(safeIdx, { role: 'host' });
+      return;
+    }
+    leaveCoopIfActive();
+    startService(safeIdx);
+    return;
+  }
+
+  // Results modal transition guard (prevents double-tap skipping multiple levels)
+  if (summaryActionLocked || game.state !== 'SUMMARY') return;
+  const isNext = mode === 'next';
   if (coopRole === 'guest') {
-    showBanner('timer', 'Waiting for Host (P1) to start shift...', 3.0);
+    summaryActionLocked = true;
+    if (coopMod && isCoopRemoteConnected()) coopMod.sendRequestRestart(safeIdx);
+    const sumStatus = document.getElementById('sum-coop-status');
+    if (sumStatus) {
+      sumStatus.textContent = isNext
+        ? 'Requested Level ' + (safeIdx + 1) + ' — Waiting for Host...'
+        : 'Waiting for Host (P1) to restart...';
+      sumStatus.className = 'coop-status-box is-waiting';
+    }
+    const btnPlay = document.getElementById('btn-play-again');
+    const btnNext = document.getElementById('btn-next-level');
+    if (btnPlay) { btnPlay.disabled = true; if (!isNext) btnPlay.textContent = 'WAITING FOR HOST...'; }
+    if (btnNext) btnNext.disabled = true;
     return;
   }
+
+  summaryActionLocked = true;
+  const btnPlay = document.getElementById('btn-play-again');
+  const btnNext = document.getElementById('btn-next-level');
+  if (btnPlay) btnPlay.disabled = true;
+  if (btnNext) btnNext.disabled = true;
+
   if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
-    coopMod.sendStartGame(game.selectedLevelIdx);
-    startService(game.selectedLevelIdx, { role: 'host' });
+    coopMod.sendRestartShift(safeIdx);
+    startService(safeIdx, { role: 'host' });
     return;
   }
-  leaveCoopIfActive();
-  startService(game.selectedLevelIdx);
+  startService(safeIdx);
+}
+
+// Pre-Level Briefing -> START SHIFT (Host launches both players in 2P Co-op)
+document.getElementById('btn-start-shift').addEventListener('click', () => {
+  launchShift(game.selectedLevelIdx, 'briefing');
 });
 
 function openCoop() {
@@ -2898,18 +3041,22 @@ function openCoop() {
       onPingUpdate: (ms) => {
         updateCoopPingBadge(ms);
       },
-      onRemoteAction: (action) => {
+      onRemoteAction: (action, slot, aq) => {
         if (coopRole !== 'host' || game.state !== 'PLAYING') return;
         const p2 = game.chefs[1];
         if (!p2) return;
         if (action === 'act') performAct(p2);
         else if (action === 'toss') performToss(p2);
         else if (action === 'dash') performDash(p2);
+        if (typeof aq === 'number' && aq > hostLastGuestAq) hostLastGuestAq = aq;
+        flushCoopSnapshot();
       },
-      onRemoteTossTarget: (tx, ty) => {
+      onRemoteTossTarget: (tx, ty, slot, aq) => {
         if (coopRole !== 'host' || game.state !== 'PLAYING') return;
         const p2 = game.chefs[1];
         if (p2) performTossToTarget(p2, tx, ty);
+        if (typeof aq === 'number' && aq > hostLastGuestAq) hostLastGuestAq = aq;
+        flushCoopSnapshot();
       },
       onStateSync: (snap) => {
         applyCoopSnapshot(snap);
@@ -2971,37 +3118,12 @@ document.getElementById('btn-menu').addEventListener('click', () => {
   showMenuOverlay('title');
 });
 
-function handleSummaryStart(targetIdx, isNext) {
-  sfx.unlock();
-  enterFullscreenAndLock();
-  const safeIdx = Math.max(0, Math.min(LEVELS.length - 1, targetIdx));
-  if (coopRole === 'guest') {
-    if (coopMod && isCoopRemoteConnected()) coopMod.sendRequestRestart(safeIdx);
-    const sumStatus = document.getElementById('sum-coop-status');
-    if (sumStatus) {
-      sumStatus.textContent = isNext
-        ? 'Requested Level ' + (safeIdx + 1) + ' — Waiting for Host...'
-        : 'Waiting for Host (P1) to restart...';
-      sumStatus.className = 'coop-status-box is-waiting';
-    }
-    const btnPlay = document.getElementById('btn-play-again');
-    if (!isNext && btnPlay) btnPlay.textContent = 'WAITING FOR HOST...';
-    return;
-  }
-  if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
-    coopMod.sendRestartShift(safeIdx);
-    startService(safeIdx, { role: 'host' });
-    return;
-  }
-  startService(safeIdx);
-}
-
 document.getElementById('btn-play-again').addEventListener('click', () => {
-  handleSummaryStart(game.selectedLevelIdx, false);
+  launchShift(game.selectedLevelIdx, 'replay');
 });
 
 document.getElementById('btn-next-level').addEventListener('click', () => {
-  handleSummaryStart(game.selectedLevelIdx + 1, true);
+  launchShift(game.selectedLevelIdx + 1, 'next');
 });
 
 document.getElementById('btn-back-levels').addEventListener('click', () => {
@@ -3035,6 +3157,10 @@ initInput(triggerAction, {
   canDoubleTapToss: () => {
     const idx = coopRole === 'guest' ? 1 : (coopRole === 'host' ? 0 : game.activeChefIdx);
     return canTossNow(game.chefs[idx]);
+  },
+  isChoppingTap: (wx, wy) => {
+    const idx = coopRole === 'guest' ? 1 : (coopRole === 'host' ? 0 : game.activeChefIdx);
+    return isAtChoppableBoard(game.chefs[idx], wx, wy);
   }
 });
 document.getElementById('title-ofelia-icon').innerHTML = getMiniChibiSVG(true);
