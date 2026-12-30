@@ -19,14 +19,26 @@ let lastColNormX = 0;
 let lastColNormY = 0;
 let dustMoteAccum = 0;
 
-const OPEN_AISLE_WAYPOINTS = [
-  { x: 2.5 * TILE, y: rowToY(2.5) },
-  { x: 6.0 * TILE, y: rowToY(2.5) },
-  { x: 9.5 * TILE, y: rowToY(2.5) },
-  { x: 2.5 * TILE, y: rowToY(4.5) },
-  { x: 6.0 * TILE, y: rowToY(4.5) },
-  { x: 9.5 * TILE, y: rowToY(4.5) }
-];
+function getRoombaCfg() {
+  return (game.level && game.level.roomba) || { spawn: { x: 6.0, y: 4.5 }, patrolRow: 4.5, minCol: 2.0, maxCol: 10.0 };
+}
+
+function getDynamicWaypoints() {
+  const cfg = getRoombaCfg();
+  const minX = cfg.minCol * TILE;
+  const maxX = cfg.maxCol * TILE;
+  const midX = (minX + maxX) * 0.5;
+  const pY = rowToY(cfg.patrolRow);
+  const upY = rowToY(2.5);
+  return [
+    { x: minX + 0.5 * TILE, y: upY },
+    { x: midX, y: upY },
+    { x: maxX - 0.5 * TILE, y: upY },
+    { x: minX + 0.5 * TILE, y: pY },
+    { x: midX, y: pY },
+    { x: maxX - 0.5 * TILE, y: pY }
+  ];
+}
 
 function lerpAngle(from, to, t) {
   let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -39,7 +51,8 @@ function isPointClearOfStations(px, py, pad = ROOMBA_COL_R + 4) {
     return false;
   }
   for (const s of game.stations) {
-    if (px > s.x - pad && px < s.x + TILE + pad && py > s.y - pad && py < s.y + TILE + pad) {
+    const sw = s.w || TILE;
+    if (px > s.x - pad && px < s.x + sw + pad && py > s.y - pad && py < s.y + TILE + pad) {
       return false;
     }
   }
@@ -61,9 +74,10 @@ function isChefWorkingAtStation(chef) {
 }
 
 function pickEscapeWaypoint(fromX, fromY, normX, normY) {
+  const waypoints = getDynamicWaypoints();
   let best = null;
   let bestScore = -Infinity;
-  for (const wp of OPEN_AISLE_WAYPOINTS) {
+  for (const wp of waypoints) {
     if (!isPointClearOfStations(wp.x, wp.y)) continue;
     const dx = wp.x - fromX;
     const dy = wp.y - fromY;
@@ -76,7 +90,8 @@ function pickEscapeWaypoint(fromX, fromY, normX, normY) {
       best = wp;
     }
   }
-  return best || { x: 6.0 * TILE, y: rowToY(4.5) };
+  const cfg = getRoombaCfg();
+  return best || { x: cfg.spawn.x * TILE, y: rowToY(cfg.spawn.y) };
 }
 
 function separateCircleFromRectMTV(pos, r, rectX, rectY, rectW, rectH) {
@@ -141,12 +156,12 @@ function findNearestFloorMess() {
   let best = null;
   let bestD = Infinity;
 
-  // 1) Spills / crumbs / harmless decorative dust bunnies
+  // 1) Spills / crumbs / harmless decorative dust bunnies / rain puddles
   for (let i = 0; i < game.spills.length; i++) {
     const sp = game.spills[i];
     if (!isPointClearOfStations(sp.x, sp.y, 10)) continue;
     const d = Math.hypot(sp.x - roomba.x, sp.y - roomba.y);
-    if (d < bestD) { bestD = d; best = { kind: 'spill', idx: i, x: sp.x, y: sp.y, isDust: sp.kind === 'dust' }; }
+    if (d < bestD) { bestD = d; best = { kind: 'spill', idx: i, x: sp.x, y: sp.y, isDust: sp.kind === 'dust', isPuddle: sp.kind === 'puddle' }; }
   }
 
   // 2) Settled floor items ONLY after their ~1.0s recovery grace period
@@ -219,8 +234,9 @@ function maybeSpawnDecorativeDust(dt) {
 }
 
 export function resetRoomba() {
-  roomba.x = 6.0 * TILE;
-  roomba.y = rowToY(4.5);
+  const cfg = getRoombaCfg();
+  roomba.x = cfg.spawn.x * TILE;
+  roomba.y = rowToY(cfg.spawn.y);
   roomba.vx = 0;
   roomba.vy = 0;
   roomba.impulseX = 0;
@@ -469,9 +485,10 @@ export function updateRoomba(dt) {
     tx = messTarget.x;
     ty = messTarget.y;
   } else {
-    // Lower open walkway lane well clear of the 2-tile center island
-    tx = roomba.patrolDir > 0 ? 10.0 * TILE : 2.0 * TILE;
-    ty = rowToY(4.5);
+    // Dynamic lower open walkway lane from active level config
+    const cfg = getRoombaCfg();
+    tx = roomba.patrolDir > 0 ? cfg.maxCol * TILE : cfg.minCol * TILE;
+    ty = rowToY(cfg.patrolRow);
     if (Math.abs(roomba.x - tx) < 20) roomba.patrolDir *= -1;
   }
 
@@ -630,15 +647,17 @@ export function updateRoomba(dt) {
     }
   }
 
-  // 4) Vacuum floor spills / dust bunnies (+$5 CLEAN!)
+  // 4) Vacuum floor spills / dust bunnies / rain puddles (+$5 CLEAN!)
   for (let i = game.spills.length - 1; i >= 0; i--) {
     const sp = game.spills[i];
     if (Math.hypot(roomba.x - sp.x, roomba.y - sp.y) < 30) {
       game.score += 5;
       roomba.ledBlink = 0.25;
       sfx.playRoombaChirp();
-      spawnParticles(sp.x, sp.y, sp.kind === 'dust' ? '#e2e8f0' : '#fcd34d', 8, 92, 3.2, { kind: 'sparkle', upBias: 16, drag: 2.5 });
-      addPopup(sp.x, sp.y - 12, '+$5 CLEAN!', '#fde047', 0.95);
+      const isPuddle = sp.kind === 'puddle';
+      const pColor = isPuddle ? '#7dd3fc' : (sp.kind === 'dust' ? '#e2e8f0' : '#fcd34d');
+      spawnParticles(sp.x, sp.y, pColor, isPuddle ? 11 : 8, isPuddle ? 105 : 92, 3.4, { kind: 'sparkle', upBias: 18, drag: 2.5 });
+      addPopup(sp.x, sp.y - 12, isPuddle ? '+$5 MOPPED!' : '+$5 CLEAN!', isPuddle ? '#7dd3fc' : '#fde047', 0.95);
       game.spills.splice(i, 1);
       updateHUD();
     }

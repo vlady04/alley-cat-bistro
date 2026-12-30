@@ -934,6 +934,68 @@ button {
   flex-shrink: 0;
 }
 
+.level-card {
+  position: relative;
+  overflow: hidden;
+  padding: 9px 11px;
+  gap: 4px;
+  min-height: 86px;
+}
+
+.lc-swatch-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+}
+
+.lc-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.lc-gimmick-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.35px;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  line-height: 1.25;
+}
+
+.lc-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lc-mini-map {
+  width: 44px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(10, 8, 22, 0.55);
+  display: block;
+}
+
+@media (max-height: 430px) {
+  .level-grid { gap: 7px; }
+  .level-card { min-height: 76px; padding: 8px 10px 7px; gap: 3px; }
+  .lc-name { font-size: 13px; }
+  .lc-desc { font-size: 9.8px; }
+}
+
 /* =========================================================================
    PRE-LEVEL SHIFT BRIEFING & RECIPES OVERLAY
    ========================================================================= */

@@ -2,7 +2,7 @@ import {
   TILE, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, WORLD_H, rowToY, SHIFT_DURATION,
   FEVER_DURATION, FEVER_SPEED_MULT, FEVER_TIP_MULT,
   VIP_TIME_MULT, VIP_TIP_MULT, MAX_STREAK_MULT,
-  ITEM_META, RECIPES, LEVELS
+  ITEM_META, RECIPES, THEMES, LEVELS, validateLevelConfig
 } from './levels.js';
 import { sfx, vibrate } from './audio.js';
 import {
@@ -17,6 +17,7 @@ import {
 } from './input.js';
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
+  invalidateKitchenCaches, getCartOffsetX, getShiftElapsed,
   drawTwilightSkyAndPatrons, drawTerraceWings, drawWoodDeck, drawItemIcon,
   drawStations, drawChopPrompts, drawStringLights,
   drawWeatherEffects, drawWeatherIndicator, drawRaccoon
@@ -243,26 +244,57 @@ function updateOrderBarsDOM() {
   }
 }
 
+function getMiniLayoutSVG(kind, swatch) {
+  const accent = (swatch && swatch[1]) || '#f59e0b';
+  const hi = (swatch && swatch[2]) || '#d6b18f';
+  const frame = '<rect x="1" y="1" width="42" height="20" rx="2.5" fill="none" stroke="' + hi + '" stroke-width="2" stroke-opacity="0.7"/>';
+  let inner = '';
+  if (kind === 'island') {
+    inner = '<rect x="17" y="9" width="10" height="4" rx="1" fill="' + accent + '"/>';
+  } else if (kind === 'split') {
+    inner = '<rect x="19" y="3" width="3" height="11" rx="0.8" fill="' + accent + '"/>' +
+      '<ellipse cx="11" cy="14" rx="3" ry="1.8" fill="#7dd3fc" opacity="0.85"/>' +
+      '<ellipse cx="32" cy="13" rx="3.2" ry="1.8" fill="#7dd3fc" opacity="0.85"/>';
+  } else if (kind === 'cart') {
+    inner = '<line x1="8" y1="11" x2="36" y2="11" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="2 1.5"/>' +
+      '<rect x="16" y="8" width="11" height="6" rx="1.2" fill="' + accent + '" stroke="#fef3c7" stroke-width="0.9"/>';
+  } else if (kind === 'conveyor') {
+    inner = '<rect x="12" y="9" width="20" height="4.5" rx="1" fill="#334155" stroke="' + accent + '" stroke-width="0.8"/>' +
+      '<path d="M16 11.2 L19 9.7 L19 12.7 Z M22 11.2 L25 9.7 L25 12.7 Z" fill="' + accent + '" transform="rotate(180 20.5 11.2)"/>';
+  }
+  return '<svg class="lc-mini-map" viewBox="0 0 44 22" aria-hidden="true">' + frame + inner + '</svg>';
+}
+
 function renderLevels() {
   if (!levelGridEl) return;
   levelGridEl.innerHTML = '';
   LEVELS.forEach((lv, idx) => {
+    const theme = THEMES[lv.themeId] || THEMES.rooftop;
+    const sw = theme.swatch || ['#1e1b4b', '#f59e0b', '#7c4e32'];
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'level-card' + (idx === game.selectedLevelIdx ? ' selected' : '');
     const st = game.levelStars[idx] || 0;
-    const recipeIcons = lv.recipes.map(id => getIconSVG(id, 16)).join('');
+    const recipeIcons = lv.recipes.map(id => getIconSVG(id, 15)).join('');
     const starChip = (n, amt) =>
       '<span class="lc-target-chip">' + getIconSVG('star', 10).repeat(n) + '<span>$' + amt + '</span></span>';
+    const swatchGrad = 'linear-gradient(90deg, ' + sw[0] + ' 0%, ' + sw[1] + ' 55%, ' + sw[2] + ' 100%)';
     card.innerHTML =
+      '<div class="lc-swatch-bar" style="background:' + swatchGrad + '"></div>' +
       '<div class="lc-top">' +
         '<div>' +
-          '<div class="lc-num">Shift ' + (idx + 1) + '</div>' +
+          '<div class="lc-meta-row">' +
+            '<span class="lc-num">Shift ' + (idx + 1) + '</span>' +
+            '<span class="lc-gimmick-tag" style="border-color:' + sw[1] + ';color:#fff">' + (lv.gimmickTag || 'Classic') + '</span>' +
+          '</div>' +
           '<div class="lc-name">' + lv.name + '</div>' +
         '</div>' +
-        '<div class="lc-stars">' + renderStarsHTML(st, 3, 14) + '</div>' +
+        '<div class="lc-stars">' + renderStarsHTML(st, 3, 13) + '</div>' +
       '</div>' +
-      '<div class="lc-desc">' + lv.desc + '</div>' +
+      '<div class="lc-mid">' +
+        '<div class="lc-desc">' + lv.desc + '</div>' +
+        getMiniLayoutSVG(lv.miniLayout || 'island', sw) +
+      '</div>' +
       '<div class="lc-bottom">' +
         '<div class="lc-targets">' + starChip(1, lv.stars[0]) + starChip(2, lv.stars[1]) + starChip(3, lv.stars[2]) + '</div>' +
         '<div class="lc-recipes">' + recipeIcons + '</div>' +
@@ -409,17 +441,23 @@ function startService(lvlIdx, opts) {
   kitten.active = false;
   kitten.cooldown = 16;
 
-  resetWeather(safeIdx >= 1);
+  resetWeather(Boolean(game.level.hasWeather));
   resetRaccoon();
+  buildBistro(game.level);
+  invalidateKitchenCaches();
+  const missingStations = validateLevelConfig(game.level);
+  if (missingStations.length > 0) {
+    console.warn('Level config missing required stations for', game.level.id, missingStations);
+  }
   resetRoomba();
 
-  if (game.level.customStations) {
-    game.stations = game.level.customStations.map(st =>
-      makeStation(st.id, st.type, st.col, st.row, st.stackCount !== undefined ? { stackCount: st.stackCount } : undefined)
-    );
-  } else {
-    buildBistro();
+  // Seed subtle starter puddles on Shift 2 (Rainy Alley Courtyard) so the gimmick is immediately readable
+  game.puddleSpawnTimer = 6.0;
+  if (game.level.gimmick && game.level.gimmick.type === 'puddles') {
+    game.spills.push({ x: 3.2 * TILE, y: rowToY(3.45), kind: 'puddle', ph: 0.4 });
+    game.spills.push({ x: 8.15 * TILE, y: rowToY(2.55), kind: 'puddle', ph: 2.1 });
   }
+
   const sp = game.level.chefSpawns || [{ x: 2.5, y: 4.5 }, { x: 9.5, y: 4.5 }];
   game.chefs = [
     createChef(0, sp[0].x * TILE, rowToY(sp[0].y)),
@@ -556,7 +594,7 @@ function buildCoopSnapshot() {
       r1(it.spinVel !== undefined ? it.spinVel : 10)
     ]),
     fi: game.floorItems.map(f => [f.item, r1(f.x), r1(f.y), r1(f.z)]),
-    sp: game.spills.map(sp => [r1(sp.x), r1(sp.y), sp.kind === 'dust' ? 1 : 0]),
+    sp: game.spills.map(sp => [r1(sp.x), r1(sp.y), sp.kind === 'puddle' ? 2 : (sp.kind === 'dust' ? 1 : 0)]),
     pv: patrons.map(p => p.variant),
     bn: game.bannerTimer > 0 ? [game.bannerIconKey || 'sparkle', dom.eventText.textContent] : null
   };
@@ -801,7 +839,7 @@ function applyCoopSnapshot(snap) {
   game.floorItems = (snap.fi || []).map(f => ({
     item: f[0], x: f[1], y: f[2], z: f[3], vz: 0, bounce: 0
   }));
-  game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1], kind: pt[2] === 1 ? 'dust' : 'crumb' }));
+  game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1], kind: pt[2] === 2 ? 'puddle' : (pt[2] === 1 ? 'dust' : 'crumb') }));
   if (snap.pv) {
     snap.pv.forEach((v, i) => { if (patrons[i] && v) patrons[i].variant = v; });
   }
@@ -1773,21 +1811,37 @@ function moveChef(chef, dx, dy, dt) {
   }
 
   const dashAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
+  if ((chef.puddleTimer || 0) > 0) chef.puddleTimer = Math.max(0, chef.puddleTimer - dt);
+  if (game.level && game.level.gimmick && game.level.gimmick.type === 'puddles') {
+    for (const sp of game.spills) {
+      if (sp.kind === 'puddle' && Math.hypot(chef.x - sp.x, chef.y + 12 - sp.y) < 28) {
+        if ((chef.puddleTimer || 0) <= 0.05 && Math.hypot(chef.vx, chef.vy) > 40) {
+          spawnParticles(chef.x, chef.y + 15, '#7dd3fc', 4, 72, 2.5, { kind: 'dot', upBias: 20, drag: 2.0 });
+        }
+        chef.puddleTimer = 0.42;
+        break;
+      }
+    }
+  }
+
   const targetVx = chef.dashTimer > 0 ? Math.cos(dashAng) * baseSpd : dx * baseSpd;
   const targetVy = chef.dashTimer > 0 ? Math.sin(dashAng) * baseSpd : dy * baseSpd;
-  if (weather.mode === 'LIGHT_RAIN' && chef.dashTimer <= 0) {
-    const rate = moveMag > 0.12 ? 4.2 : 2.6;
+  const isSlippy = (weather.mode === 'LIGHT_RAIN' || (chef.puddleTimer || 0) > 0) && chef.dashTimer <= 0;
+  if (isSlippy) {
+    const isPuddle = (chef.puddleTimer || 0) > 0;
+    const rate = moveMag > 0.12 ? (isPuddle ? 3.2 : 4.2) : (isPuddle ? 1.85 : 2.6);
     const grip = 1 - Math.exp(-rate * dt);
-    chef.vx += (targetVx - chef.vx) * grip;
-    chef.vy += (targetVy - chef.vy) * grip;
-    // Subtle water-skid splash when sliding on wet deck after releasing stick
-    if (moveMag <= 0.12 && Math.hypot(chef.vx, chef.vy) > 65 && Math.random() < dt * 12) {
+    const boost = isPuddle && moveMag > 0.12 ? 1.16 : 1.0;
+    chef.vx += (targetVx * boost - chef.vx) * grip;
+    chef.vy += (targetVy * boost - chef.vy) * grip;
+    // Subtle water-skid splash when sliding on wet deck or puddle
+    if (Math.hypot(chef.vx, chef.vy) > (isPuddle ? 80 : 65) && (isPuddle || moveMag <= 0.12) && Math.random() < dt * (isPuddle ? 15 : 12)) {
       pushParticle({
         x: chef.x + (Math.random() - 0.5) * 12,
         y: chef.y + 15,
         vx: -chef.vx * 0.18,
         vy: -14 - Math.random() * 14,
-        color: 'rgba(186, 230, 253, 0.72)',
+        color: 'rgba(186, 230, 253, 0.78)',
         size: 2.6,
         life: 0.24, maxLife: 0.24,
         kind: 'dot', gravity: 120, drag: 1.5, grow: 0, spin: 0, spinVel: 0, ambient: true
@@ -1798,7 +1852,18 @@ function moveChef(chef, dx, dy, dt) {
     chef.vy = targetVy;
   }
   const windPushX = weather.mode === 'WIND_GUST' ? weather.windDir * 34 : 0;
-  const intendedX = chef.x + (chef.vx + windPushX) * dt;
+  let beltPushX = 0;
+  const gConv = game.level && game.level.gimmick;
+  if (gConv && gConv.type === 'conveyor') {
+    const bMinX = gConv.startCol * TILE;
+    const bMaxX = (gConv.endCol + 1) * TILE;
+    const bMinY = rowToY(gConv.row);
+    const bMaxY = bMinY + TILE;
+    if (chef.x >= bMinX && chef.x <= bMaxX && chef.y + 10 >= bMinY && chef.y <= bMaxY) {
+      beltPushX = (gConv.speed || 68) * (gConv.dir || 1) * 0.72;
+    }
+  }
+  const intendedX = chef.x + (chef.vx + windPushX + beltPushX) * dt;
   const intendedY = chef.y + chef.vy * dt;
   chef.x = intendedX;
   chef.y = intendedY;
@@ -1839,6 +1904,102 @@ function moveChef(chef, dx, dy, dt) {
   chef.tilt = (chef.tilt || 0) + (targetTilt - (chef.tilt || 0)) * Math.min(1, 14 * dt);
 }
 
+function syncSlidingCart() {
+  const g = game.level && game.level.gimmick;
+  if (!g || g.type !== 'sliding_cart') return;
+  const elapsed = getShiftElapsed();
+  const baseX = getCartOffsetX(game.level, elapsed);
+  const cartSlots = game.stations.filter(s => s.isCart);
+  if (cartSlots.length === 0) return;
+
+  for (const s of cartSlots) {
+    s.prevX = s.x;
+    s.x = baseX + s.cartSlot * TILE;
+  }
+
+  // Softly nudge chefs & Roomba sideways if overlapping the moving cart (re-clamped so nobody is crushed)
+  const sampleDelta = cartSlots[0].x - (cartSlots[0].prevX ?? cartSlots[0].x);
+  const nudgeActors = [...game.chefs, roomba];
+  for (const act of nudgeActors) {
+    if (!act) continue;
+    const rad = act.radius || act.r || 16;
+    for (const s of cartSlots) {
+      if (act.y + rad <= s.y || act.y - rad >= s.y + TILE) continue;
+      if (act.x + rad > s.x && act.x - rad < s.x + TILE) {
+        if (Math.abs(sampleDelta) > 0.01) {
+          act.x += sampleDelta > 0 ? Math.max(sampleDelta, 0.5) : Math.min(sampleDelta, -0.5);
+        }
+        resolveCircleRect({ x: act.x, y: act.y, radius: rad }, s);
+        const pt = { x: act.x, y: act.y, radius: rad };
+        for (const st of game.stations) resolveCircleRect(pt, st);
+        act.x = Math.max(TILE + rad, Math.min(WORLD_W - TILE - rad, pt.x));
+        act.y = Math.max(FLOOR_TOP_Y + rad, Math.min(FLOOR_BOT_Y - rad, pt.y));
+      }
+    }
+  }
+}
+
+function updateStageGimmick(dt) {
+  const g = game.level && game.level.gimmick;
+  if (!g || g.type === 'none') return;
+
+  if (g.type === 'puddles') {
+    const puddleCount = game.spills.filter(sp => sp.kind === 'puddle').length;
+    game.puddleSpawnTimer = (game.puddleSpawnTimer ?? 6.0) - dt;
+    if (game.puddleSpawnTimer <= 0 && puddleCount < 3) {
+      game.puddleSpawnTimer = 14 + Math.random() * 8;
+      for (let tries = 0; tries < 10; tries++) {
+        const px = (1.8 + Math.random() * 8.4) * TILE;
+        const py = rowToY(2.3 + Math.random() * 2.35);
+        const blocked = game.stations.some(s =>
+          px > s.x - 24 && px < s.x + (s.w || TILE) + 24 && py > s.y - 24 && py < s.y + TILE + 24
+        );
+        if (blocked) continue;
+        if (game.spills.some(sp => Math.hypot(sp.x - px, sp.y - py) < 1.3 * TILE)) continue;
+        game.spills.push({ x: px, y: py, kind: 'puddle', ph: Math.random() * Math.PI * 2 });
+        break;
+      }
+    }
+  } else if (g.type === 'sliding_cart') {
+    syncSlidingCart();
+  } else if (g.type === 'conveyor') {
+    const minX = g.startCol * TILE;
+    const maxX = (g.endCol + 1) * TILE;
+    const minY = rowToY(g.row);
+    const maxY = minY + TILE;
+    const dir = g.dir || 1;
+    const spd = g.speed || 68;
+    const catchSt = game.stations.find(s => s.id === 'conv_out');
+
+    // Slide dropped/placed floor items along the moving conveyor belt toward catch counter
+    for (let i = game.floorItems.length - 1; i >= 0; i--) {
+      const f = game.floorItems[i];
+      if (f.z > 2) continue;
+      if (f.x >= minX && f.x <= maxX && f.y >= minY - 4 && f.y <= maxY + 4) {
+        f.x += dir * spd * dt;
+        // Gently center items laterally on the belt
+        f.y += (minY + TILE * 0.5 - f.y) * Math.min(1, 5 * dt);
+        f.graceUntil = game.totalTime + 0.8; // protect moving belt items from Roomba vacuuming
+        const exitEdge = dir > 0 ? maxX - 10 : minX + 10;
+        if ((dir > 0 && f.x >= exitEdge) || (dir < 0 && f.x <= exitEdge)) {
+          if (catchSt && !catchSt.item) {
+            catchSt.item = f.item;
+            game.floorItems.splice(i, 1);
+            spawnParticles(catchSt.x + TILE / 2, catchSt.y + TILE / 2 - 6, '#22d3ee', 5, 65, 2.8);
+          } else {
+            f.x = exitEdge;
+          }
+        }
+      }
+    }
+
+    // Gentle drift for Roomba when crossing the conveyor lane
+    if (roomba.x >= minX && roomba.x <= maxX && roomba.y >= minY && roomba.y <= maxY) {
+      roomba.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, roomba.x + dir * spd * 0.45 * dt));
+    }
+  }
+}
+
 function update(dt) {
   game.totalTime += dt;
   for (const cl of clouds) {
@@ -1858,6 +2019,7 @@ function update(dt) {
 
   // Guest (P2 Stella): 30Hz input, local 0ms prediction + soft reconciliation, remote interpolation
   if (coopRole === 'guest') {
+    syncSlidingCart();
     const mv = getLocalMoveVector();
     coopInputAccum += dt;
     const changed = Math.abs(mv.x - lastSentP2.x) > 0.04 || Math.abs(mv.y - lastSentP2.y) > 0.04;
@@ -1978,6 +2140,8 @@ function update(dt) {
   if (game.feverTimer > 0) game.feverTimer = Math.max(0, game.feverTimer - dt);
   const cookSpeedMult = game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0;
 
+  updateStageGimmick(dt);
+
   // Chef Movement (Host=P1 + remote P2 in co-op, or Solo + sink auto-assist)
   const mv = getLocalMoveVector();
   const remoteP2Active = coopRole === 'host' && isCoopRemoteConnected();
@@ -2018,9 +2182,12 @@ function update(dt) {
   updateRaccoon(dt);
   updateRoomba(dt);
   game.spillTimer -= dt;
-  if (game.spillTimer <= 0 && game.spills.length < 3) {
+  if (game.spillTimer <= 0 && game.spills.length < 3 && !(game.level.gimmick && game.level.gimmick.type === 'puddles')) {
     game.spillTimer = 11 + Math.random() * 5;
-    game.spills.push({ x: (2 + Math.random() * 8) * TILE, y: rowToY(4.5) + (Math.random() - 0.5) * 18 });
+    const sx = (2 + Math.random() * 8) * TILE;
+    const sy = rowToY(4.5) + (Math.random() - 0.5) * 18;
+    const hitSt = game.stations.some(s => sx > s.x - 16 && sx < s.x + (s.w || TILE) + 16 && sy > s.y - 16 && sy < s.y + TILE + 16);
+    if (!hitSt) game.spills.push({ x: sx, y: sy });
   }
 
   // Stray Laser Pointer (Level 2+)
@@ -2326,7 +2493,31 @@ function render() {
   drawStations();
 
   for (const sp of game.spills) {
-    if (sp.kind === 'dust') {
+    if (sp.kind === 'puddle') {
+      const rp = (game.totalTime * 0.75 + (sp.ph || 0)) % 1;
+      ctx.save();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.58)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(sp.x, sp.y, 24, 12.5, 0.08, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(14, 116, 144, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(sp.x + 2, sp.y + 1, 17, 8.2, 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      // Gentle animated water highlight & raindrop ripple ring
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
+      ctx.beginPath();
+      ctx.ellipse(sp.x - 8, sp.y - 3.5, 6.2, 2.1, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224, 242, 254, ' + ((1 - rp) * 0.65).toFixed(2) + ')';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(sp.x + 3, sp.y + 1, 4 + rp * 14, (4 + rp * 14) * 0.48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (sp.kind === 'dust') {
       const bob = Math.sin(game.totalTime * 3.2 + (sp.ph || 0)) * 0.9;
       ctx.save();
       ctx.fillStyle = 'rgba(18, 10, 22, 0.24)';
