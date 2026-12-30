@@ -143,13 +143,17 @@ export const roomba = {
   x: 6.0 * TILE, y: rowToY(4.5),
   vx: 0, vy: 0,
   impulseX: 0, impulseY: 0,
-  r: 20, angle: 0, spin: 0, spinBoost: 0,
+  r: 20, angle: 0, visualAngle: 0, spin: 0, spinBoost: 0,
   item: null, mode: 'PATROL',
   patrolDir: 1,
   ferryTargetIdx: 1,
   turboTimer: 0,
   ledBlink: 0,
-  bumpCooldown: 0
+  bumpCooldown: 0,
+  boopSquash: 0,
+  boopWave: 0,
+  dustSpawnTimer: 4.5,
+  targetMess: null
 };
 
 export const laser = { active: false, x: 408, y: 210, tx: 260, ty: 260, timer: 0, cooldown: 14, trail: [] };

@@ -47,7 +47,7 @@ let inputSeq = 0;
 let handlers = {
   onStartService: null,
   onRemoteAction: null,
-  onRemoteTossTarget: null,
+  onRemoteToss: null,
   onStateSync: null,
   onGameOver: null,
   onRestartShift: null,
@@ -327,9 +327,17 @@ export function sendP2Action(action, actionSeq) {
   sendOn(hostEventsConn, payload);
 }
 
-export function sendP2TossTarget(tx, ty, actionSeq) {
+export function sendP2Toss(origin, vel, actionSeq) {
   if (coopSession.role !== 'guest' || !coopSession.remoteConnected) return;
-  const payload = { type: 'TOSS_TARGET_P2', tx: Math.round(tx), ty: Math.round(ty) };
+  const payload = {
+    type: 'TOSS_RAW_P2',
+    x: Math.round(origin.x * 10) / 10,
+    y: Math.round(origin.y * 10) / 10,
+    vx: Math.round(vel.vx * 10) / 10,
+    vy: Math.round(vel.vy * 10) / 10,
+    vz: Math.round(vel.vz * 10) / 10,
+    fa: roundAngle(origin.fa)
+  };
   if (typeof actionSeq === 'number') payload.aq = actionSeq;
   sendOn(hostEventsConn, payload);
 }
@@ -488,9 +496,17 @@ function handleHostIncomingMessage(guest, channelKind, msg) {
     if (handlers.onRemoteAction && (msg.action === 'act' || msg.action === 'toss' || msg.action === 'dash')) {
       handlers.onRemoteAction(msg.action, guest.slot, typeof msg.aq === 'number' ? msg.aq : 0);
     }
-  } else if (msg.type === 'TOSS_TARGET_P2') {
-    if (handlers.onRemoteTossTarget && Number.isFinite(msg.tx) && Number.isFinite(msg.ty)) {
-      handlers.onRemoteTossTarget(msg.tx, msg.ty, guest.slot, typeof msg.aq === 'number' ? msg.aq : 0);
+  } else if (msg.type === 'TOSS_RAW_P2') {
+    if (
+      handlers.onRemoteToss &&
+      Number.isFinite(msg.x) && Number.isFinite(msg.y) &&
+      Number.isFinite(msg.vx) && Number.isFinite(msg.vy) && Number.isFinite(msg.vz)
+    ) {
+      handlers.onRemoteToss(
+        { x: msg.x, y: msg.y, vx: msg.vx, vy: msg.vy, vz: msg.vz, fa: Number.isFinite(msg.fa) ? msg.fa : null },
+        guest.slot,
+        typeof msg.aq === 'number' ? msg.aq : 0
+      );
     }
   } else if (msg.type === 'REQUEST_RESTART') {
     if (handlers.onRequestRestart) {

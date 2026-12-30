@@ -18,7 +18,7 @@ import {
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
   drawTwilightSkyAndPatrons, drawTerraceWings, drawWoodDeck, drawItemIcon,
-  drawStations, drawChopPrompts, drawStringLights, drawAimReticle,
+  drawStations, drawChopPrompts, drawStringLights,
   drawWeatherEffects, drawWeatherIndicator, drawRaccoon
 } from './kitchen.js';
 import { getMiniChibiSVG, createChef, drawChef } from './cats.js';
@@ -154,7 +154,7 @@ const RECIPE_TUTORIAL_STEPS = {
     { icon: 'serve', label: 'Serve' }
   ],
   milk: [
-    { icon: 'milk_cup', label: 'Saucer' },
+    { icon: 'milk_cup', label: 'Milk' },
     { icon: 'steam', label: 'Steam' },
     { icon: 'serve', label: 'Serve' }
   ]
@@ -532,12 +532,14 @@ function buildCoopSnapshot() {
       fx: r2(c.facingX), fy: r2(c.facingY), h: c.held,
       dt: r2(c.dashTimer), wt: r2(c.workTimer), wp: r1(c.walkPhase),
       bl: c.blinking ? 1 : 0, sx: r2(c.scaleX), sy: r2(c.scaleY),
-      hy: r1(c.hopY), tl: r2(c.tilt || 0)
+      hy: r1(c.hopY), tl: r2(c.tilt || 0), tr: r1(c.turboTimer || 0)
     })),
     s: activeStations,
     rm: [
       r1(roomba.x), r1(roomba.y), r2(roomba.angle), r1(roomba.spin),
-      roomba.item, roomba.mode, r1(roomba.turboTimer), r2(roomba.ledBlink)
+      roomba.item, roomba.mode, r1(roomba.turboTimer), r2(roomba.ledBlink),
+      r2(Number.isFinite(roomba.visualAngle) ? roomba.visualAngle : roomba.angle),
+      r2(roomba.boopWave || 0), r2(roomba.boopSquash || 0)
     ],
     w: [weather.mode, r1(weather.timer), weather.windDir, Math.round(weather.windX), Math.round(weather.windY)],
     rc: raccoon.active ? [
@@ -554,7 +556,7 @@ function buildCoopSnapshot() {
       r1(it.spinVel !== undefined ? it.spinVel : 10)
     ]),
     fi: game.floorItems.map(f => [f.item, r1(f.x), r1(f.y), r1(f.z)]),
-    sp: game.spills.map(sp => [r1(sp.x), r1(sp.y)]),
+    sp: game.spills.map(sp => [r1(sp.x), r1(sp.y), sp.kind === 'dust' ? 1 : 0]),
     pv: patrons.map(p => p.variant),
     bn: game.bannerTimer > 0 ? [game.bannerIconKey || 'sparkle', dom.eventText.textContent] : null
   };
@@ -665,6 +667,7 @@ function applyCoopSnapshot(snap) {
           c.tilt = sc.tl;
         }
         if (c.dashTimer <= 0 && sc.dt > 0) c.dashTimer = sc.dt;
+        if (typeof sc.tr === 'number') c.turboTimer = sc.tr;
       } else {
         // Remote chef (Host P1 Ofelia): smooth interpolation (angle lerps in update loop)
         if (Math.hypot(sc.x - c.x, sc.y - c.y) > 110) {
@@ -674,6 +677,7 @@ function applyCoopSnapshot(snap) {
         c.vx = sc.vx; c.vy = sc.vy;
         c.held = sc.h;
         c.dashTimer = sc.dt; c.workTimer = sc.wt; c.walkPhase = sc.wp;
+        if (typeof sc.tr === 'number') c.turboTimer = sc.tr;
         c.blinking = Boolean(sc.bl);
         c.scaleX = sc.sx; c.scaleY = sc.sy;
         c.hopY = sc.hy; c.tilt = sc.tl;
@@ -714,6 +718,9 @@ function applyCoopSnapshot(snap) {
     roomba.mode = rm[5];
     roomba.turboTimer = rm[6];
     roomba.ledBlink = rm[7];
+    if (typeof rm[8] === 'number') roomba.visualAngle = rm[8];
+    if (typeof rm[9] === 'number') roomba.boopWave = rm[9];
+    if (typeof rm[10] === 'number') roomba.boopSquash = rm[10];
   }
 
   // Weather
@@ -794,7 +801,7 @@ function applyCoopSnapshot(snap) {
   game.floorItems = (snap.fi || []).map(f => ({
     item: f[0], x: f[1], y: f[2], z: f[3], vz: 0, bounce: 0
   }));
-  game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1] }));
+  game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1], kind: pt[2] === 1 ? 'dust' : 'crumb' }));
   if (snap.pv) {
     snap.pv.forEach((v, i) => { if (patrons[i] && v) patrons[i].variant = v; });
   }
@@ -811,7 +818,7 @@ function dropItemToFloor(item, x, y, initialVz = 140) {
     pt.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, pt.x));
     pt.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, pt.y));
   }
-  game.floorItems.push({ item, x: pt.x, y: pt.y, z: 10, vz: initialVz, bounce: 0.45 });
+  game.floorItems.push({ item, x: pt.x, y: pt.y, z: 10, vz: initialVz, bounce: 0.45, graceUntil: null });
 }
 
 function findNearbyFloorItem(chef) {
@@ -900,174 +907,6 @@ function applyStationLanding(landing, item) {
     spawnParticles(s.x + TILE / 2, s.y + TILE / 2, isPlated ? '#fde047' : '#34d399', 8, 95, 4.2, { kind: 'sparkle', upBias: 20, drag: 2.4 });
     addPopup(s.x + TILE / 2, s.y + 6, isPlated ? 'PLATED!' : 'COMBINED!', isPlated ? '#fde047' : '#34d399', 1.0);
   }
-}
-
-function buildArcPoints(sx, sy, tx, ty, peakZ) {
-  const pts = [];
-  const steps = 12;
-  const windBow = weather.mode === 'WIND_GUST' ? weather.windDir * 16 : 0;
-  for (let i = 0; i <= steps; i++) {
-    const u = i / steps;
-    const bow = Math.sin(u * Math.PI) * windBow;
-    pts.push({
-      x: sx + (tx - sx) * u + bow,
-      y: sy + (ty - sy) * u,
-      z: 14 * (1 - u) + Math.sin(u * Math.PI) * peakZ
-    });
-  }
-  return pts;
-}
-
-function computeAimPreview(chef) {
-  if (!chef || !chef.held) return null;
-  const meta = ITEM_META[chef.held];
-  if (!meta || !meta.raw) return null;
-
-  const aimAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
-  const fx = Math.cos(aimAng), fy = Math.sin(aimAng);
-  const partner = game.chefs[chef.idx === 0 ? 1 : 0];
-
-  // 1. Direct lock on empty-handed partner chef (touching/adjacent OR forward cone)
-  if (partner && !partner.held) {
-    const dx = partner.x - chef.x, dy = partner.y - chef.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const dot = (dx * fx + dy * fy) / d;
-    if (d < 68 || (d < 340 && dot > 0.6)) {
-      const peakZ = Math.max(26, Math.min(54, d * 0.22));
-      return {
-        points: buildArcPoints(chef.x, chef.y, partner.x, partner.y, peakZ),
-        x: partner.x, y: partner.y,
-        mode: 'catch',
-        targetChefIdx: partner.idx,
-        station: null,
-        kind: 'good'
-      };
-    }
-  }
-
-  // 2. Direct lock on active Alley Raccoon Thief in forward cone
-  if (raccoon.active && raccoon.phase !== 'ESCAPE') {
-    const dx = raccoon.x - chef.x, dy = raccoon.y - chef.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const dot = (dx * fx + dy * fy) / d;
-    if (d < 320 && dot > 0.66) {
-      const peakZ = Math.max(26, Math.min(52, d * 0.22));
-      return {
-        points: buildArcPoints(chef.x, chef.y, raccoon.x, raccoon.y, peakZ),
-        x: raccoon.x, y: raccoon.y,
-        mode: 'raccoon',
-        station: null,
-        kind: 'good'
-      };
-    }
-  }
-
-  // 3. Direct lock on empty Helper Roomba in forward cone
-  if (!roomba.item) {
-    const dx = roomba.x - chef.x, dy = roomba.y - chef.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const dot = (dx * fx + dy * fy) / d;
-    if (d < 290 && dot > 0.7) {
-      const peakZ = Math.max(24, Math.min(48, d * 0.2));
-      return {
-        points: buildArcPoints(chef.x, chef.y, roomba.x, roomba.y, peakZ),
-        x: roomba.x, y: roomba.y,
-        mode: 'roomba',
-        station: null,
-        kind: 'good'
-      };
-    }
-  }
-
-  // 4. Check wind-drifted parabolic trajectory
-  let sx = chef.x, sy = chef.y;
-  let vx = fx * 370, vy = fy * 370;
-  let z = 14, vz = 225;
-  const points = [];
-  const stepDt = 0.04;
-
-  for (let step = 0; step < 24; step++) {
-    points.push({ x: sx, y: sy, z: Math.max(0, z) });
-    if (partner && !partner.held && Math.hypot(sx - partner.x, sy - partner.y) < 42) {
-      return { points, x: partner.x, y: partner.y, mode: 'catch', targetChefIdx: partner.idx, station: null, kind: 'good' };
-    }
-    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(sx - raccoon.x, sy - raccoon.y) < 44) {
-      return { points, x: raccoon.x, y: raccoon.y, mode: 'raccoon', station: null, kind: 'good' };
-    }
-    vx += weather.windX * stepDt;
-    vy += weather.windY * stepDt;
-    sx += vx * stepDt;
-    sy += vy * stepDt;
-    z += vz * stepDt;
-    vz -= 780 * stepDt;
-    if (z <= 0) break;
-  }
-
-  points.push({ x: sx, y: sy, z: 0 });
-  const landing = resolveStationLanding(chef.held, sx, sy);
-  if (landing && landing.kind === 'good') {
-    return {
-      points: buildArcPoints(chef.x, chef.y, landing.station.x + TILE / 2, landing.station.y + TILE / 2, 46),
-      x: landing.station.x + TILE / 2,
-      y: landing.station.y + TILE / 2,
-      mode: 'station',
-      station: landing.station,
-      landing,
-      label: landing.label,
-      kind: 'good'
-    };
-  }
-
-  // 5. Generous forward-cone lock onto best valid cooking/chopping/plating station
-  let bestLock = null, bestScore = Infinity;
-  for (const s of game.stations) {
-    const cx = s.x + TILE / 2, cy = s.y + TILE / 2;
-    const dx = cx - chef.x, dy = cy - chef.y;
-    const d = Math.hypot(dx, dy) || 1;
-    if (d < 46 || d > 310) continue;
-    const dot = (dx * fx + dy * fy) / d;
-    if (dot < 0.74) continue;
-    const cand = getStationLandingFor(chef.held, s);
-    if (cand && cand.kind === 'good') {
-      const score = d * (1.6 - dot);
-      if (score < bestScore) { bestScore = score; bestLock = cand; }
-    }
-  }
-  if (bestLock) {
-    const tx = bestLock.station.x + TILE / 2;
-    const ty = bestLock.station.y + TILE / 2;
-    const d = Math.hypot(tx - chef.x, ty - chef.y);
-    return {
-      points: buildArcPoints(chef.x, chef.y, tx, ty, Math.max(28, Math.min(54, d * 0.22))),
-      x: tx, y: ty,
-      mode: 'station',
-      station: bestLock.station,
-      landing: bestLock,
-      label: bestLock.label,
-      kind: 'good'
-    };
-  }
-
-  if (landing) {
-    return {
-      points,
-      x: landing.station.x + TILE / 2,
-      y: landing.station.y + TILE / 2,
-      mode: 'station',
-      station: landing.station,
-      landing,
-      label: '',
-      kind: 'neutral'
-    };
-  }
-
-  const dropPt = { x: sx, y: sy, radius: 14 };
-  for (let pass = 0; pass < 2; pass++) {
-    for (const s of game.stations) resolveCircleRect(dropPt, s);
-    dropPt.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, dropPt.x));
-    dropPt.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, dropPt.y));
-  }
-  return { points, x: dropPt.x, y: dropPt.y, mode: 'floor', station: null, kind: 'neutral' };
 }
 
 function updateWeather(dt) {
@@ -1550,12 +1389,14 @@ function performAct(chef) {
   if (s.type === 'chop' || s.type === 'counter') {
     if (s.type === 'chop' && !chef.held && (s.item === 'salmon_raw' || s.item === 'tuna_raw')) {
       s.progress += 0.34 * (game.feverTimer > 0 ? FEVER_SPEED_MULT : 1.0);
+      s.chopPop = 0.16;
       chef.workTimer = 0.22;
       chef.autoStationId = null;
       chef.scaleX = 1.16; chef.scaleY = 0.85; chef.hopVy = -58;
       sfx.playChop();
       vibrate(8);
-      spawnParticles(s.x + TILE / 2, s.y + TILE / 2 - 4, '#fff9f0', 6, 95, 3.2, { kind: 'puff', drag: 3.0 });
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2 - 4, '#fff9f0', 5, 92, 3.0, { kind: 'puff', drag: 3.0 });
+      spawnParticles(s.x + TILE / 2, s.y + TILE / 2 - 2, '#d9a066', 4, 108, 2.4, { upBias: 24, drag: 2.2 });
       if (s.progress >= 1) {
         s.item = s.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
         s.progress = 0;
@@ -1595,198 +1436,46 @@ function performAct(chef) {
   }
 }
 
-function performToss(chef) {
-  if (!chef.held) return;
+function performToss(chef, rawLaunch = null) {
+  if (!chef.held) return null;
   const meta = ITEM_META[chef.held];
   if (!meta || !meta.raw) {
     chef.scaleX = 1.08; chef.scaleY = 0.93;
     addPopup(chef.x, chef.y - 24, 'RAW ONLY!', '#f06565', 0.9);
-    return;
+    return null;
   }
 
   const item = chef.held;
-  const partner = game.chefs[chef.idx === 0 ? 1 : 0];
-  const preview = computeAimPreview(chef);
-
-  // Instant adjacent snap-catch handoff when directly touching/facing an empty-handed partner
-  if (partner && !partner.held && Math.hypot(partner.x - chef.x, partner.y - chef.y) < 72) {
-    chef.held = null;
-    partner.held = item;
-    chef.scaleX = 1.14; chef.scaleY = 0.88;
-    partner.scaleX = 0.84; partner.scaleY = 1.18; partner.hopVy = -96;
-    sfx.playCatch();
-    vibrate(10);
-    spawnParticles(partner.x, partner.y - 8, '#99f6e4', 8, 95, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
-    addPopup(partner.x, partner.y - 26, 'CATCH!', '#2ec4b6', 1.1);
-    return;
-  }
-
   chef.held = null;
   chef.scaleX = 1.2; chef.scaleY = 0.82; chef.hopVy = -70;
   sfx.playPop();
   vibrate(10);
-  const tossAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
+
+  const tossAng = (rawLaunch && Number.isFinite(rawLaunch.fa))
+    ? rawLaunch.fa
+    : (Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX));
   const tossFx = Math.cos(tossAng);
   const tossFy = Math.sin(tossAng);
-  spawnParticles(chef.x + tossFx * 12, chef.y - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
+  const ox = (rawLaunch && Number.isFinite(rawLaunch.x)) ? rawLaunch.x : chef.x;
+  const oy = (rawLaunch && Number.isFinite(rawLaunch.y)) ? rawLaunch.y : chef.y;
+  const vx = (rawLaunch && Number.isFinite(rawLaunch.vx)) ? rawLaunch.vx : tossFx * 370;
+  const vy = (rawLaunch && Number.isFinite(rawLaunch.vy)) ? rawLaunch.vy : tossFy * 370;
+  const vz = (rawLaunch && Number.isFinite(rawLaunch.vz)) ? rawLaunch.vz : 225;
 
-  // Guaranteed homing arc when green reticle is locked onto partner/roomba/raccoon/valid station
-  if (preview && preview.kind === 'good') {
-    setChefFacingAngle(chef, Math.atan2(preview.y - chef.y, preview.x - chef.x));
-    const dist = Math.hypot(preview.x - chef.x, preview.y - chef.y);
-    const duration = Math.max(0.24, Math.min(0.56, dist / 460));
-    const peakZ = Math.max(26, Math.min(54, dist * 0.22));
-    game.tossedItems.push({
-      id: nextTossId++,
-      item,
-      x: chef.x, y: chef.y,
-      vx: 0, vy: 0,
-      z: 14, vz: 0,
-      angle: 0,
-      spinVel: (preview.x >= chef.x ? 1 : -1) * 11,
-      ownerIdx: chef.idx,
-      homing: {
-        mode: preview.mode,
-        startX: chef.x,
-        startY: chef.y,
-        targetX: preview.x,
-        targetY: preview.y,
-        targetChefIdx: preview.targetChefIdx !== undefined ? preview.targetChefIdx : null,
-        targetStationId: preview.station ? preview.station.id : null,
-        windBow: weather.mode === 'WIND_GUST' ? weather.windDir * 16 : 0,
-        peakZ,
-        duration,
-        elapsed: 0
-      }
-    });
-    return;
-  }
+  spawnParticles(ox + tossFx * 12, oy - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
 
-  // Free wind-drifted parabolic toss along continuous 360° facingAngle
+  // Pure manual free-aim parabolic toss along the chef's actual heading (no homing, no snap, no lock)
   game.tossedItems.push({
     id: nextTossId++,
     item,
-    x: chef.x, y: chef.y,
-    vx: tossFx * 370,
-    vy: tossFy * 370,
-    z: 14, vz: 225,
+    x: ox, y: oy,
+    vx, vy,
+    z: 14, vz,
     angle: 0,
-    spinVel: (tossFx >= 0 ? 1 : -1) * 10.5,
+    spinVel: (vx >= 0 ? 1 : -1) * 10.5,
     ownerIdx: chef.idx
   });
-}
-
-function performTossToTarget(chef, wx, wy) {
-  if (!chef || !chef.held) return false;
-  const meta = ITEM_META[chef.held];
-  if (!meta || !meta.raw) {
-    chef.scaleX = 1.08; chef.scaleY = 0.93;
-    addPopup(chef.x, chef.y - 24, 'RAW ONLY!', '#f06565', 0.9);
-    return false;
-  }
-
-  const item = chef.held;
-  const partner = game.chefs[chef.idx === 0 ? 1 : 0];
-  let mode = null;
-  let targetX = wx;
-  let targetY = wy;
-  let targetChefIdx = null;
-  let targetStationId = null;
-
-  // 1) Tapped directly on partner chef (empty hands preferred)
-  if (partner && Math.hypot(wx - partner.x, wy - partner.y) <= 44) {
-    if (!partner.held) {
-      if (Math.hypot(partner.x - chef.x, partner.y - chef.y) < 72) {
-        chef.held = null;
-        partner.held = item;
-        setChefFacingAngle(chef, Math.atan2(partner.y - chef.y, partner.x - chef.x));
-        chef.scaleX = 1.14; chef.scaleY = 0.88;
-        partner.scaleX = 0.84; partner.scaleY = 1.18; partner.hopVy = -96;
-        sfx.playCatch();
-        vibrate(10);
-        spawnParticles(partner.x, partner.y - 8, '#99f6e4', 8, 95, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
-        addPopup(partner.x, partner.y - 26, 'CATCH!', '#2ec4b6', 1.1);
-        return true;
-      }
-      mode = 'catch';
-      targetX = partner.x;
-      targetY = partner.y;
-      targetChefIdx = partner.idx;
-    }
-  }
-
-  // 2) Tapped on active raccoon thief
-  if (!mode && raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(wx - raccoon.x, wy - raccoon.y) <= 44) {
-    mode = 'raccoon';
-    targetX = raccoon.x;
-    targetY = raccoon.y;
-  }
-
-  // 3) Tapped on empty Helper Roomba
-  if (!mode && !roomba.item && Math.hypot(wx - roomba.x, wy - roomba.y) <= 42) {
-    mode = 'roomba';
-    targetX = roomba.x;
-    targetY = roomba.y;
-  }
-
-  // 4) Tapped on a valid station (grill, steam, chop, counter, or combinable plate)
-  if (!mode) {
-    let best = null;
-    for (const s of game.stations) {
-      if (wx >= s.x - 10 && wx <= s.x + TILE + 10 && wy >= s.y - 10 && wy <= s.y + TILE + 10) {
-        best = s;
-        break;
-      }
-    }
-    if (best) {
-      const land = getStationLandingFor(item, best);
-      if (land) {
-        mode = 'station';
-        targetX = best.x + TILE / 2;
-        targetY = best.y + TILE / 2;
-        targetStationId = best.id;
-      }
-    }
-  }
-
-  if (!mode) return false;
-
-  const dx = targetX - chef.x;
-  const dy = targetY - chef.y;
-  const dist = Math.hypot(dx, dy) || 1;
-  setChefFacingAngle(chef, Math.atan2(dy, dx));
-  chef.held = null;
-  chef.scaleX = 1.2; chef.scaleY = 0.82; chef.hopVy = -70;
-  sfx.playPop();
-  vibrate(10);
-  spawnParticles(chef.x + chef.facingX * 12, chef.y - 4, '#fff9f0', 5, 85, 3.6, { kind: 'puff', drag: 3.0, upBias: 12 });
-
-  const duration = Math.max(0.24, Math.min(0.56, dist / 460));
-  const peakZ = Math.max(26, Math.min(54, dist * 0.22));
-  game.tossedItems.push({
-    id: nextTossId++,
-    item,
-    x: chef.x, y: chef.y,
-    vx: dx / duration, vy: dy / duration,
-    z: 14, vz: (4 * peakZ) / duration,
-    angle: 0,
-    spinVel: (targetX >= chef.x ? 1 : -1) * 11,
-    ownerIdx: chef.idx,
-    homing: {
-      mode,
-      startX: chef.x,
-      startY: chef.y,
-      targetX,
-      targetY,
-      targetChefIdx,
-      targetStationId,
-      windBow: weather.mode === 'WIND_GUST' ? weather.windDir * 16 : 0,
-      peakZ,
-      duration,
-      elapsed: 0
-    }
-  });
-  return true;
+  return { x: ox, y: oy, vx, vy, vz, fa: tossAng };
 }
 
 function isAtChoppableBoard(chef, wx, wy) {
@@ -1814,27 +1503,22 @@ function handleDoubleTapToss(wx, wy) {
   if (coopRole === 'guest') {
     const p2 = game.chefs[1];
     if (!p2 || !canTossNow(p2) || isAtChoppableBoard(p2, wx, wy)) return;
-    // Optimistic local toss execution (0ms visual/audio feedback)
+    // Optimistic pure manual toss along P2's actual facing angle (0ms visual/audio feedback)
     const seq = ++guestActionSeq;
     pendingGuestActions.set(seq, { type: 'toss', stationId: null, expiresAt: performance.now() + 450 });
-    const didTargeted = performTossToTarget(p2, wx, wy);
-    if (!didTargeted) performToss(p2);
-    if (coopMod && isCoopRemoteConnected()) {
+    const launched = performToss(p2);
+    if (launched && coopMod && isCoopRemoteConnected()) {
       const mv = getLocalMoveVector();
       lastSentP2 = { x: mv.x, y: mv.y };
       coopInputAccum = 0;
       coopMod.sendP2Input(mv.x, mv.y);
-      if (didTargeted) coopMod.sendP2TossTarget(wx, wy, seq);
-      else coopMod.sendP2Action('toss', seq);
+      coopMod.sendP2Toss({ x: launched.x, y: launched.y, fa: launched.fa }, { vx: launched.vx, vy: launched.vy, vz: launched.vz }, seq);
     }
     return;
   }
   const chef = game.chefs[coopRole === 'host' ? 0 : game.activeChefIdx];
   if (!chef || isAtChoppableBoard(chef, wx, wy)) return;
-  // Double-tap tries direct target lock first; falls back to green-reticle/facing toss
-  if (!performTossToTarget(chef, wx, wy)) {
-    performToss(chef);
-  }
+  performToss(chef);
   flushCoopSnapshot();
 }
 
@@ -2029,6 +1713,22 @@ function triggerAction(type, opts) {
 // =========================================================================
 function moveChef(chef, dx, dy, dt) {
   if (chef.workTimer > 0) chef.workTimer -= dt;
+  if ((chef.turboTimer || 0) > 0) {
+    chef.turboTimer = Math.max(0, chef.turboTimer - dt);
+    if (Math.random() < dt * 11) {
+      pushParticle({
+        x: chef.x + (Math.random() - 0.5) * 18,
+        y: chef.y + 4 + (Math.random() - 0.5) * 14,
+        vx: -chef.vx * 0.14 + (Math.random() - 0.5) * 18,
+        vy: -22 - Math.random() * 18,
+        color: Math.random() < 0.55 ? '#fb7185' : '#fde047',
+        size: 3.8 + Math.random() * 1.4,
+        life: 0.45, maxLife: 0.45,
+        kind: Math.random() < 0.55 ? 'heart' : 'sparkle',
+        gravity: 0, drag: 1.8, grow: 0, spin: 0, spinVel: 0, ambient: true
+      }, true);
+    }
+  }
   const wasDashing = chef.dashTimer > 0;
   if (chef.dashTimer > 0) chef.dashTimer -= dt;
   if (chef.dashCooldown > 0) chef.dashCooldown -= dt;
@@ -2039,7 +1739,8 @@ function moveChef(chef, dx, dy, dt) {
     chef.blinkTimer = chef.blinking ? 0.12 : 2.2 + Math.random() * 2.5;
   }
 
-  const baseSpd = chef.dashTimer > 0 ? 440 : 235;
+  const turboMult = (chef.turboTimer || 0) > 0 ? 1.22 : 1.0;
+  const baseSpd = (chef.dashTimer > 0 ? 440 : 235) * turboMult;
   const moveMag = Math.hypot(dx, dy);
   if (moveMag > 0.12) {
     const targetAngle = Math.atan2(dy, dx);
@@ -2392,6 +2093,7 @@ function update(dt) {
 
   // Grill & Milk Steamer Timers + dt-paced steam/sizzle/smoke particles
   for (const s of game.stations) {
+    if (s.chopPop > 0) s.chopPop = Math.max(0, s.chopPop - dt);
     if (s.type === 'grill' && s.item) {
       if (s.item === 'salmon_sliced') {
         s.progress += (dt * cookSpeedMult) / 5.2;
@@ -2463,104 +2165,9 @@ function update(dt) {
     }
   }
 
-  // Tossed Flying Ingredients (guaranteed homing arc when green-locked, wind curve on free toss)
+  // Tossed Flying Ingredients (pure manual free-aim parabolic flight + wind drift)
   for (let i = game.tossedItems.length - 1; i >= 0; i--) {
     const t = game.tossedItems[i];
-    if (t.homing) {
-      const h = t.homing;
-      h.elapsed += dt;
-      const u = Math.min(1, h.elapsed / h.duration);
-
-      // Track live position for moving targets
-      let tx = h.targetX;
-      let ty = h.targetY;
-      if (h.mode === 'catch' && h.targetChefIdx !== null && game.chefs[h.targetChefIdx]) {
-        tx = game.chefs[h.targetChefIdx].x;
-        ty = game.chefs[h.targetChefIdx].y;
-        h.targetX = tx; h.targetY = ty;
-      } else if (h.mode === 'roomba') {
-        tx = roomba.x; ty = roomba.y;
-        h.targetX = tx; h.targetY = ty;
-      } else if (h.mode === 'raccoon' && raccoon.active && raccoon.phase !== 'ESCAPE') {
-        tx = raccoon.x; ty = raccoon.y;
-        h.targetX = tx; h.targetY = ty;
-      } else if (h.mode === 'station' && h.targetStationId) {
-        const st = game.stations.find(s => s.id === h.targetStationId);
-        if (st) {
-          tx = st.x + TILE / 2;
-          ty = st.y + TILE / 2;
-          h.targetX = tx; h.targetY = ty;
-        }
-      }
-
-      const prevX = t.x, prevY = t.y, prevZ = t.z;
-      const bow = Math.sin(u * Math.PI) * (h.windBow || 0);
-      t.x = h.startX + (tx - h.startX) * u + bow;
-      t.y = h.startY + (ty - h.startY) * u;
-      t.z = 14 * (1 - u) + Math.sin(u * Math.PI) * h.peakZ;
-      if (dt > 0.001) {
-        t.vx = (t.x - prevX) / dt;
-        t.vy = (t.y - prevY) / dt;
-        t.vz = (t.z - prevZ) / dt;
-      }
-      t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 10) * dt;
-
-      if (u >= 1) {
-        if (h.mode === 'catch') {
-          const targetChef = h.targetChefIdx !== null ? game.chefs[h.targetChefIdx] : null;
-          if (targetChef && !targetChef.held) {
-            targetChef.held = t.item;
-            targetChef.scaleX = 0.84; targetChef.scaleY = 1.18; targetChef.hopVy = -98;
-            sfx.playCatch();
-            vibrate(10);
-            spawnParticles(targetChef.x, targetChef.y - 8, '#99f6e4', 8, 95, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
-            addPopup(targetChef.x, targetChef.y - 26, 'CATCH!', '#2ec4b6', 1.1);
-          } else {
-            const land = resolveStationLanding(t.item, t.x, t.y);
-            if (land) applyStationLanding(land, t.item);
-            else dropItemToFloor(t.item, t.x, t.y, 130);
-          }
-        } else if (h.mode === 'roomba') {
-          if (!roomba.item) {
-            roomba.item = t.item;
-            roomba.ferryTargetIdx = t.ownerIdx === 0 ? 1 : 0;
-            roomba.mode = 'FERRY_CHEF';
-            roomba.ledBlink = 0.35;
-            sfx.playRoombaChirp();
-            vibrate(12);
-            spawnParticles(roomba.x, roomba.y - 6, '#fcd34d', 10, 125, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
-            addPopup(roomba.x, roomba.y - 24, 'CAUGHT!', '#38bdf8', 1.05);
-          } else {
-            const land = resolveStationLanding(t.item, t.x, t.y);
-            if (land) applyStationLanding(land, t.item);
-            else dropItemToFloor(t.item, t.x, t.y, 130);
-          }
-        } else if (h.mode === 'raccoon') {
-          if (raccoon.active && raccoon.phase !== 'ESCAPE') scareRaccoon();
-          const land = resolveStationLanding(t.item, t.x, t.y);
-          if (land) applyStationLanding(land, t.item);
-          else dropItemToFloor(t.item, t.x, t.y, 130);
-        } else if (h.mode === 'station') {
-          const st = h.targetStationId ? game.stations.find(s => s.id === h.targetStationId) : null;
-          const lockedLanding = getStationLandingFor(t.item, st);
-          const landing = lockedLanding || resolveStationLanding(t.item, t.x, t.y);
-          if (landing) {
-            applyStationLanding(landing, t.item);
-            spawnParticles(landing.station.x + TILE / 2, landing.station.y + TILE / 2, landing.kind === 'good' ? '#4ade80' : '#fff9f0', 7, 85, 3.6, { kind: 'puff', drag: 3.1, grow: 2.2 });
-          } else {
-            dropItemToFloor(t.item, t.x, t.y, 135);
-            spawnParticles(t.x, t.y, '#fff9f0', 6, 80, 3.4, { kind: 'puff', drag: 3.2, grow: 2.5 });
-          }
-        } else {
-          const landing = resolveStationLanding(t.item, t.x, t.y);
-          if (landing) applyStationLanding(landing, t.item);
-          else dropItemToFloor(t.item, t.x, t.y, 135);
-        }
-        game.tossedItems.splice(i, 1);
-      }
-      continue;
-    }
-
     t.vx += weather.windX * dt;
     t.vy += weather.windY * dt;
     t.x += t.vx * dt;
@@ -2569,9 +2176,17 @@ function update(dt) {
     t.vz -= 780 * dt;
     t.angle = (t.angle || 0) + (t.spinVel !== undefined ? t.spinVel : 9.5) * dt;
 
-    // Mid-Air Cat Catch
+    // Keep free-thrown items strictly inside the rooftop walls (soft bounce off outer rim)
+    const minTX = 16, maxTX = WORLD_W - 16;
+    const minTY = FLOOR_TOP_Y - TILE + 18, maxTY = WORLD_H - 18;
+    if (t.x < minTX) { t.x = minTX; t.vx = Math.abs(t.vx) * 0.45; }
+    else if (t.x > maxTX) { t.x = maxTX; t.vx = -Math.abs(t.vx) * 0.45; }
+    if (t.y < minTY) { t.y = minTY; t.vy = Math.abs(t.vy) * 0.45; }
+    else if (t.y > maxTY) { t.y = maxTY; t.vy = -Math.abs(t.vy) * 0.45; }
+
+    // Natural physical Mid-Air Cat Catch when passing directly through empty-handed partner
     const partner = game.chefs[t.ownerIdx === 0 ? 1 : 0];
-    if (partner && !partner.held && Math.hypot(t.x - partner.x, t.y - partner.y) < 38) {
+    if (partner && !partner.held && Math.hypot(t.x - partner.x, t.y - partner.y) < 34) {
       partner.held = t.item;
       partner.scaleX = 0.84; partner.scaleY = 1.18; partner.hopVy = -98;
       sfx.playCatch();
@@ -2583,7 +2198,7 @@ function update(dt) {
     }
 
     // Scare off Alley Raccoon Thief with tossed item
-    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(t.x - raccoon.x, t.y - raccoon.y) < 42) {
+    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(t.x - raccoon.x, t.y - raccoon.y) < 40) {
       scareRaccoon();
       const land = resolveStationLanding(t.item, t.x, t.y);
       if (land) applyStationLanding(land, t.item);
@@ -2592,21 +2207,7 @@ function update(dt) {
       continue;
     }
 
-    // Helper Roomba Mid-Air Catch (preserved)
-    if (!roomba.item && Math.hypot(t.x - roomba.x, t.y - roomba.y) < 0.65 * TILE) {
-      roomba.item = t.item;
-      roomba.ferryTargetIdx = t.ownerIdx === 0 ? 1 : 0;
-      roomba.mode = 'FERRY_CHEF';
-      roomba.ledBlink = 0.35;
-      sfx.playRoombaChirp();
-      vibrate(12);
-      spawnParticles(roomba.x, roomba.y - 6, '#fcd34d', 10, 125, 4.8, { kind: 'sparkle', upBias: 22, drag: 2.4 });
-      addPopup(roomba.x, roomba.y - 24, 'CAUGHT!', '#38bdf8', 1.05);
-      game.tossedItems.splice(i, 1);
-      continue;
-    }
-
-    // Toss-to-Station Landing or safe open-floor bounce drop
+    // Toss-to-Station Landing or safe open-floor bounce drop (Roomba ignores mid-flight tosses!)
     if (t.z <= 0) {
       const landing = resolveStationLanding(t.item, t.x, t.y);
       if (landing) {
@@ -2620,7 +2221,7 @@ function update(dt) {
     }
   }
 
-  // Bouncing Safe Floor Items
+  // Bouncing Safe Floor Items (stamp ~1.0s recovery grace period once settled)
   for (const f of game.floorItems) {
     if (f.z > 0 || f.vz > 0) {
       f.z += f.vz * dt;
@@ -2632,8 +2233,11 @@ function update(dt) {
           f.bounce *= 0.5;
         } else {
           f.vz = 0;
+          if (!Number.isFinite(f.graceUntil)) f.graceUntil = game.totalTime + 1.0;
         }
       }
+    } else if (!Number.isFinite(f.graceUntil)) {
+      f.graceUntil = game.totalTime + 1.0;
     }
   }
 
@@ -2722,10 +2326,28 @@ function render() {
   drawStations();
 
   for (const sp of game.spills) {
-    ctx.fillStyle = 'rgba(20, 12, 8, 0.2)';
-    ctx.beginPath(); ctx.ellipse(sp.x + 2, sp.y + 3, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#d6b48c';
-    ctx.beginPath(); ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2); ctx.arc(sp.x + 6, sp.y + 3, 3, 0, Math.PI * 2); ctx.fill();
+    if (sp.kind === 'dust') {
+      const bob = Math.sin(game.totalTime * 3.2 + (sp.ph || 0)) * 0.9;
+      ctx.save();
+      ctx.fillStyle = 'rgba(18, 10, 22, 0.24)';
+      ctx.beginPath(); ctx.ellipse(sp.x, sp.y + 4, 8, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(sp.x - 3.5, sp.y + bob, 4.1, 0, Math.PI * 2);
+      ctx.arc(sp.x + 3.5, sp.y + 0.5 + bob, 3.6, 0, Math.PI * 2);
+      ctx.arc(sp.x, sp.y - 2.8 + bob, 4.2, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath(); ctx.arc(sp.x - 1.2, sp.y - 3.6 + bob, 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.2)';
+      ctx.beginPath(); ctx.ellipse(sp.x + 2, sp.y + 3, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d6b48c';
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, 4, 0, Math.PI * 2); ctx.arc(sp.x + 6, sp.y + 3, 3, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   // Safe dropped floor items with soft contact shadows
@@ -2736,16 +2358,6 @@ function render() {
     drawItemIcon(f.item, f.x, f.y - f.z, 20);
   }
 
-  // Dotted toss aim preview reticle when active chef holds a tossable item
-  if (game.state === 'PLAYING') {
-    const activeChef = game.chefs[game.activeChefIdx];
-    const preview = computeAimPreview(activeChef);
-    if (preview) drawAimReticle(preview);
-  }
-
-  // Soft ambient drop shadow beneath Roomba for stronger 2.5D depth
-  ctx.fillStyle = 'rgba(12, 8, 22, 0.26)';
-  ctx.beginPath(); ctx.ellipse(roomba.x + 2, roomba.y + 9, 27, 17, 0, 0, Math.PI * 2); ctx.fill();
   drawRoomba();
 
   const sortedChefs = [...game.chefs].sort((a, b) => a.y - b.y);
@@ -2837,6 +2449,18 @@ function render() {
       }
       ctx.closePath();
       ctx.fill();
+    } else if (p.kind === 'heart') {
+      ctx.globalAlpha = Math.min(1, ratio * 1.25);
+      ctx.translate(p.x, p.y);
+      const hs = p.size * (0.6 + ratio * 0.45);
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = '#1E1B18';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, hs * 0.45);
+      ctx.bezierCurveTo(-hs * 1.1, -hs * 0.2, -hs * 0.65, -hs * 1.05, 0, -hs * 0.4);
+      ctx.bezierCurveTo(hs * 0.65, -hs * 1.05, hs * 1.1, -hs * 0.2, 0, hs * 0.45);
+      ctx.fill(); ctx.stroke();
     } else if (p.kind === 'steam' || p.kind === 'smoke' || p.kind === 'puff') {
       ctx.globalAlpha = ratio * (p.kind === 'smoke' ? 0.72 : 0.62);
       ctx.fillStyle = p.color;
@@ -3059,10 +2683,10 @@ function openCoop() {
         if (typeof aq === 'number' && aq > hostLastGuestAq) hostLastGuestAq = aq;
         flushCoopSnapshot();
       },
-      onRemoteTossTarget: (tx, ty, slot, aq) => {
+      onRemoteToss: (raw, slot, aq) => {
         if (coopRole !== 'host' || game.state !== 'PLAYING') return;
         const p2 = game.chefs[1];
-        if (p2) performTossToTarget(p2, tx, ty);
+        if (p2) performToss(p2, raw);
         if (typeof aq === 'number' && aq > hostLastGuestAq) hostLastGuestAq = aq;
         flushCoopSnapshot();
       },

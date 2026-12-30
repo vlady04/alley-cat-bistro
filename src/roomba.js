@@ -1,11 +1,11 @@
 import { TILE, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, rowToY } from './levels.js';
 import { sfx, vibrate } from './audio.js';
-import { dom, game, roomba, raccoon, spawnParticles, addPopup, updateHUD } from './state.js';
+import { dom, game, roomba, raccoon, spawnParticles, pushParticle, addPopup, updateHUD } from './state.js';
 import { drawItemIcon, resolveCircleRect } from './kitchen.js';
 
 const ROOMBA_COL_R = 16.5;       // Slightly smaller physics collider (<0.5 tile) for smooth 1-tile lane clearance
-const ENTITY_BUMP_COOLDOWN = 0.9; // Per-entity cooldown (~0.8-1.0s) preventing rapid BOOP/bump spam
-const BOOP_ACT_COOLDOWN = 0.95;   // Cooldown before re-triggering manual BOOP!/TURBO!
+const ENTITY_BUMP_COOLDOWN = 1.2; // Per-chef ~1.2s cooldown preventing rapid BOOP/bump spam
+const BOOP_ACT_COOLDOWN = 1.2;    // Cooldown before re-triggering manual BOOP!/TURBO!
 const WATCHDOG_INTERVAL = 0.7;    // Check net displacement over ~0.7s
 const WATCHDOG_MIN_MOVE = 0.4 * TILE;
 const entityBumpCooldowns = new Map();
@@ -17,6 +17,7 @@ let escapeTimer = 0;
 let escapeTarget = null;
 let lastColNormX = 0;
 let lastColNormY = 0;
+let dustMoteAccum = 0;
 
 const OPEN_AISLE_WAYPOINTS = [
   { x: 2.5 * TILE, y: rowToY(2.5) },
@@ -26,6 +27,12 @@ const OPEN_AISLE_WAYPOINTS = [
   { x: 6.0 * TILE, y: rowToY(4.5) },
   { x: 9.5 * TILE, y: rowToY(4.5) }
 ];
+
+function lerpAngle(from, to, t) {
+  let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return from + diff * t;
+}
 
 function isPointClearOfStations(px, py, pad = ROOMBA_COL_R + 4) {
   if (px < TILE + pad || px > WORLD_W - TILE - pad || py < FLOOR_TOP_Y + pad || py > FLOOR_BOT_Y - pad) {
@@ -37,6 +44,20 @@ function isPointClearOfStations(px, py, pad = ROOMBA_COL_R + 4) {
     }
   }
   return true;
+}
+
+function isChefWorkingAtStation(chef) {
+  if (!chef) return false;
+  const spd = Math.hypot(chef.vx || 0, chef.vy || 0);
+  if ((chef.workTimer || 0) > 0) return true;
+  if (spd > 38) return false;
+  for (const s of game.stations) {
+    if (s.type === 'counter') continue;
+    const cx = s.x + TILE / 2;
+    const cy = s.y + TILE / 2;
+    if (Math.hypot(chef.x - cx, chef.y - cy) < 1.04 * TILE) return true;
+  }
+  return false;
 }
 
 function pickEscapeWaypoint(fromX, fromY, normX, normY) {
@@ -60,13 +81,12 @@ function pickEscapeWaypoint(fromX, fromY, normX, normY) {
 
 function separateCircleFromRectMTV(pos, r, rectX, rectY, rectW, rectH) {
   const cx = Math.max(rectX, Math.min(pos.x, rectX + rectW));
-  const cy = Math.max(rectY, Math.min(pos.y, rectY + rectH));
+  const cy = Math.max(ryOr(rectY), Math.min(pos.y, rectY + rectH));
   const dx = pos.x - cx;
   const dy = pos.y - cy;
   const dSq = dx * dx + dy * dy;
 
   if (dSq === 0) {
-    // Center is inside rect — push cleanly out along the minimum penetration axis!
     const leftPen = pos.x - rectX;
     const rightPen = rectX + rectW - pos.x;
     const topPen = pos.y - rectY;
@@ -91,11 +111,111 @@ function separateCircleFromRectMTV(pos, r, rectX, rectY, rectW, rectH) {
   return null;
 }
 
+function ryOr(v) { return v; }
+
 function canBumpEntity(key, nowSec) {
   const until = entityBumpCooldowns.get(key) || 0;
   if (nowSec < until) return false;
   entityBumpCooldowns.set(key, nowSec + ENTITY_BUMP_COOLDOWN);
   return true;
+}
+
+function grantTurboBuff(chef, isBoopPop = false) {
+  roomba.turboTimer = 5.0;
+  roomba.spinBoost = 1.0;
+  roomba.ledBlink = 0.45;
+  roomba.boopSquash = 0.36;
+  roomba.boopWave = 0.42;
+  if (chef) {
+    chef.turboTimer = Math.max(chef.turboTimer || 0, 5.0);
+  }
+  sfx.playRoombaChirp();
+  vibrate([10, 12, 16]);
+  spawnParticles(roomba.x, roomba.y - 8, '#fb7185', 10, 118, 4.0);
+  spawnParticles(roomba.x, roomba.y - 8, '#fde047', 10, 132, 4.2, { kind: 'sparkle', upBias: 22, drag: 2.5 });
+  addPopup(roomba.x, roomba.y - 26, isBoopPop ? 'BOOP! TURBO! ♥' : 'TURBO! ♥', '#fb7185', 1.08);
+}
+
+function findNearestFloorMess() {
+  const now = game.totalTime;
+  let best = null;
+  let bestD = Infinity;
+
+  // 1) Spills / crumbs / harmless decorative dust bunnies
+  for (let i = 0; i < game.spills.length; i++) {
+    const sp = game.spills[i];
+    if (!isPointClearOfStations(sp.x, sp.y, 10)) continue;
+    const d = Math.hypot(sp.x - roomba.x, sp.y - roomba.y);
+    if (d < bestD) { bestD = d; best = { kind: 'spill', idx: i, x: sp.x, y: sp.y, isDust: sp.kind === 'dust' }; }
+  }
+
+  // 2) Settled floor items ONLY after their ~1.0s recovery grace period
+  for (let i = 0; i < game.floorItems.length; i++) {
+    const f = game.floorItems[i];
+    if ((f.z || 0) > 0.5 || Math.abs(f.vz || 0) > 1) continue;
+    if (!Number.isFinite(f.graceUntil) || now < f.graceUntil) continue;
+    if (!isPointClearOfStations(f.x, f.y, 10)) continue;
+    const d = Math.hypot(f.x - roomba.x, f.y - roomba.y);
+    if (d < bestD) { bestD = d; best = { kind: 'floorItem', idx: i, x: f.x, y: f.y }; }
+  }
+  return best;
+}
+
+function computeLookaheadAvoidance(dirX, dirY) {
+  const probeDist = 36;
+  const probeR = ROOMBA_COL_R + 4;
+  const baseAng = Math.atan2(dirY, dirX);
+  const blockedCenter = !isPointClearOfStations(
+    roomba.x + Math.cos(baseAng) * probeDist,
+    roomba.y + Math.sin(baseAng) * probeDist,
+    probeR
+  );
+  if (!blockedCenter) return { x: 0, y: 0 };
+
+  // Probe left & right curves to round the 2-tile center island or walls smoothly
+  const sideStep = 0.62;
+  const leftClear = isPointClearOfStations(
+    roomba.x + Math.cos(baseAng - sideStep) * (probeDist + 4),
+    roomba.y + Math.sin(baseAng - sideStep) * (probeDist + 4),
+    probeR - 2
+  );
+  const rightClear = isPointClearOfStations(
+    roomba.x + Math.cos(baseAng + sideStep) * (probeDist + 4),
+    roomba.y + Math.sin(baseAng + sideStep) * (probeDist + 4),
+    probeR - 2
+  );
+  let turnSign = 0;
+  if (leftClear && !rightClear) turnSign = -1;
+  else if (rightClear && !leftClear) turnSign = 1;
+  else {
+    // Pick the side closer to the middle open lane
+    const midY = (FLOOR_TOP_Y + FLOOR_BOT_Y) * 0.5;
+    const perpX = -dirY, perpY = dirX;
+    turnSign = ((midY - roomba.y) * perpY >= 0) ? 1 : -1;
+    if (Math.abs(perpX) > 0.7) {
+      turnSign = ((WORLD_W * 0.5 - roomba.x) * perpX >= 0) ? 1 : -1;
+    }
+  }
+  return { x: -dirY * turnSign * 1.15, y: dirX * turnSign * 1.15 };
+}
+
+function maybeSpawnDecorativeDust(dt) {
+  if (game.state !== 'PLAYING') return;
+  if (game.spills.length >= 2 || game.floorItems.length > 0) return;
+  roomba.dustSpawnTimer = (roomba.dustSpawnTimer ?? 4.5) - dt;
+  if (roomba.dustSpawnTimer > 0) return;
+  roomba.dustSpawnTimer = 8 + Math.random() * 5;
+
+  for (let tries = 0; tries < 8; tries++) {
+    const px = (1.8 + Math.random() * 8.4) * TILE;
+    const py = rowToY(2.3 + Math.random() * 2.4);
+    if (!isPointClearOfStations(px, py, 20)) continue;
+    if (Math.hypot(px - roomba.x, py - roomba.y) < 1.8 * TILE) continue;
+    const nearChef = game.chefs.some(c => Math.hypot(px - c.x, py - c.y) < 1.0 * TILE);
+    if (nearChef) continue;
+    game.spills.push({ x: px, y: py, kind: 'dust', ph: Math.random() * Math.PI * 2 });
+    return;
+  }
 }
 
 export function resetRoomba() {
@@ -105,6 +225,8 @@ export function resetRoomba() {
   roomba.vy = 0;
   roomba.impulseX = 0;
   roomba.impulseY = 0;
+  roomba.angle = 0;
+  roomba.visualAngle = 0;
   roomba.item = null;
   roomba.mode = 'PATROL';
   roomba.patrolDir = 1;
@@ -113,6 +235,9 @@ export function resetRoomba() {
   roomba.spinBoost = 0;
   roomba.bumpCooldown = 0;
   roomba.boopSquash = 0;
+  roomba.boopWave = 0;
+  roomba.dustSpawnTimer = 5.0;
+  roomba.targetMess = null;
   entityBumpCooldowns.clear();
   boopActCooldown = 0;
   watchdogTimer = 0;
@@ -122,12 +247,12 @@ export function resetRoomba() {
   escapeTarget = null;
   lastColNormX = 0;
   lastColNormY = 0;
+  dustMoteAccum = 0;
 }
 
 export function isRoombaTargeted(chef) {
   if (!chef) return false;
-  const dist = Math.hypot(chef.x - roomba.x, chef.y - roomba.y);
-  return dist < 1.15 * TILE;
+  return Math.hypot(chef.x - roomba.x, chef.y - roomba.y) < 1.15 * TILE;
 }
 
 export function getRoombaComboResult(a, b) {
@@ -150,7 +275,7 @@ export function getRoombaActionLabel(chef) {
 export function handleRoombaAct(chef) {
   if (!isRoombaTargeted(chef)) return false;
 
-  // 3a. Combine / Plate right on the Roomba tray
+  // Combine / Plate right on the Roomba tray
   if (chef.held && roomba.item) {
     const combo = getRoombaComboResult(chef.held, roomba.item);
     if (combo) {
@@ -166,7 +291,7 @@ export function handleRoombaAct(chef) {
       return true;
     }
   }
-  // 3b. Grab item off Roomba tray
+  // Grab item off Roomba tray
   if (!chef.held && roomba.item) {
     chef.held = roomba.item;
     roomba.item = null;
@@ -177,7 +302,7 @@ export function handleRoombaAct(chef) {
     addPopup(roomba.x, roomba.y - 22, 'GRABBED!', '#38bdf8', 0.95);
     return true;
   }
-  // 3c. Place item onto Roomba tray to ferry
+  // Place item onto Roomba tray to ferry
   if (chef.held && !roomba.item) {
     roomba.item = chef.held;
     chef.held = null;
@@ -190,19 +315,12 @@ export function handleRoombaAct(chef) {
     addPopup(roomba.x, roomba.y - 22, roomba.item === 'plate_dirty' ? 'TO SINK!' : 'FERRYING!', '#fcd34d', 1.0);
     return true;
   }
-  // 3d. Boop empty Roomba for 5-second Turbo Boost (with 0.95s cooldown to prevent spam)
+  // Boop empty Roomba for 5-second Turbo Boost (~1.2s cooldown)
   if (!chef.held && !roomba.item) {
     if (boopActCooldown > 0) return true;
     boopActCooldown = BOOP_ACT_COOLDOWN;
-    roomba.turboTimer = 5.0;
-    roomba.spinBoost = 1.0;
-    roomba.ledBlink = 0.4;
-    roomba.boopSquash = 0.34;
-    sfx.playRoombaChirp();
-    vibrate([10, 12, 16]);
-    spawnParticles(roomba.x, roomba.y - 8, '#f472b6', 10, 115, 3.8);
-    spawnParticles(roomba.x, roomba.y - 8, '#fde047', 10, 130, 4.0, { kind: 'sparkle', upBias: 20, drag: 2.5 });
-    addPopup(roomba.x, roomba.y - 24, 'TURBO! ♥', '#fde047', 1.15);
+    entityBumpCooldowns.set('chef_' + chef.idx, game.totalTime + ENTITY_BUMP_COOLDOWN);
+    grantTurboBuff(chef, true);
     return true;
   }
   return false;
@@ -214,31 +332,46 @@ export function updateRoomba(dt) {
   if (roomba.bumpCooldown > 0) roomba.bumpCooldown = Math.max(0, roomba.bumpCooldown - dt);
   if (roomba.spinBoost > 0) roomba.spinBoost = Math.max(0, roomba.spinBoost - dt * 1.8);
   if (roomba.boopSquash > 0) roomba.boopSquash = Math.max(0, roomba.boopSquash - dt);
+  if (roomba.boopWave > 0) roomba.boopWave = Math.max(0, roomba.boopWave - dt);
   if (boopActCooldown > 0) boopActCooldown = Math.max(0, boopActCooldown - dt);
   if (escapeTimer > 0) {
     escapeTimer = Math.max(0, escapeTimer - dt);
     if (escapeTimer === 0) escapeTarget = null;
   }
 
+  maybeSpawnDecorativeDust(dt);
+
   const nowSec = game.totalTime;
   const isTurbo = roomba.turboTimer > 0;
   const isFever = game.feverTimer > 0;
-  roomba.spin += dt * (isTurbo ? 18 : (isFever ? 13 : 9)) + roomba.spinBoost * dt * 14;
+  const isCleaning = roomba.mode === 'CLEAN_MESS' || roomba.mode === 'FETCH_DIRTY' || roomba.mode === 'CHASE_RACCOON';
+  roomba.spin += dt * (isTurbo ? 22 : (isCleaning ? 16 : (isFever ? 14 : 10))) + roomba.spinBoost * dt * 15;
 
-  if ((isTurbo || isFever) && Math.random() < (isTurbo ? 0.35 : 0.16) && game.particles.length < 140) {
-    game.particles.push({
-      x: roomba.x + (Math.random() - 0.5) * 18,
-      y: roomba.y + (Math.random() - 0.5) * 12,
-      vx: -roomba.vx * 0.25, vy: -14,
-      color: isTurbo ? (Math.random() < 0.5 ? '#fde047' : '#38bdf8') : '#fbbf24',
-      size: 2.8, life: 0.3, maxLife: 0.3, ambient: true
-    });
+  // Occasional subtle suction dust motes / floor sheen wisps while patrolling
+  dustMoteAccum += dt;
+  if (dustMoteAccum >= (isTurbo ? 0.08 : 0.24)) {
+    dustMoteAccum = 0;
+    const backAng = (roomba.visualAngle || 0) + Math.PI;
+    pushParticle({
+      x: roomba.x + Math.cos(backAng) * 14 + (Math.random() - 0.5) * 10,
+      y: roomba.y + 8 + Math.sin(backAng) * 6,
+      vx: -roomba.vx * 0.14 + (Math.random() - 0.5) * 12,
+      vy: -8 - Math.random() * 10,
+      color: isTurbo ? (Math.random() < 0.5 ? '#fde047' : '#fb7185') : (isCleaning ? '#fde68a' : 'rgba(186, 230, 253, 0.5)'),
+      size: isTurbo ? 2.6 : 1.9,
+      life: isTurbo ? 0.34 : 0.42,
+      maxLife: isTurbo ? 0.34 : 0.42,
+      kind: isTurbo && Math.random() < 0.4 ? 'sparkle' : 'dot',
+      gravity: 0, drag: 1.8, grow: 0, spin: 0, spinVel: 0, ambient: true
+    }, true);
   }
 
   const ret = game.stations.find(s => s.type === 'plate_return');
   const sink = game.stations.find(s => s.type === 'sink');
   const racDist = raccoon.active ? Math.hypot(raccoon.x - roomba.x, raccoon.y - roomba.y) : Infinity;
   const shouldGuard = raccoon.active && raccoon.phase !== 'ESCAPE' && (isTurbo || racDist < 3.6 * TILE);
+  const messTarget = (!roomba.item && (!ret || ret.stackCount === 0)) ? findNearestFloorMess() : null;
+  roomba.targetMess = messTarget;
 
   if (shouldGuard) {
     roomba.mode = 'CHASE_RACCOON';
@@ -248,14 +381,18 @@ export function updateRoomba(dt) {
     roomba.mode = 'DELIVER_SINK';
   } else if (roomba.item && roomba.mode !== 'DELIVER_SINK') {
     roomba.mode = 'FERRY_CHEF';
-  } else if (roomba.mode !== 'PATROL' && (!ret || ret.stackCount === 0) && !roomba.item) {
+  } else if (!roomba.item && messTarget) {
+    roomba.mode = 'CLEAN_MESS';
+  } else if (roomba.mode !== 'PATROL' && (!ret || ret.stackCount === 0) && !roomba.item && !messTarget) {
     roomba.mode = 'PATROL';
   }
 
   let tx = roomba.x, ty = roomba.y;
   let waitingAtTarget = false;
-  const baseSpd = roomba.mode === 'PATROL' ? 76 : (roomba.mode === 'CHASE_RACCOON' ? 168 : 114);
-  const spd = baseSpd * (isTurbo ? 1.65 : 1.0) * (isFever ? 1.25 : 1.0);
+  const baseSpd = roomba.mode === 'PATROL' ? 76
+    : (roomba.mode === 'CHASE_RACCOON' ? 168
+    : (roomba.mode === 'CLEAN_MESS' ? 122 : 114));
+  const spd = baseSpd * (isTurbo ? 1.55 : 1.0) * (isFever ? 1.22 : 1.0);
 
   if (escapeTimer > 0 && escapeTarget) {
     tx = escapeTarget.x;
@@ -275,7 +412,7 @@ export function updateRoomba(dt) {
           drop.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, drop.x));
           drop.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, drop.y));
         }
-        game.floorItems.push({ item: raccoon.stolenItem, x: drop.x, y: drop.y, z: 14, vz: 150, bounce: 0.45 });
+        game.floorItems.push({ item: raccoon.stolenItem, x: drop.x, y: drop.y, z: 14, vz: 150, bounce: 0.45, graceUntil: null });
         raccoon.stolenItem = null;
       }
       raccoon.phase = 'ESCAPE';
@@ -328,6 +465,9 @@ export function updateRoomba(dt) {
         waitingAtTarget = true;
       }
     }
+  } else if (roomba.mode === 'CLEAN_MESS' && messTarget) {
+    tx = messTarget.x;
+    ty = messTarget.y;
   } else {
     // Lower open walkway lane well clear of the 2-tile center island
     tx = roomba.patrolDir > 0 ? 10.0 * TILE : 2.0 * TILE;
@@ -335,15 +475,51 @@ export function updateRoomba(dt) {
     if (Math.abs(roomba.x - tx) < 20) roomba.patrolDir *= -1;
   }
 
-  const dx = tx - roomba.x, dy = ty - roomba.y;
-  const dist = Math.hypot(dx, dy) || 1;
+  let steerX = tx - roomba.x;
+  let steerY = ty - roomba.y;
+  const dist = Math.hypot(steerX, steerY) || 1;
   if (!waitingAtTarget && dist > 5) {
-    roomba.vx = (dx / dist) * spd;
-    roomba.vy = (dy / dist) * spd;
-    roomba.angle = Math.atan2(dy, dx);
+    let dirX = steerX / dist;
+    let dirY = steerY / dist;
+
+    // Smooth predictive lookahead steering around walls & 2-tile center island
+    const avoid = computeLookaheadAvoidance(dirX, dirY);
+    dirX += avoid.x;
+    dirY += avoid.y;
+
+    // Station-courtesy soft avoidance around chefs actively working/stationary at stations
+    for (const c of game.chefs) {
+      if (!isChefWorkingAtStation(c)) continue;
+      const cdx = roomba.x - c.x;
+      const cdy = roomba.y - c.y;
+      const cd = Math.hypot(cdx, cdy) || 0.001;
+      const avoidR = ROOMBA_COL_R + c.radius + 26;
+      if (cd < avoidR) {
+        const w = (1 - cd / avoidR) * 1.65;
+        const nx = cdx / cd, ny = cdy / cd;
+        const sideSign = ((roomba.x - c.x) * (ty - roomba.y) - (roomba.y - c.y) * (tx - roomba.x)) >= 0 ? 1 : -1;
+        dirX += (nx * 0.8 - ny * sideSign * 0.9) * w;
+        dirY += (ny * 0.8 + nx * sideSign * 0.9) * w;
+      }
+    }
+
+    const dLen = Math.hypot(dirX, dirY) || 1;
+    const targetVx = (dirX / dLen) * spd;
+    const targetVy = (dirY / dLen) * spd;
+    const smoothRate = 1 - Math.exp(-9.5 * dt);
+    roomba.vx += (targetVx - roomba.vx) * smoothRate;
+    roomba.vy += (targetVy - roomba.vy) * smoothRate;
+    roomba.angle = Math.atan2(roomba.vy, roomba.vx);
   } else {
-    roomba.vx = 0;
-    roomba.vy = 0;
+    roomba.vx *= Math.exp(-10 * dt);
+    roomba.vy *= Math.exp(-10 * dt);
+  }
+
+  // Smooth visual heading rotation toward velocity vector
+  if (Math.hypot(roomba.vx, roomba.vy) > 10) {
+    const targetVis = Math.atan2(roomba.vy, roomba.vx);
+    if (!Number.isFinite(roomba.visualAngle)) roomba.visualAngle = targetVis;
+    roomba.visualAngle = lerpAngle(roomba.visualAngle, targetVis, 1 - Math.exp(-9 * dt));
   }
 
   // Apply movement + damped bump/dash impulse
@@ -362,7 +538,6 @@ export function updateRoomba(dt) {
         hitStationNormal = hit;
         lastColNormX = hit.nx;
         lastColNormY = hit.ny;
-        // Reflect/slide velocity cleanly along tangent so Roomba glides around island corners
         const vDot = roomba.vx * hit.nx + roomba.vy * hit.ny;
         if (vDot < 0) {
           roomba.vx -= hit.nx * vDot * 1.1;
@@ -388,7 +563,7 @@ export function updateRoomba(dt) {
     else if (roomba.y > maxY) { roomba.y = maxY; lastColNormX = 0; lastColNormY = -1; }
   }
 
-  // 2) Clean chef separation + per-entity 0.9s cooldown (gentle glide past idle chefs)
+  // 2) Clean chef separation + 1.2s per-chef BOOP!/TURBO! cooldown (never shoves station-busy chefs)
   for (const c of game.chefs) {
     const bdx = roomba.x - c.x;
     const bdy = roomba.y - c.y;
@@ -398,15 +573,16 @@ export function updateRoomba(dt) {
       const nx = bdx / bdist;
       const ny = bdy / bdist;
       const overlap = minD - bdist;
-      // Push Roomba cleanly outside chef collider along separation normal
-      roomba.x += nx * overlap * 0.85;
-      roomba.y += ny * overlap * 0.85;
-      c.x -= nx * overlap * 0.15;
-      c.y -= ny * overlap * 0.15;
+      const stationBusy = isChefWorkingAtStation(c);
+      roomba.x += nx * overlap * (stationBusy ? 1.0 : 0.9);
+      roomba.y += ny * overlap * (stationBusy ? 1.0 : 0.9);
+      if (!stationBusy) {
+        c.x -= nx * overlap * 0.1;
+        c.y -= ny * overlap * 0.1;
+      }
       lastColNormX = nx;
       lastColNormY = ny;
 
-      // Re-clamp against nearby stations immediately so a chef bump never shoves Roomba into a counter
       for (const s of game.stations) {
         separateCircleFromRectMTV(roomba, ROOMBA_COL_R, s.x, s.y, TILE, TILE);
       }
@@ -415,34 +591,25 @@ export function updateRoomba(dt) {
       if (c.dashTimer > 0) {
         roomba.impulseX = nx * 320;
         roomba.impulseY = ny * 320;
-        roomba.spinBoost = 1.0;
-        roomba.ledBlink = 0.4;
-        roomba.boopSquash = 0.28;
         if (canBumpEntity(entityKey, nowSec)) {
-          sfx.playRoombaBump();
-          vibrate(14);
-          spawnParticles(roomba.x, roomba.y + 8, 'rgba(255,249,240,0.85)', 8, 110, 3.6);
-          spawnParticles(roomba.x, roomba.y - 4, '#fde047', 6, 120, 3.4, { kind: 'sparkle', upBias: 16, drag: 2.6 });
-          addPopup(roomba.x, roomba.y - 22, 'WHEEE!', '#38bdf8', 1.0);
+          grantTurboBuff(c, true);
+          spawnParticles(roomba.x, roomba.y + 8, 'rgba(255,249,240,0.85)', 7, 105, 3.6);
         }
       } else {
-        // Gentle tangent aisle steer around idle chefs instead of pinning head-on
         const sideSign = ((roomba.x - c.x) * (ty - roomba.y) - (roomba.y - c.y) * (tx - roomba.x)) >= 0 ? 1 : -1;
-        roomba.impulseX += (-ny * sideSign * 70) + nx * 45;
-        roomba.impulseY += (nx * sideSign * 70) + ny * 45;
-        if (canBumpEntity(entityKey, nowSec)) {
-          roomba.ledBlink = 0.2;
-          sfx.playRoombaBump();
+        roomba.impulseX += (-ny * sideSign * 78) + nx * 52;
+        roomba.impulseY += (nx * sideSign * 78) + ny * 52;
+        if (!stationBusy && canBumpEntity(entityKey, nowSec)) {
+          grantTurboBuff(c, true);
         }
       }
     }
   }
 
-  // Final quick clamp inside walkable deck after chef separation
   roomba.x = Math.max(TILE + ROOMBA_COL_R + 2, Math.min(WORLD_W - TILE - ROOMBA_COL_R - 2, roomba.x));
   roomba.y = Math.max(FLOOR_TOP_Y + ROOMBA_COL_R + 2, Math.min(FLOOR_BOT_Y - ROOMBA_COL_R - 2, roomba.y));
 
-  // 3) Stuck watchdog: if net displacement stays < 0.4 tiles over ~0.7s while trying to move, reroute to open aisle
+  // 3) Stuck watchdog: reroute to nearest clear aisle waypoint if displacement < 0.4 tiles over ~0.7s
   if (waitingAtTarget) {
     watchdogTimer = 0;
     watchdogX = roomba.x;
@@ -463,14 +630,33 @@ export function updateRoomba(dt) {
     }
   }
 
-  // Sweep floor crumbs (+$5)
+  // 4) Vacuum floor spills / dust bunnies (+$5 CLEAN!)
   for (let i = game.spills.length - 1; i >= 0; i--) {
-    if (Math.hypot(roomba.x - game.spills[i].x, roomba.y - game.spills[i].y) < 30) {
+    const sp = game.spills[i];
+    if (Math.hypot(roomba.x - sp.x, roomba.y - sp.y) < 30) {
       game.score += 5;
+      roomba.ledBlink = 0.25;
       sfx.playRoombaChirp();
-      spawnParticles(game.spills[i].x, game.spills[i].y, '#fcd34d', 8, 90, 3);
-      addPopup(game.spills[i].x, game.spills[i].y - 12, 'SWEPT +$5', '#fcd34d', 0.95);
+      spawnParticles(sp.x, sp.y, sp.kind === 'dust' ? '#e2e8f0' : '#fcd34d', 8, 92, 3.2, { kind: 'sparkle', upBias: 16, drag: 2.5 });
+      addPopup(sp.x, sp.y - 12, '+$5 CLEAN!', '#fde047', 0.95);
       game.spills.splice(i, 1);
+      updateHUD();
+    }
+  }
+
+  // 5) Vacuum settled floor items ONLY after their ~1.0s manual-toss recovery grace period
+  for (let i = game.floorItems.length - 1; i >= 0; i--) {
+    const f = game.floorItems[i];
+    if ((f.z || 0) > 0.5 || Math.abs(f.vz || 0) > 1) continue;
+    if (!Number.isFinite(f.graceUntil) || nowSec < f.graceUntil) continue;
+    if (Math.hypot(roomba.x - f.x, roomba.y - f.y) < 28) {
+      game.score += 5;
+      roomba.ledBlink = 0.28;
+      roomba.boopSquash = 0.16;
+      sfx.playRoombaChirp();
+      spawnParticles(f.x, f.y - 4, '#fcd34d', 9, 98, 3.5, { kind: 'sparkle', upBias: 20, drag: 2.4 });
+      addPopup(f.x, f.y - 14, '+$5 CLEAN!', '#fde047', 0.95);
+      game.floorItems.splice(i, 1);
       updateHUD();
     }
   }
@@ -483,24 +669,42 @@ export function drawRoomba() {
   const targeted = game.state === 'PLAYING' && isRoombaTargeted(myChef);
   const promptText = targeted ? getRoombaActionLabel(myChef) : null;
   const isTurbo = roomba.turboTimer > 0;
-  const isHappy = isTurbo || (roomba.boopSquash || 0) > 0 || roomba.ledBlink > 0;
+  const isBooped = (roomba.boopSquash || 0) > 0 || isTurbo;
+  const isCleaning = roomba.mode === 'CLEAN_MESS' || roomba.mode === 'FETCH_DIRTY' || roomba.mode === 'CHASE_RACCOON' || !!roomba.item;
   const outline = '#1E1B18';
 
-  // Squash & stretch pop when booped or dash-bumped
+  const va = Number.isFinite(roomba.visualAngle) ? roomba.visualAngle : (roomba.angle || 0);
+  const dirX = Math.cos(va);
+  const dirY = Math.sin(va);
+  const isBackView = dirY < -0.28;
+
+  // Squash & stretch bounce when booped or cleaning
   const sq = roomba.boopSquash || 0;
   let sx = 1, sy = 1, liftY = 0;
   if (sq > 0) {
-    const k = sq / 0.34;
+    const k = Math.min(1, sq / 0.36);
     const wave = Math.sin(k * Math.PI * 2.5);
-    sx = 1 + wave * 0.16 * k;
-    sy = 1 - wave * 0.14 * k;
-    liftY = -Math.abs(Math.sin(k * Math.PI)) * 4;
+    sx = 1 + wave * 0.18 * k;
+    sy = 1 - wave * 0.15 * k;
+    liftY = -Math.abs(Math.sin(k * Math.PI)) * 4.5;
   }
 
   ctx.save();
   ctx.translate(roomba.x, roomba.y);
 
-  // Grounded soft ambient drop shadow (stays anchored on deck)
+  // Expanding boop ring wave
+  if ((roomba.boopWave || 0) > 0) {
+    const p = 1 - roomba.boopWave / 0.42;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 113, 133, ' + ((1 - p) * 0.85).toFixed(2) + ')';
+    ctx.lineWidth = 3.2 * (1 - p * 0.5);
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 18 + p * 36, (18 + p * 36) * 0.6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Grounded soft ambient drop shadow anchored directly beneath
   ctx.fillStyle = 'rgba(12, 8, 22, 0.36)';
   ctx.beginPath(); ctx.ellipse(0, 10, 21.5 * sx, 11.5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(12, 8, 22, 0.22)';
@@ -511,8 +715,6 @@ export function drawRoomba() {
     ctx.save();
     ctx.strokeStyle = '#fde047';
     ctx.lineWidth = 2.8;
-    ctx.shadowColor = '#fcd34d';
-    ctx.shadowBlur = 11;
     ctx.beginPath();
     ctx.ellipse(0, 7, roomba.r + 7 + Math.sin(t * 8) * 1.4, (roomba.r + 7) * 0.62, 0, 0, Math.PI * 2);
     ctx.stroke();
@@ -524,8 +726,8 @@ export function drawRoomba() {
     ctx.save();
     ctx.translate(0, 5);
     ctx.scale(1, 0.62);
-    ctx.rotate(t * (isTurbo ? 6 : 3.5));
-    ctx.strokeStyle = isTurbo ? '#38bdf8' : 'rgba(251, 191, 36, 0.72)';
+    ctx.rotate(t * (isTurbo ? 6.5 : 3.5));
+    ctx.strokeStyle = isTurbo ? '#fb7185' : 'rgba(251, 191, 36, 0.72)';
     ctx.lineWidth = isTurbo ? 3 : 2.2;
     ctx.setLineDash([8, 6]);
     ctx.beginPath(); ctx.arc(0, 0, roomba.r + 5, 0, Math.PI * 2); ctx.stroke();
@@ -540,20 +742,23 @@ export function drawRoomba() {
   ctx.translate(0, liftY);
   ctx.scale(sx, sy);
 
-  // Subtle brass spinning 3-prong side sweeper brushes
+  // Two subtle 3-spoke corner sweeper brushes peeking from front-left & front-right underside
   for (const side of [-1, 1]) {
-    const bx = Math.cos(roomba.angle + side * 0.85) * 17;
-    const by = 6 + Math.sin(roomba.angle + side * 0.85) * 9.5;
+    const ba = va + side * 0.78;
+    const bx = Math.cos(ba) * 18.2;
+    const by = 5.5 + Math.sin(ba) * 10.2;
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(roomba.spin * side);
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = isBooped ? '#fda4af' : '#fde68a';
+    ctx.lineWidth = 1.75;
     ctx.lineCap = 'round';
     for (let b = 0; b < 3; b++) {
       const a = (b * Math.PI * 2) / 3;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 7.5, Math.sin(a) * 5.2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 7.8, Math.sin(a) * 5.2); ctx.stroke();
     }
+    ctx.fillStyle = outline;
+    ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
@@ -563,8 +768,10 @@ export function drawRoomba() {
   ctx.lineWidth = 2.2;
   ctx.beginPath(); ctx.ellipse(0, 6, 19.5, 11.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // Warm cream & sage-gold retro dome body (distinct from dark floor and orange/teal chef rings!)
-  const domeGrad = ctx.createRadialGradient(-5, -3, 2, 0, 2, 20);
+  // Warm cream & sage-gold retro dome body with heading-shifted specular highlight
+  const specX = -4.5 + dirX * 3.0;
+  const specY = -3.0 + dirY * 1.6;
+  const domeGrad = ctx.createRadialGradient(specX, specY, 2, 0, 2, 20);
   domeGrad.addColorStop(0, '#fffdf7');
   domeGrad.addColorStop(0.65, '#f4e8d1');
   domeGrad.addColorStop(1, '#d7c2a3');
@@ -573,17 +780,23 @@ export function drawRoomba() {
   ctx.lineWidth = 2.2;
   ctx.beginPath(); ctx.ellipse(0, 2, 18.5, 11.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // Cute coral-rose decorative trim band around dome
-  ctx.strokeStyle = '#fb7185';
-  ctx.lineWidth = 2.1;
-  ctx.beginPath(); ctx.ellipse(0, 3.2, 16.5, 9.2, 0, 0.18, Math.PI - 0.18); ctx.stroke();
+  // Directional coral-rose front bumper trim arc following visualAngle
+  ctx.strokeStyle = isBooped ? '#f43f5e' : '#fb7185';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.ellipse(0, 3.2, 16.5, 9.2, 0, va - 0.9, va + 0.9);
+  ctx.stroke();
 
-  // Adorable upright cat ears on top rim (oriented subtly with travel direction)
-  const faceX = Math.cos(roomba.angle) * 2.2;
+  // Directional cat ears positioned naturally on the dome crest perpendicular to heading
+  const perpX = -dirY;
+  const perpY = dirX;
+  const earBackShift = isBackView ? 0.5 : -2.6;
   for (const s of [-1, 1]) {
+    const ex = perpX * s * 9.8 + dirX * earBackShift;
+    const ey = -5.2 + perpY * s * 2.6 + dirY * -1.4;
     ctx.save();
-    ctx.translate(faceX * 0.45 + s * 10.5, -5.5);
-    ctx.rotate(s * 0.22);
+    ctx.translate(ex, ey);
+    ctx.rotate(s * 0.22 + dirX * 0.14);
     ctx.fillStyle = '#f4e8d1';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 2;
@@ -593,65 +806,83 @@ export function drawRoomba() {
     ctx.lineTo(4.8, 3);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
-    // Blush-pink inner ear
-    ctx.fillStyle = '#f9a8d4';
-    ctx.beginPath();
-    ctx.moveTo(-2.3, 1.8);
-    ctx.lineTo(0, -3.2);
-    ctx.lineTo(2.3, 1.8);
-    ctx.closePath();
-    ctx.fill();
+    if (!isBackView) {
+      ctx.fillStyle = '#f9a8d4';
+      ctx.beginPath();
+      ctx.moveTo(-2.3, 1.8);
+      ctx.lineTo(0, -3.2);
+      ctx.lineTo(2.3, 1.8);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  // Dark espresso face visor band on the front edge
-  ctx.fillStyle = '#251c2e';
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.roundRect(faceX - 10.5, -0.8, 21, 7.6, 3.8); ctx.fill(); ctx.stroke();
+  // Visor & LED eyes rotate smoothly across front, side, and back headings
+  const faceX = dirX * 8.2;
+  const faceY = 1.6 + dirY * 3.1;
+  let eyeCol = '#5eead4'; // Calm cyan/mint patrol
+  if (isBooped) eyeCol = '#fda4af';
+  else if (roomba.ledBlink > 0) eyeCol = '#ffffff';
+  else if (isCleaning) eyeCol = '#fde047';
 
-  // Expressive glowing LED eyes inside the visor
-  let eyeCol = '#7dd3fc';
-  if (roomba.ledBlink > 0) eyeCol = '#ffffff';
-  else if (isTurbo) eyeCol = '#fde047';
-  else if (roomba.item || roomba.mode !== 'PATROL') eyeCol = '#fbbf24';
+  if (!isBackView) {
+    const visAlpha = Math.max(0, Math.min(1, (dirY + 0.34) / 0.36));
+    const visW = 20 * Math.max(0.55, 0.55 + Math.max(0, dirY) * 0.45);
+    ctx.save();
+    ctx.globalAlpha = visAlpha;
+    ctx.fillStyle = '#251c2e';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(faceX - visW / 2, faceY - 3.6, visW, 7.2, 3.6); ctx.fill(); ctx.stroke();
 
-  ctx.save();
-  ctx.strokeStyle = eyeCol;
-  ctx.fillStyle = eyeCol;
-  ctx.lineWidth = 1.8;
-  ctx.lineCap = 'round';
-  if (isHappy) {
-    // Happy ^ ^ eyes when booped, turbo, or flashing
-    for (const s of [-1, 1]) {
-      const ex = faceX + s * 4.8;
+    ctx.strokeStyle = eyeCol;
+    ctx.fillStyle = eyeCol;
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    const eyeSpread = visW * 0.24;
+    if (isBooped || roomba.ledBlink > 0) {
+      // Happy ^ ^ eyes when booped or flashing
+      for (const s of [-1, 1]) {
+        const ex = faceX + s * eyeSpread;
+        ctx.beginPath();
+        ctx.arc(ex, faceY + 1.4, 2.2, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+    } else {
+      // Cheerful glowing bistro-bot dot eyes
       ctx.beginPath();
-      ctx.arc(ex, 4.0, 2.3, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
+      ctx.arc(faceX - eyeSpread, faceY, 2.0, 0, Math.PI * 2);
+      ctx.arc(faceX + eyeSpread, faceY, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(faceX - eyeSpread - 0.5, faceY - 0.7, 0.7, 0, Math.PI * 2);
+      ctx.arc(faceX + eyeSpread - 0.5, faceY - 0.7, 0.7, 0, Math.PI * 2);
+      ctx.fill();
     }
-  } else {
-    // Cute round glowing bistro-bot eyes
-    ctx.beginPath();
-    ctx.arc(faceX - 4.8, 3.0, 2.1, 0, Math.PI * 2);
-    ctx.arc(faceX + 4.8, 3.0, 2.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(faceX - 5.4, 2.3, 0.75, 0, Math.PI * 2);
-    ctx.arc(faceX + 4.2, 2.3, 0.75, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
 
-  // Tiny whisker dashes flanking visor
-  ctx.strokeStyle = '#6b4c3b';
-  ctx.lineWidth = 1.15;
-  ctx.lineCap = 'round';
-  for (const s of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(faceX + s * 11.5, 2.0); ctx.lineTo(faceX + s * 14.5, 1.3);
-    ctx.moveTo(faceX + s * 11.5, 4.2); ctx.lineTo(faceX + s * 14.2, 4.7);
-    ctx.stroke();
+    // Subtle whiskers on front-facing arc
+    if (dirY > -0.05) {
+      ctx.strokeStyle = '#6b4c3b';
+      ctx.lineWidth = 1.1;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(faceX + s * (visW * 0.52), faceY - 0.8); ctx.lineTo(faceX + s * (visW * 0.68), faceY - 1.5);
+        ctx.moveTo(faceX + s * (visW * 0.52), faceY + 1.2); ctx.lineTo(faceX + s * (visW * 0.67), faceY + 1.8);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  } else {
+    // Cute rear battery vent + mini charging tail nub when heading away
+    const rx = -dirX * 4;
+    ctx.fillStyle = '#d4b896';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.roundRect(rx - 5.5, 4.2, 11, 3.6, 1.8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = eyeCol;
+    ctx.beginPath(); ctx.arc(rx, 6, 1.1, 0, Math.PI * 2); ctx.fill();
   }
 
   // Warm miniature wooden/brass serving tray recess on top center
@@ -660,22 +891,29 @@ export function drawRoomba() {
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.ellipse(0, -3.2, 9.2, 4.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // Glowing mini rooftop lantern bulb on the front-top lip (casts soft warm glow)
-  const lampCol = isTurbo ? '#fde047' : (roomba.item ? '#fb923c' : '#fef3c7');
+  // State-colored top beacon bulb: Cyan/Mint (Patrol), Gold pulse (Cleaning/Target), Pink/Coral (Booped/Turbo)
+  const beaconPulse = 0.82 + 0.18 * Math.sin(t * (isBooped ? 16 : (isCleaning ? 9 : 3.2)));
+  const beaconCol = isBooped ? '#fb7185' : (isCleaning ? '#fbbf24' : '#5eead4');
+  const beaconGlowCol = isBooped
+    ? 'rgba(251, 113, 133, 0.72)'
+    : (isCleaning ? 'rgba(251, 191, 36, 0.62)' : 'rgba(94, 234, 212, 0.45)');
+  const bx = dirX * 2.5;
+  const by = -10.5 + dirY * 1.1;
+
   ctx.save();
-  const lampGlow = ctx.createRadialGradient(faceX, -10.5, 1, faceX, -10.5, isTurbo ? 14 : 9.5);
-  lampGlow.addColorStop(0, isTurbo ? 'rgba(253, 224, 71, 0.75)' : 'rgba(255, 232, 163, 0.5)');
-  lampGlow.addColorStop(1, 'rgba(255, 232, 163, 0)');
+  const lampGlow = ctx.createRadialGradient(bx, by, 1, bx, by, (isBooped ? 15 : 10.5) * beaconPulse);
+  lampGlow.addColorStop(0, beaconGlowCol);
+  lampGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = lampGlow;
-  ctx.beginPath(); ctx.arc(faceX, -10.5, isTurbo ? 14 : 9.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(bx, by, (isBooped ? 15 : 10.5) * beaconPulse, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(faceX, -6.5); ctx.lineTo(faceX, -9.2); ctx.stroke();
-  ctx.fillStyle = lampCol;
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(faceX, -10.5, 2.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(bx, -6.5); ctx.lineTo(bx, by + 1.3); ctx.stroke();
+  ctx.fillStyle = beaconCol;
+  ctx.beginPath(); ctx.arc(bx, by, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(bx - 0.8, by - 0.8, 0.9, 0, Math.PI * 2); ctx.fill();
 
   ctx.restore();
 
@@ -688,18 +926,18 @@ export function drawRoomba() {
     ctx.save();
     ctx.font = '800 9.5px "Nunito", sans-serif';
     const tw = ctx.measureText(promptText).width + 12;
-    const bx = roomba.x - tw / 2;
-    const by = roomba.y - roomba.r - 24;
+    const px = roomba.x - tw / 2;
+    const py = roomba.y - roomba.r - 24;
     ctx.fillStyle = 'rgba(19, 17, 38, 0.92)';
     ctx.strokeStyle = '#fde047';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(bx, by, tw, 16, 6);
+    ctx.roundRect(px, py, tw, 16, 6);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#fde047';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(promptText, roomba.x, by + 8.5);
+    ctx.fillText(promptText, roomba.x, py + 8.5);
     ctx.restore();
   }
 }

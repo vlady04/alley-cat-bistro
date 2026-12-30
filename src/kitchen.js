@@ -826,39 +826,56 @@ function drawTartareTower(ctx, ox, oy, sc) {
   ctx.restore();
 }
 
-function drawSaucerIcon(ctx, ox, oy, sc, warm) {
+function drawMilkBottleIcon(ctx, ox, oy, sc, warm) {
   ctx.save();
   ctx.translate(ox, oy);
   ctx.scale(sc, sc);
-  // Outer porcelain saucer rim
-  ctx.fillStyle = '#f1f5f9';
+  // Subtle contact shadow
+  ctx.fillStyle = 'rgba(18, 10, 8, 0.25)';
+  ctx.beginPath(); ctx.ellipse(0, 10.2, 6.8, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+  // Cute white/cream glass milk bottle silhouette matching SVG icons
+  ctx.fillStyle = warm ? '#fffbeb' : '#fffdf7';
   ctx.strokeStyle = PROP_OUTLINE;
   ctx.lineWidth = 1.9;
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.ellipse(0, 2, 11.5, 7.2, 0, 0, Math.PI * 2);
+  ctx.moveTo(-3.2, -7.2);
+  ctx.lineTo(3.2, -7.2);
+  ctx.lineTo(5.6, -2.2);
+  ctx.lineTo(5.6, 7.2);
+  ctx.quadraticCurveTo(5.6, 9.6, 3.2, 9.6);
+  ctx.lineTo(-3.2, 9.6);
+  ctx.quadraticCurveTo(-5.6, 9.6, -5.6, 7.2);
+  ctx.lineTo(-5.6, -2.2);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Inner well / blue stripe
-  ctx.fillStyle = warm ? '#fffbeb' : '#dbeafe';
-  ctx.strokeStyle = warm ? '#d97706' : '#3b82f6';
+  // Label band (cool sky-blue for cold milk, warm golden-amber for steamed milk)
+  ctx.fillStyle = warm ? '#fde68a' : '#bae6fd';
+  ctx.fillRect(-5.0, 0.2, 10.0, 5.2);
+  ctx.strokeStyle = warm ? '#f59e0b' : '#0ea5e9';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-5.1, 0.2); ctx.lineTo(5.1, 0.2);
+  ctx.moveTo(-5.1, 5.4); ctx.lineTo(5.1, 5.4);
+  ctx.stroke();
+  // Bottle cap (sky-blue/teal)
+  ctx.fillStyle = warm ? '#0ea5e9' : '#38bdf8';
+  ctx.strokeStyle = PROP_OUTLINE;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.roundRect(-3.6, -10.5, 7.2, 3.5, 1.3); ctx.fill(); ctx.stroke();
+  // Crisp glass specular streak
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
   ctx.lineWidth = 1.3;
-  ctx.beginPath();
-  ctx.ellipse(0, 1.5, 8, 4.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-2.7, -1.6); ctx.lineTo(-2.7, 7.3); ctx.stroke();
   if (warm) {
-    // Cream gloss + cozy steam curls
-    ctx.fillStyle = '#ffffff';
+    const sway = Math.sin(game.totalTime * 4.5) * 1.2;
+    ctx.strokeStyle = 'rgba(254, 243, 199, 0.92)';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.ellipse(-2, 0.5, 3, 1.2, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-    const sway = Math.sin(game.totalTime * 4.5) * 1.4;
-    ctx.strokeStyle = 'rgba(255, 251, 235, 0.92)';
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-3.5, -4); ctx.quadraticCurveTo(-5 + sway, -8, -2.5, -11.5);
-    ctx.moveTo(3, -4.5); ctx.quadraticCurveTo(4.5 - sway, -8.5, 2, -12);
+    ctx.moveTo(-3.6, -11.8); ctx.quadraticCurveTo(-5 + sway, -15, -2.8, -17.5);
+    ctx.moveTo(3.4, -11.8); ctx.quadraticCurveTo(4.8 - sway, -15, 2.8, -17.5);
     ctx.stroke();
   }
   ctx.restore();
@@ -973,9 +990,9 @@ export function drawItemIcon(itemKey, cx, cy, sz, rot, scaleVal) {
   } else if (itemKey === 'tartare_ready') {
     drawTartareTower(ctx, 0, 1.5, sc * 0.95);
   } else if (itemKey === 'milk_cup') {
-    drawSaucerIcon(ctx, 0, 0.5, sc * 0.85, false);
+    drawMilkBottleIcon(ctx, 0, 0.5, sc * 0.86, false);
   } else if (itemKey === 'milk_warm') {
-    drawSaucerIcon(ctx, 0, 2, sc * 0.88, true);
+    drawMilkBottleIcon(ctx, 0, 1.0, sc * 0.88, true);
   } else if (itemKey === 'burnt') {
     ctx.fillStyle = '#27272a';
     ctx.strokeStyle = PROP_OUTLINE;
@@ -1088,207 +1105,426 @@ function drawCornerCap(ctx, col, row) {
   ctx.restore();
 }
 
+let cachedStationBaseCanvas = null;
+let cachedStationSig = '';
+
+function getStationsSignature() {
+  let sig = WORLD_W + 'x' + WORLD_H + ':';
+  for (const s of game.stations) {
+    sig += s.id + ',' + s.type + ',' + s.col + ',' + s.row + ';';
+  }
+  return sig;
+}
+
+function drawButcherBlockStatic(c, x, y, cx, cy) {
+  const bx = x + 7.5;
+  const by = y + 7.5;
+  const bw = TILE - 15;
+  const bh = TILE - 26;
+
+  // Board thickness drop shadow on counter
+  c.fillStyle = 'rgba(70, 42, 20, 0.34)';
+  c.beginPath(); c.roundRect(bx + 0.5, by + 2.8, bw, bh, 5.5); c.fill();
+
+  // Base thickness rim
+  c.fillStyle = '#9c6b3b';
+  c.strokeStyle = PROP_OUTLINE;
+  c.lineWidth = 1.9;
+  c.beginPath(); c.roundRect(bx, by, bw, bh, 5.5); c.fill(); c.stroke();
+
+  // Warm honey bamboo wood butcher-block plank face
+  const topH = bh - 2.6;
+  const boardGrad = c.createLinearGradient(bx, by, bx, by + topH);
+  boardGrad.addColorStop(0, '#f4dfb8');
+  boardGrad.addColorStop(0.55, '#e8c796');
+  boardGrad.addColorStop(1, '#dcB47e');
+  c.fillStyle = boardGrad;
+  c.beginPath(); c.roundRect(bx + 1, by + 1, bw - 2, topH - 1, 4.5); c.fill();
+
+  // Horizontal bamboo butcher-block plank strips with subtle alternating hues
+  c.save();
+  c.beginPath(); c.roundRect(bx + 1.5, by + 1.5, bw - 3, topH - 2, 4); c.clip();
+  const stripH = (topH - 2) / 5;
+  const stripCols = ['rgba(255, 244, 222, 0.28)', 'rgba(180, 120, 62, 0.14)', 'rgba(255, 236, 204, 0.18)', 'rgba(162, 102, 46, 0.15)', 'rgba(255, 241, 214, 0.24)'];
+  for (let i = 0; i < 5; i++) {
+    c.fillStyle = stripCols[i];
+    c.fillRect(bx + 1, by + 1.5 + i * stripH, bw - 2, stripH);
+    if (i > 0) {
+      c.strokeStyle = 'rgba(110, 68, 32, 0.16)';
+      c.lineWidth = 0.8;
+      c.beginPath(); c.moveTo(bx + 2, by + 1.5 + i * stripH); c.lineTo(bx + bw - 2, by + 1.5 + i * stripH); c.stroke();
+    }
+  }
+  c.restore();
+
+  // Recessed perimeter juice groove
+  c.strokeStyle = 'rgba(118, 72, 34, 0.4)';
+  c.lineWidth = 1.4;
+  c.beginPath(); c.roundRect(bx + 4.2, by + 4.0, bw - 8.4, topH - 7.8, 3); c.stroke();
+  c.strokeStyle = 'rgba(255, 249, 235, 0.45)';
+  c.lineWidth = 0.9;
+  c.beginPath(); c.roundRect(bx + 5.1, by + 4.9, bw - 10.2, topH - 9.6, 2.5); c.stroke();
+
+  // Subtle diagonal knife score marks in prep area
+  c.strokeStyle = 'rgba(105, 62, 28, 0.28)';
+  c.lineWidth = 1.0;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(cx - 14, cy - 11); c.lineTo(cx + 3, cy - 4);
+  c.moveTo(cx - 10, cy - 15); c.lineTo(cx + 6, cy - 8);
+  c.moveTo(cx - 13, cy - 6); c.lineTo(cx - 1, cy - 1);
+  c.stroke();
+
+  // Small brass thumb hole accent on top edge
+  c.fillStyle = '#7c4d25';
+  c.beginPath(); c.ellipse(bx + 9, by + 7.2, 2.1, 1.3, 0, 0, Math.PI * 2); c.fill();
+}
+
+function drawChefsKnife(ctx, cx, cy) {
+  ctx.save();
+  ctx.translate(cx + 12.5, cy - 8.5);
+  ctx.rotate(0.28);
+  // Soft blade contact shadow
+  ctx.fillStyle = 'rgba(65, 38, 18, 0.28)';
+  ctx.beginPath(); ctx.ellipse(1.2, 1.8, 3.6, 15.5, 0, 0, Math.PI * 2); ctx.fill();
+  // Tapered brushed-steel chef's blade
+  const bladeGrad = ctx.createLinearGradient(-3, -15, 3.5, 4);
+  bladeGrad.addColorStop(0, '#f8fafc');
+  bladeGrad.addColorStop(0.55, '#cbd5e1');
+  bladeGrad.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = bladeGrad;
+  ctx.strokeStyle = PROP_OUTLINE;
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-2.6, 2.2);
+  ctx.lineTo(-2.6, -9.2);
+  ctx.quadraticCurveTo(-2.2, -15.2, 1.2, -17.5);
+  ctx.quadraticCurveTo(3.6, -11.5, 3.2, 2.2);
+  ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // Specular cutting edge sheen
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath(); ctx.moveTo(-1.4, -0.5); ctx.quadraticCurveTo(-1.3, -10.5, 0.8, -14.8); ctx.stroke();
+  // Curved metal bolster
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(-2.4, 2.0, 5.2, 2.2);
+  ctx.strokeRect(-2.4, 2.0, 5.2, 2.2);
+  // Riveted espresso-wood handle
+  ctx.fillStyle = '#3b241d';
+  ctx.beginPath(); ctx.roundRect(-2.1, 4.1, 4.5, 10.2, 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.arc(0.15, 6.8, 0.9, 0, Math.PI * 2);
+  ctx.arc(0.15, 11.4, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawGrillStaticBase(c, x, y, cx, cy) {
+  const gx = x + 7;
+  const gy = y + 7;
+  const gw = TILE - 14;
+  const gh = TILE - 25;
+
+  // Brushed dark-steel beveled outer rim / frame
+  const rimGrad = c.createLinearGradient(gx, gy, gx, gy + gh);
+  rimGrad.addColorStop(0, '#71717a');
+  rimGrad.addColorStop(0.5, '#52525b');
+  rimGrad.addColorStop(1, '#3f3f46');
+  c.fillStyle = rimGrad;
+  c.strokeStyle = PROP_OUTLINE;
+  c.lineWidth = 2.0;
+  c.beginPath(); c.roundRect(gx, gy, gw, gh, 5); c.fill(); c.stroke();
+
+  // Top brushed-steel bevel highlight
+  c.strokeStyle = 'rgba(244, 244, 245, 0.35)';
+  c.lineWidth = 1.1;
+  c.beginPath(); c.moveTo(gx + 5, gy + 1.8); c.lineTo(gx + gw - 5, gy + 1.8); c.stroke();
+
+  // Subtle corner rivets on steel rim
+  c.fillStyle = '#d4d4d8';
+  c.strokeStyle = PROP_OUTLINE;
+  c.lineWidth = 0.8;
+  for (const [rx, ry] of [[gx + 3.4, gy + 3.4], [gx + gw - 3.4, gy + 3.4], [gx + 3.4, gy + gh - 3.4], [gx + gw - 3.4, gy + gh - 3.4]]) {
+    c.beginPath(); c.arc(rx, ry, 1.35, 0, Math.PI * 2); c.fill(); c.stroke();
+  }
+
+  // Recessed dark firebox basin
+  c.fillStyle = '#261411';
+  c.strokeStyle = PROP_OUTLINE;
+  c.lineWidth = 1.6;
+  c.beginPath(); c.roundRect(gx + 4.5, gy + 4.5, gw - 9, gh - 9, 3); c.fill(); c.stroke();
+
+  // Warm resting charcoal lump silhouettes inside firebox
+  const coals = [
+    [cx - 11, cy - 11, 5.5, 4.0],
+    [cx + 1, cy - 13, 6.2, 4.2],
+    [cx + 12, cy - 9, 5.2, 3.8],
+    [cx - 6, cy - 1, 6.4, 4.4],
+    [cx + 8, cy, 5.6, 4.0],
+    [cx - 14, cy + 1, 4.8, 3.4]
+  ];
+  for (let i = 0; i < coals.length; i++) {
+    const [ox, oy, rx, ry] = coals[i];
+    c.fillStyle = i % 2 === 0 ? '#451a03' : '#2e150e';
+    c.beginPath(); c.ellipse(ox, oy, rx, ry, i * 0.4, 0, Math.PI * 2); c.fill();
+  }
+}
+
+function getStaticStationBaseCanvas() {
+  const sig = getStationsSignature();
+  if (cachedStationBaseCanvas && cachedStationSig === sig) {
+    return cachedStationBaseCanvas;
+  }
+  const off = document.createElement('canvas');
+  off.width = WORLD_W;
+  off.height = WORLD_H;
+  const c = off.getContext('2d');
+
+  // Render matching 2.5D corner cabinet caps on all 4 outer corners
+  drawCornerCap(c, 0, 1);
+  drawCornerCap(c, COLS - 1, 1);
+  drawCornerCap(c, 0, ROWS - 1);
+  drawCornerCap(c, COLS - 1, ROWS - 1);
+
+  for (const s of game.stations) {
+    const x = s.x, y = s.y;
+    const cx = x + TILE / 2, cy = y + TILE / 2;
+    const isIsland = s.row > 1 && s.row < ROWS - 1 && s.col > 0 && s.col < COLS - 1;
+    c.save();
+
+    // Multi-pass grounded 2.5D drop shadow (deeper under center island counters)
+    const shOff = isIsland ? 11 : 7;
+    c.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.38)' : 'rgba(12, 8, 22, 0.28)';
+    c.beginPath(); c.roundRect(x + 3, y + shOff, TILE - 4, TILE - 3, 10); c.fill();
+    c.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.3)' : 'rgba(12, 8, 22, 0.22)';
+    c.beginPath(); c.roundRect(x + 1.5, y + shOff - 3, TILE - 3, TILE - 3, 9); c.fill();
+
+    let base = '#6f452c', skirt = '#4f2f1d', top = '#b68c67', topHi = '#d6b18f', stroke = PROP_OUTLINE;
+    let isWood = true;
+    let accentBorder = null;
+    if (s.type === 'window') { base = '#b45309'; skirt = '#78350f'; top = '#fcd34d'; topHi = '#fef3c7'; accentBorder = '#fde047'; isWood = false; }
+    else if (s.type === 'grill') { base = '#5c1f1f'; skirt = '#3b1212'; top = '#52525b'; topHi = '#71717a'; accentBorder = '#ef4444'; isWood = false; }
+    else if (s.type === 'steam') { base = '#92400e'; skirt = '#5c2809'; top = '#e09f3e'; topHi = '#f6cb78'; isWood = false; }
+    else if (s.type === 'sink') { base = '#0c4a6e'; skirt = '#082f49'; top = '#38bdf8'; topHi = '#bae6fd'; accentBorder = '#7dd3fc'; isWood = false; }
+    else if (s.type === 'chop') { base = '#6f452c'; skirt = '#4f2f1d'; top = '#b88d65'; topHi = '#d5ad86'; }
+    else if (s.type === 'trash') { base = '#1e293b'; skirt = '#0f172a'; top = '#475569'; topHi = '#64748b'; isWood = false; }
+
+    // 2.5D base cabinet & visible vertical front skirt
+    const skirtExt = isIsland ? 4 : 0;
+    c.fillStyle = base;
+    c.strokeStyle = stroke;
+    c.lineWidth = 2.2;
+    c.beginPath(); c.roundRect(x + 2, y + 2, TILE - 4, TILE - 4 + skirtExt, 8); c.fill(); c.stroke();
+
+    // Distinct vertical front lip / cabinet face on bottom edge
+    c.fillStyle = skirt;
+    c.beginPath();
+    c.roundRect(x + 3.2, y + TILE - 15, TILE - 6.4, 12 + skirtExt, [0, 0, 6.5, 6.5]);
+    c.fill();
+    if (isIsland) {
+      c.strokeStyle = 'rgba(255, 224, 178, 0.1)';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(x + 18, y + TILE - 13); c.lineTo(x + 18, y + TILE - 2 + skirtExt);
+      c.moveTo(x + TILE - 18, y + TILE - 13); c.lineTo(x + TILE - 18, y + TILE - 2 + skirtExt);
+      c.stroke();
+    }
+
+    if (accentBorder) {
+      c.strokeStyle = accentBorder;
+      c.lineWidth = 1.6;
+      c.beginPath(); c.roundRect(x + 3.5, y + 3.5, TILE - 7, TILE - 7, 7); c.stroke();
+    }
+
+    // Countertop surface with warm vertical sheen
+    const topGrad = c.createLinearGradient(x, y + 5, x, y + TILE - 16);
+    topGrad.addColorStop(0, topHi);
+    topGrad.addColorStop(0.32, top);
+    topGrad.addColorStop(1, top);
+    c.fillStyle = topGrad;
+    c.beginPath(); c.roundRect(x + 5, y + 5, TILE - 10, TILE - 21, 6); c.fill();
+
+    // Crisp top bevel highlight & lower front edge seam
+    c.strokeStyle = 'rgba(255, 250, 235, 0.42)';
+    c.lineWidth = 1.25;
+    c.beginPath();
+    c.moveTo(x + 10, y + 6.5);
+    c.lineTo(x + TILE - 10, y + 6.5);
+    c.stroke();
+
+    c.strokeStyle = PROP_OUTLINE;
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.moveTo(x + 5.5, y + TILE - 16);
+    c.lineTo(x + TILE - 5.5, y + TILE - 16);
+    c.stroke();
+
+    // Rich wood grain details
+    if (isWood) {
+      c.strokeStyle = 'rgba(66, 38, 22, 0.2)';
+      c.lineWidth = 1;
+      const seed = (s.col * 7 + s.row * 13) % 5;
+      for (let gy = 13; gy < TILE - 20; gy += 10) {
+        c.beginPath();
+        c.moveTo(x + 8, y + gy + (seed % 2));
+        c.quadraticCurveTo(cx, y + gy - 1.5 + ((seed + gy) % 3), x + TILE - 8, y + gy + 0.5);
+        c.stroke();
+      }
+    }
+
+    // Pre-rendered static CHOP butcher-block board, GRILL steel frame/firebox, and crate insets
+    if (s.type === 'chop') {
+      drawButcherBlockStatic(c, x, y, cx, cy);
+    } else if (s.type === 'grill') {
+      drawGrillStaticBase(c, x, y, cx, cy);
+    } else if (s.type === 'salmon_bin' || s.type === 'tuna_bin' || s.type === 'herb_bin' || s.type === 'milk_bin') {
+      c.fillStyle = s.type === 'milk_bin' ? '#2c4152' : '#432818';
+      c.strokeStyle = PROP_OUTLINE;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.roundRect(x + 10, y + 9, TILE - 20, TILE - 29, 5);
+      c.fill();
+      c.stroke();
+      c.strokeStyle = s.type === 'milk_bin' ? 'rgba(186, 230, 253, 0.24)' : 'rgba(255, 224, 178, 0.14)';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(x + 12, y + 17); c.lineTo(x + TILE - 12, y + 17);
+      c.moveTo(x + 12, y + 29); c.lineTo(x + TILE - 12, y + 29);
+      c.stroke();
+    }
+
+    c.restore();
+  }
+
+  cachedStationBaseCanvas = off;
+  cachedStationSig = sig;
+  return off;
+}
+
 export function drawStations() {
   const ctx = dom.ctx;
   const t = game.totalTime;
   const myChef = game.chefs[game.activeChefIdx];
   const targetS = (game.state === 'PLAYING' && myChef) ? findTargetStation(myChef) : null;
 
-  // Render matching 2.5D corner cabinet caps on all 4 outer corners
-  drawCornerCap(ctx, 0, 1);
-  drawCornerCap(ctx, COLS - 1, 1);
-  drawCornerCap(ctx, 0, ROWS - 1);
-  drawCornerCap(ctx, COLS - 1, ROWS - 1);
+  // Blit pre-rendered static corner caps, cabinets, CHOP butcher-block boards, GRILL frames & crate bases
+  ctx.drawImage(getStaticStationBaseCanvas(), 0, 0);
 
   for (const s of game.stations) {
     const x = s.x, y = s.y;
     const cx = x + TILE / 2, cy = y + TILE / 2;
     const isIsland = s.row > 1 && s.row < ROWS - 1 && s.col > 0 && s.col < COLS - 1;
+    const skirtExt = isIsland ? 4 : 0;
     ctx.save();
 
-    // Multi-pass grounded 2.5D drop shadow (deeper under center island counters)
-    const shOff = isIsland ? 11 : 7;
-    ctx.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.38)' : 'rgba(12, 8, 22, 0.28)';
-    ctx.beginPath(); ctx.roundRect(x + 3, y + shOff, TILE - 4, TILE - 3, 10); ctx.fill();
-    ctx.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.3)' : 'rgba(12, 8, 22, 0.22)';
-    ctx.beginPath(); ctx.roundRect(x + 1.5, y + shOff - 3, TILE - 3, TILE - 3, 9); ctx.fill();
-
-    let base = '#6f452c', skirt = '#4f2f1d', top = '#b68c67', topHi = '#d6b18f', stroke = PROP_OUTLINE;
-    let isWood = true;
-    let accentBorder = null;
-    if (s.type === 'window') { base = '#b45309'; skirt = '#78350f'; top = '#fcd34d'; topHi = '#fef3c7'; accentBorder = '#fde047'; isWood = false; }
-    else if (s.type === 'grill') { base = '#5c1f1f'; skirt = '#3b1212'; top = '#3f3f46'; topHi = '#52525b'; accentBorder = '#ef4444'; isWood = false; }
-    else if (s.type === 'steam') { base = '#92400e'; skirt = '#5c2809'; top = '#e09f3e'; topHi = '#f6cb78'; isWood = false; }
-    else if (s.type === 'sink') { base = '#0c4a6e'; skirt = '#082f49'; top = '#38bdf8'; topHi = '#bae6fd'; accentBorder = '#7dd3fc'; isWood = false; }
-    else if (s.type === 'chop') { base = '#6f452c'; skirt = '#4f2f1d'; top = '#e8d1b5'; topHi = '#f7e9d6'; }
-    else if (s.type === 'trash') { base = '#1e293b'; skirt = '#0f172a'; top = '#475569'; topHi = '#64748b'; isWood = false; }
-
-    // 2.5D base cabinet & visible vertical front skirt
-    const skirtExt = isIsland ? 4 : 0;
-    ctx.fillStyle = base;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.roundRect(x + 2, y + 2, TILE - 4, TILE - 4 + skirtExt, 8); ctx.fill(); ctx.stroke();
-
-    // Distinct vertical front lip / cabinet face on bottom edge
-    ctx.fillStyle = skirt;
-    ctx.beginPath();
-    ctx.roundRect(x + 3.2, y + TILE - 15, TILE - 6.4, 12 + skirtExt, [0, 0, 6.5, 6.5]);
-    ctx.fill();
-    // Subtle vertical panel groove lines for island cabinets
-    if (isIsland) {
-      ctx.strokeStyle = 'rgba(255, 224, 178, 0.1)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x + 18, y + TILE - 13); ctx.lineTo(x + 18, y + TILE - 2 + skirtExt);
-      ctx.moveTo(x + TILE - 18, y + TILE - 13); ctx.lineTo(x + TILE - 18, y + TILE - 2 + skirtExt);
-      ctx.stroke();
-    }
-
-    // Preserve active red/blue/gold functional trims clearly on grill/sink/window
-    if (accentBorder) {
-      ctx.strokeStyle = accentBorder;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.roundRect(x + 3.5, y + 3.5, TILE - 7, TILE - 7, 7); ctx.stroke();
-    }
-
-    // Countertop surface with warm vertical sheen
-    const topGrad = ctx.createLinearGradient(x, y + 5, x, y + TILE - 16);
-    topGrad.addColorStop(0, topHi);
-    topGrad.addColorStop(0.32, top);
-    topGrad.addColorStop(1, top);
-    ctx.fillStyle = topGrad;
-    ctx.beginPath(); ctx.roundRect(x + 5, y + 5, TILE - 10, TILE - 21, 6); ctx.fill();
-
-    // Crisp top bevel highlight & lower front edge seam
-    ctx.strokeStyle = 'rgba(255, 250, 235, 0.42)';
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(x + 10, y + 6.5);
-    ctx.lineTo(x + TILE - 10, y + 6.5);
-    ctx.stroke();
-
-    ctx.strokeStyle = PROP_OUTLINE;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(x + 5.5, y + TILE - 16);
-    ctx.lineTo(x + TILE - 5.5, y + TILE - 16);
-    ctx.stroke();
-
-    // Rich wood counter grain details
-    if (isWood) {
-      ctx.save();
-      ctx.strokeStyle = s.type === 'chop' ? 'rgba(120, 74, 42, 0.17)' : 'rgba(66, 38, 22, 0.2)';
-      ctx.lineWidth = 1;
-      const seed = (s.col * 7 + s.row * 13) % 5;
-      for (let gy = 13; gy < TILE - 20; gy += 10) {
-        ctx.beginPath();
-        ctx.moveTo(x + 8, y + gy + (seed % 2));
-        ctx.quadraticCurveTo(cx, y + gy - 1.5 + ((seed + gy) % 3), x + TILE - 8, y + gy + 0.5);
-        ctx.stroke();
+    // Dynamic CHOP resting chef's knife + subtle board micro-pulse on each manual tap
+    if (s.type === 'chop') {
+      if ((s.chopPop || 0) > 0) {
+        const k = Math.min(1, s.chopPop / 0.16);
+        const pop = Math.sin(k * Math.PI) * 0.055;
+        ctx.save();
+        ctx.translate(cx, cy - 5);
+        ctx.scale(1 + pop, 1 - pop * 0.65);
+        ctx.strokeStyle = 'rgba(254, 240, 138, ' + (k * 0.72).toFixed(2) + ')';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.roundRect(-24.5, -19.5, 49, 39, 5); ctx.stroke();
+        ctx.restore();
       }
-      if (s.type === 'chop') {
-        // Butcher-block edge border + knife score marks
-        ctx.strokeStyle = 'rgba(92, 58, 33, 0.28)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.roundRect(x + 9, y + 9, TILE - 18, TILE - 29, 4); ctx.stroke();
-        ctx.strokeStyle = 'rgba(92, 58, 33, 0.25)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cx - 11, cy - 11); ctx.lineTo(cx + 8, cy - 4);
-        ctx.moveTo(cx - 7, cy - 14); ctx.lineTo(cx + 11, cy - 7);
-        ctx.stroke();
-        if (!s.item) {
-          // Small resting prep knife silhouette in the corner
-          ctx.save();
-          ctx.translate(cx + 12, cy - 13);
-          ctx.rotate(0.55);
-          ctx.fillStyle = '#cbd5e1';
-          ctx.strokeStyle = PROP_OUTLINE;
-          ctx.lineWidth = 1.3;
-          ctx.beginPath(); ctx.moveTo(-2, -9); ctx.lineTo(2.5, -2); ctx.lineTo(-2, 1); ctx.closePath(); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#78350f';
-          ctx.beginPath(); ctx.roundRect(-1.8, 1, 3.6, 6, 1); ctx.fill(); ctx.stroke();
-          ctx.restore();
-        }
+      if (!s.item) {
+        drawChefsKnife(ctx, cx, cy);
       }
-      ctx.restore();
     }
 
-    // Recessed wooden crate inset for ingredient bins
-    if (s.type === 'salmon_bin' || s.type === 'tuna_bin' || s.type === 'herb_bin' || s.type === 'milk_bin') {
-      ctx.fillStyle = s.type === 'milk_bin' ? '#4a3525' : '#432818';
-      ctx.strokeStyle = PROP_OUTLINE;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(x + 10, y + 9, TILE - 20, TILE - 29, 5);
-      ctx.fill();
-      ctx.stroke();
-      // Subtle crate slat highlights
-      ctx.strokeStyle = 'rgba(255, 224, 178, 0.14)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x + 12, y + 17); ctx.lineTo(x + TILE - 12, y + 17);
-      ctx.moveTo(x + 12, y + 29); ctx.lineTo(x + TILE - 12, y + 29);
-      ctx.stroke();
-    }
-
-    // Station-specific illustrated props & animated cooking glow rings
+    // Dynamic GRILL glowing orange-amber charcoal embers, metallic grate bars & heat wisps
     if (s.type === 'grill') {
       const isCooking = s.item === 'salmon_sliced' || s.item === 'salmon_grilled';
       const isBurning = s.item === 'salmon_grilled' && s.burnProgress > 0.35;
-      // Recessed dark hearth box
-      ctx.fillStyle = '#1f1d22';
-      ctx.strokeStyle = PROP_OUTLINE;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.roundRect(x + 9, y + 9, TILE - 18, TILE - 29, 4); ctx.fill(); ctx.stroke();
 
-      // Warm ember glow bed under cast-iron grates
+      // Glowing charcoal ember bed peeking between cast-iron grates (warm & readable even idle!)
+      const flicker = Math.sin(t * (isBurning ? 18 : (isCooking ? 10 : 4.2)) + s.col * 1.7);
       const emberAlpha = isCooking
-        ? (isBurning ? 0.65 + 0.25 * Math.sin(t * 18) : 0.44 + 0.2 * Math.sin(t * 10))
-        : 0.22;
-      const emberGrad = ctx.createRadialGradient(cx, cy - 5, 3, cx, cy - 5, 23);
-      emberGrad.addColorStop(0, isBurning ? 'rgba(239, 68, 68, ' + emberAlpha + ')' : 'rgba(251, 146, 60, ' + emberAlpha + ')');
-      emberGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
-      ctx.fillStyle = emberGrad;
-      ctx.fillRect(x + 10, y + 10, TILE - 20, TILE - 31);
-
-      // Bold cast-iron grates with subtle metallic bevel
-      for (let gx = x + 15; gx <= x + TILE - 15; gx += 9.5) {
-        ctx.strokeStyle = PROP_OUTLINE;
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.moveTo(gx, y + 10); ctx.lineTo(gx, y + TILE - 21); ctx.stroke();
-        ctx.strokeStyle = '#52525b';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(gx - 0.6, y + 11); ctx.lineTo(gx - 0.6, y + TILE - 22); ctx.stroke();
+        ? (isBurning ? 0.78 + 0.18 * flicker : 0.62 + 0.18 * flicker)
+        : (0.44 + 0.1 * flicker);
+      const emberGrad = ctx.createRadialGradient(cx, cy - 5.5, 2.5, cx, cy - 5.5, 23);
+      if (isBurning) {
+        emberGrad.addColorStop(0, 'rgba(254, 202, 202, ' + emberAlpha.toFixed(2) + ')');
+        emberGrad.addColorStop(0.45, 'rgba(239, 68, 68, ' + (emberAlpha * 0.9).toFixed(2) + ')');
+        emberGrad.addColorStop(1, 'rgba(153, 27, 27, 0)');
+      } else {
+        emberGrad.addColorStop(0, 'rgba(254, 240, 138, ' + (emberAlpha * 0.92).toFixed(2) + ')');
+        emberGrad.addColorStop(0.45, 'rgba(251, 146, 60, ' + emberAlpha.toFixed(2) + ')');
+        emberGrad.addColorStop(1, 'rgba(194, 65, 12, 0)');
       }
-      // Crossbar
-      ctx.strokeStyle = '#27272a';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x + 10, cy - 5.5); ctx.lineTo(x + TILE - 10, cy - 5.5); ctx.stroke();
+      ctx.fillStyle = emberGrad;
+      ctx.fillRect(x + 11.5, y + 11.5, TILE - 23, TILE - 34);
+
+      // Extra hot glowing ember flecks peeking through grate gaps
+      const specks = [
+        [cx - 11, cy - 11, 3.0],
+        [cx + 1, cy - 12, 3.4],
+        [cx + 11, cy - 9, 2.8],
+        [cx - 6, cy - 1, 3.2],
+        [cx + 7, cy - 0.5, 2.9]
+      ];
+      for (let si = 0; si < specks.length; si++) {
+        const [sx, sy, sr] = specks[si];
+        const sp = 0.65 + 0.35 * Math.sin(t * (isCooking ? 11 : 4.5) + si * 1.9 + s.col);
+        ctx.fillStyle = isBurning
+          ? 'rgba(254, 202, 202, ' + (0.68 * sp).toFixed(2) + ')'
+          : 'rgba(253, 186, 116, ' + ((isCooking ? 0.85 : 0.62) * sp).toFixed(2) + ')';
+        ctx.beginPath(); ctx.ellipse(sx, sy, sr, sr * 0.65, 0, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Crisp cast-iron grates with bright metallic top sheen highlight
+      for (let gx = x + 15.5; gx <= x + TILE - 15.5; gx += 9.2) {
+        ctx.strokeStyle = '#18181b';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath(); ctx.moveTo(gx, y + 11.5); ctx.lineTo(gx, y + TILE - 22.5); ctx.stroke();
+        ctx.strokeStyle = '#a1a1aa';
+        ctx.lineWidth = 1.45;
+        ctx.beginPath(); ctx.moveTo(gx - 0.7, y + 12.2); ctx.lineTo(gx - 0.7, y + TILE - 23.2); ctx.stroke();
+      }
+      // Metallic crossbar support
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath(); ctx.moveTo(x + 11.5, cy - 5.5); ctx.lineTo(x + TILE - 11.5, cy - 5.5); ctx.stroke();
+      ctx.strokeStyle = '#71717a';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(x + 12, cy - 6.1); ctx.lineTo(x + TILE - 12, cy - 6.1); ctx.stroke();
+
+      // Gentle rising heat/smoke wisps (subtle idle, livelier when cooking)
+      ctx.save();
+      ctx.strokeStyle = isBurning
+        ? 'rgba(254, 202, 202, 0.68)'
+        : (isCooking ? 'rgba(254, 243, 199, 0.58)' : 'rgba(226, 232, 240, 0.34)');
+      ctx.lineWidth = isCooking ? 1.5 : 1.15;
+      ctx.lineCap = 'round';
+      const wisps = isCooking ? 3 : 2;
+      for (let wi = 0; wi < wisps; wi++) {
+        const ox = (wi - (wisps - 1) / 2) * 11;
+        const lift = ((t * (isCooking ? 1.25 : 0.65) + wi * 0.42 + s.col * 0.2) % 1) * 11;
+        const wx = cx + ox + Math.sin(t * 3.8 + wi * 1.5) * 2.1;
+        ctx.globalAlpha = (isCooking ? 0.65 : 0.36) * (1 - lift / 13);
+        ctx.beginPath();
+        ctx.moveTo(wx, cy - 11 - lift * 0.35);
+        ctx.quadraticCurveTo(wx + 2.5, cy - 16 - lift * 0.6, wx - 1.5, cy - 21 - lift * 0.8);
+        ctx.stroke();
+      }
+      ctx.restore();
 
       if (isCooking) {
         const pulse = (t * (isBurning ? 2.4 : 1.3)) % 1;
         ctx.save();
         ctx.strokeStyle = isBurning
-          ? 'rgba(239, 68, 68, ' + ((1 - pulse) * 0.78).toFixed(2) + ')'
-          : 'rgba(251, 191, 36, ' + ((1 - pulse) * 0.65).toFixed(2) + ')';
+          ? 'rgba(239, 68, 68, ' + ((1 - pulse) * 0.8).toFixed(2) + ')'
+          : 'rgba(251, 191, 36, ' + ((1 - pulse) * 0.68).toFixed(2) + ')';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.ellipse(cx, cy - 6, 11 + pulse * 14, 8.5 + pulse * 10, 0, 0, Math.PI * 2);
         ctx.stroke();
-        // Gentle rising heat shimmer waves
-        ctx.strokeStyle = isBurning ? 'rgba(254, 202, 202, 0.55)' : 'rgba(254, 243, 199, 0.45)';
-        ctx.lineWidth = 1.3;
-        ctx.lineCap = 'round';
-        for (let wi = -1; wi <= 1; wi++) {
-          const wx = cx + wi * 10;
-          const phase = t * 5 + wi * 1.4;
-          ctx.beginPath();
-          ctx.moveTo(wx + Math.sin(phase) * 2, cy - 12);
-          ctx.quadraticCurveTo(wx - Math.sin(phase) * 2.5, cy - 18, wx + Math.cos(phase) * 2, cy - 23);
-          ctx.stroke();
-        }
         ctx.restore();
       }
     } else if (s.type === 'steam') {
@@ -1312,7 +1548,6 @@ export function drawStations() {
       ctx.moveTo(cx - 10, cy - 11.5); ctx.lineTo(cx + 10, cy - 11.5);
       ctx.moveTo(cx - 10, cy - 2.5); ctx.lineTo(cx + 10, cy - 2.5);
       ctx.stroke();
-      // Small arched lid handle when empty
       if (!s.item) {
         ctx.strokeStyle = PROP_OUTLINE;
         ctx.lineWidth = 3.2;
@@ -1322,7 +1557,6 @@ export function drawStations() {
         ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.moveTo(cx - 4.5, cy - 7); ctx.lineTo(cx + 4.5, cy - 7); ctx.stroke();
       }
-      // Soft rising steam wisps (gentle idle, stronger when active)
       ctx.save();
       ctx.strokeStyle = isSteaming ? 'rgba(255, 253, 245, 0.85)' : 'rgba(255, 251, 235, 0.45)';
       ctx.lineWidth = isSteaming ? 2 : 1.4;
@@ -1346,14 +1580,12 @@ export function drawStations() {
         ctx.restore();
       }
     } else if (s.type === 'sink') {
-      // Brushed stainless basin + gooseneck chrome faucet
       ctx.fillStyle = '#cbd5e1';
       ctx.strokeStyle = PROP_OUTLINE;
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.roundRect(x + 9, y + 10, TILE - 18, TILE - 30, 6); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#0ea5e9';
       ctx.beginPath(); ctx.roundRect(x + 12, y + 13, TILE - 24, TILE - 36, 4); ctx.fill();
-      // Water sheen & ripple
       const waterGrad = ctx.createLinearGradient(x + 12, y + 13, x + TILE - 12, y + TILE - 23);
       waterGrad.addColorStop(0, 'rgba(224, 242, 254, 0.5)');
       waterGrad.addColorStop(1, 'rgba(3, 105, 161, 0.3)');
@@ -1363,13 +1595,11 @@ export function drawStations() {
       ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
       ctx.lineWidth = 1.3;
       ctx.beginPath(); ctx.ellipse(cx, cy - 5, 4 + rWave * 11, 3 + rWave * 8, 0, 0, Math.PI * 2); ctx.stroke();
-      // Soap bubbles
       ctx.fillStyle = 'rgba(255,255,255,0.78)';
       ctx.beginPath();
       ctx.arc(cx - 9, cy - 5 + Math.sin(t * 5) * 1.4, 3.2, 0, Math.PI * 2);
       ctx.arc(cx + 9, cy - 9 + Math.cos(t * 6) * 1.4, 2.5, 0, Math.PI * 2);
       ctx.fill();
-      // Small gooseneck faucet anchored at top rim
       ctx.strokeStyle = PROP_OUTLINE;
       ctx.lineWidth = 4.6;
       ctx.lineCap = 'round';
@@ -1378,7 +1608,6 @@ export function drawStations() {
       ctx.lineWidth = 2.1;
       ctx.beginPath(); ctx.moveTo(cx, y + 7); ctx.quadraticCurveTo(cx, y + 16, cx + 6, y + 16); ctx.stroke();
     } else if (s.type === 'trash') {
-      // Dark lidded pedal bin with brushed-steel rim & lid handle
       ctx.fillStyle = '#0f172a';
       ctx.strokeStyle = PROP_OUTLINE;
       ctx.lineWidth = 2;
@@ -1387,12 +1616,10 @@ export function drawStations() {
       ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.roundRect(x + 15, y + 12, TILE - 30, TILE - 35, 5); ctx.fill(); ctx.stroke();
-      // Lid center seam + top handle bar
       ctx.fillStyle = '#64748b';
       ctx.strokeStyle = PROP_OUTLINE;
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.roundRect(cx - 7, cy - 8, 14, 4.5, 2); ctx.fill(); ctx.stroke();
-      // Little front foot pedal lip
       ctx.fillStyle = '#94a3b8';
       ctx.fillRect(cx - 6, y + TILE - 20, 12, 3);
     } else if (s.type === 'window') {
@@ -1404,17 +1631,14 @@ export function drawStations() {
       ctx.fillStyle = winGlow;
       ctx.beginPath(); ctx.arc(cx, cy - 6, 26, 0, Math.PI * 2); ctx.fill();
 
-      // Service bell base + dome
       ctx.fillStyle = '#451a03';
       ctx.strokeStyle = PROP_OUTLINE;
       ctx.lineWidth = 1.8;
       ctx.beginPath(); ctx.ellipse(cx, cy - 4, 11, 4.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#f59e0b';
       ctx.beginPath(); ctx.arc(cx, cy - 5 - bounceY, 9.2, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Top plunger knob
       ctx.fillStyle = '#fef3c7';
       ctx.beginPath(); ctx.roundRect(cx - 2.4, cy - 16.5 - bounceY, 4.8, 3.2, 1.2); ctx.fill(); ctx.stroke();
-      // Crisp shine highlight
       ctx.fillStyle = '#fffbeb';
       ctx.beginPath(); ctx.ellipse(cx - 3.2, cy - 9.5 - bounceY, 2.2, 1.3, -0.5, 0, Math.PI * 2); ctx.fill();
     }
@@ -1434,12 +1658,10 @@ export function drawStations() {
       drawItemIcon('herb', cx, cy - 6, 21);
       drawPillLabel(ctx, 'HERBS', cx, pillY);
     } else if (s.type === 'milk_bin') {
-      // Stacked little saucer/cup warming mat
-      drawItemIcon('milk_cup', cx, cy - 4, 19);
-      drawItemIcon('milk_cup', cx, cy - 8.5, 19);
-      drawPillLabel(ctx, 'SAUCER', cx, pillY);
+      drawMilkBottleIcon(ctx, cx, cy - 5.5, 1.0, false);
+      drawPillLabel(ctx, 'MILK', cx, pillY, 'rgba(12, 74, 110, 0.92)', '#e0f2fe', 'rgba(56, 189, 248, 0.45)');
     } else if (s.type === 'grill') {
-      drawPillLabel(ctx, 'GRILL', cx, pillY, 'rgba(38, 12, 12, 0.9)', '#fecaca', 'rgba(239, 68, 68, 0.4)');
+      drawPillLabel(ctx, 'GRILL', cx, pillY, 'rgba(38, 12, 12, 0.9)', '#fecaca', 'rgba(239, 68, 68, 0.45)');
     } else if (s.type === 'steam') {
       drawPillLabel(ctx, 'STEAMER', cx, pillY, 'rgba(42, 22, 8, 0.9)', '#fef3c7', 'rgba(251, 191, 36, 0.35)');
     } else if (s.type === 'chop') {
@@ -1650,72 +1872,6 @@ export function drawStringLights(visLeft = 0, visRight = WORLD_W) {
       ctx.fillStyle = '#fffbeb';
       ctx.beginPath(); ctx.arc(bx, by + 3.2, 2.4, 0, Math.PI * 2); ctx.fill();
     }
-  }
-  ctx.restore();
-}
-
-// =========================================================================
-// TOSS AIM PREVIEW RETICLE
-// =========================================================================
-export function drawAimReticle(preview) {
-  if (!preview || !preview.points || preview.points.length < 2) return;
-  const ctx = dom.ctx;
-  const isGood = preview.kind === 'good';
-  const strokeCol = isGood ? '#4ade80' : 'rgba(255, 249, 240, 0.72)';
-  const fillCol = isGood ? 'rgba(74, 222, 128, 0.18)' : 'rgba(255, 249, 240, 0.1)';
-  const pulse = 0.85 + 0.15 * Math.sin(game.totalTime * 10);
-
-  ctx.save();
-  // Subtle dotted flight trajectory
-  ctx.fillStyle = strokeCol;
-  for (let i = 1; i < preview.points.length; i++) {
-    const pt = preview.points[i];
-    ctx.globalAlpha = 0.35 + 0.45 * (i / preview.points.length);
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y - pt.z * 0.65, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = pulse;
-
-  if (preview.mode === 'catch' || preview.mode === 'raccoon' || preview.mode === 'roomba') {
-    const r = (preview.mode === 'catch' ? 24 : 22) * (0.94 + 0.08 * Math.sin(game.totalTime * 8));
-    ctx.fillStyle = fillCol;
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.6;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.arc(preview.x, preview.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.font = '800 9.5px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#4ade80';
-    const label = preview.mode === 'catch' ? 'CATCH!' : (preview.mode === 'roomba' ? 'ROOMBA!' : 'BONK!');
-    ctx.fillText(label, preview.x, preview.y - r - 6);
-  } else if (preview.station) {
-    const s = preview.station;
-    ctx.fillStyle = fillCol;
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.6;
-    ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    ctx.roundRect(s.x + 4, s.y + 4, TILE - 8, TILE - 8, 8);
-    ctx.fill(); ctx.stroke();
-    ctx.setLineDash([]);
-    if (isGood && preview.label) {
-      ctx.font = '800 9.5px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#4ade80';
-      ctx.fillText(preview.label, s.x + TILE / 2, s.y - 3);
-    }
-  } else {
-    // Open floor landing reticle
-    ctx.fillStyle = fillCol;
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.ellipse(preview.x, preview.y + 4, 18, 10, 0, 0, Math.PI * 2);
-    ctx.fill(); ctx.stroke();
-    ctx.setLineDash([]);
   }
   ctx.restore();
 }

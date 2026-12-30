@@ -30,7 +30,7 @@ export const ITEM_META = {
   herb:           { name: 'Fresh Herb',     icon: '🌿', raw: true },
   tartare_ready:  { name: 'Tuna Tartare',   icon: '🥗', raw: false },
   burnt:          { name: 'Burnt Food',     icon: '💨', raw: false },
-  milk_cup:       { name: 'Empty Saucer',   icon: '🥣', raw: true },
+  milk_cup:       { name: 'Milk',           icon: '🥛', raw: true },
   milk_warm:      { name: 'Warm Milk',      icon: '🥛', raw: false },
   plate_clean:    { name: 'Clean Plate',    icon: '🍽️', raw: false },
   plate_dirty:    { name: 'Dirty Plate',    icon: '🥘', raw: false },
@@ -43,7 +43,7 @@ export const ITEM_META = {
 export const RECIPES = {
   salmon:  { name: 'Salmon',  icon: '🍣', dish: 'plate_salmon',  sub: 'Chop→Grill→Plate', price: 35, patience: 50 },
   tartare: { name: 'Tartare', icon: '🥗', dish: 'plate_tartare', sub: 'Chop+Herb→Plate',  price: 40, patience: 54 },
-  milk:    { name: 'Milk',    icon: '🥛', dish: 'milk_warm',     sub: 'Saucer→Steamer',   price: 25, patience: 40 }
+  milk:    { name: 'Milk',    icon: '🥛', dish: 'milk_warm',     sub: 'Milk→Steamer',     price: 25, patience: 40 }
 };
 
 // Symmetrical 12x6 Level 4 layout: twin split prep islands, 3 grills, 2 steamers, 2 pass windows
