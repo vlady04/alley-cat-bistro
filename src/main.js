@@ -17,14 +17,14 @@ import {
 } from './input.js';
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
-  invalidateKitchenCaches, getCartOffsetX, getShiftElapsed,
+  invalidateKitchenCaches, getCartOffsetX, getBargeOffsetY, getTruckGapState, getLazyAngle, getShiftElapsed,
   drawTwilightSkyAndPatrons, drawTerraceWings, drawWoodDeck, drawItemIcon,
   drawStations, drawChopPrompts, drawStringLights,
   drawWeatherEffects, drawWeatherIndicator, drawRaccoon
 } from './kitchen.js';
 import { getMiniChibiSVG, createChef, drawChef } from './cats.js';
 import {
-  resetRoomba, isRoombaTargeted, getRoombaActionLabel,
+  isRoombaActive, resetRoomba, isRoombaTargeted, getRoombaActionLabel,
   handleRoombaAct, updateRoomba, drawRoomba
 } from './roomba.js';
 
@@ -451,11 +451,41 @@ function startService(lvlIdx, opts) {
   }
   resetRoomba();
 
-  // Seed subtle starter puddles on Shift 2 (Rainy Alley Courtyard) so the gimmick is immediately readable
+  // Reset per-shift gimmick states cleanly
   game.puddleSpawnTimer = 6.0;
-  if (game.level.gimmick && game.level.gimmick.type === 'puddles') {
-    game.spills.push({ x: 3.2 * TILE, y: rowToY(3.45), kind: 'puddle', ph: 0.4 });
-    game.spills.push({ x: 8.15 * TILE, y: rowToY(2.55), kind: 'puddle', ph: 2.1 });
+  game.nappingCatStationId = null;
+  game.nappingCatTimer = 0;
+  game.nappingCatTwitch = false;
+  game.boats = [];
+  game.brakeTimer = 0;
+  game.brakeWarn = false;
+  game.lastBrakeCycle = -1;
+  game.truckGapPx = 0;
+  game.truckWarn = false;
+  game.lastTruckWarn = false;
+
+  const gInit = game.level.gimmick || { type: 'none' };
+  if (gInit.type === 'napping_cat' && Array.isArray(gInit.spots) && gInit.spots.length > 0) {
+    game.nappingCatStationId = gInit.spots[0];
+    game.nappingCatTimer = gInit.interval || 15.5;
+  } else if (gInit.type === 'puddles') {
+    game.spills.push({ x: 3.2 * TILE, y: rowToY(3.45), kind: 'puddle', ph: 0.4, life: 19 });
+    game.spills.push({ x: 8.15 * TILE, y: rowToY(2.55), kind: 'puddle', ph: 2.1, life: 22 });
+  } else if (gInit.type === 'bubbles') {
+    game.spills.push({ x: 3.2 * TILE, y: rowToY(3.2), kind: 'bubble', ph: 0.3 });
+    game.spills.push({ x: 8.8 * TILE, y: rowToY(3.1), kind: 'bubble', ph: 1.8 });
+    game.spills.push({ x: 6.0 * TILE, y: rowToY(4.45), kind: 'bubble', ph: 3.2 });
+  } else if (gInit.type === 'ice_patches') {
+    game.spills.push({ x: 3.1 * TILE, y: rowToY(3.0), kind: 'ice', ph: 0.1 });
+    game.spills.push({ x: 8.9 * TILE, y: rowToY(3.0), kind: 'ice', ph: 1.2 });
+    game.spills.push({ x: 6.0 * TILE, y: rowToY(4.35), kind: 'ice', ph: 2.4 });
+  } else if (gInit.type === 'boats') {
+    const items = gInit.items || ['salmon_raw', 'tuna_raw', 'herb'];
+    const spacing = gInit.spacing || 92;
+    const total = Math.ceil((WORLD_H - SKY_H + 160) / spacing);
+    for (let i = 0; i < total; i++) {
+      game.boats.push({ x: TILE * 0.5, y: SKY_H + i * spacing, item: items[i % items.length] });
+    }
   }
 
   const sp = game.level.chefSpawns || [{ x: 2.5, y: 4.5 }, { x: 9.5, y: 4.5 }];
@@ -594,7 +624,7 @@ function buildCoopSnapshot() {
       r1(it.spinVel !== undefined ? it.spinVel : 10)
     ]),
     fi: game.floorItems.map(f => [f.item, r1(f.x), r1(f.y), r1(f.z)]),
-    sp: game.spills.map(sp => [r1(sp.x), r1(sp.y), sp.kind === 'puddle' ? 2 : (sp.kind === 'dust' ? 1 : 0)]),
+    sp: game.spills.map(sp => [r1(sp.x), r1(sp.y), sp.kind === 'pawprint' ? 5 : (sp.kind === 'ice' ? 4 : (sp.kind === 'bubble' ? 3 : (sp.kind === 'puddle' ? 2 : (sp.kind === 'dust' ? 1 : 0))))]),
     pv: patrons.map(p => p.variant),
     bn: game.bannerTimer > 0 ? [game.bannerIconKey || 'sparkle', dom.eventText.textContent] : null
   };
@@ -839,7 +869,8 @@ function applyCoopSnapshot(snap) {
   game.floorItems = (snap.fi || []).map(f => ({
     item: f[0], x: f[1], y: f[2], z: f[3], vz: 0, bounce: 0
   }));
-  game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1], kind: pt[2] === 2 ? 'puddle' : (pt[2] === 1 ? 'dust' : 'crumb') }));
+  const SPILL_KINDS = ['crumb', 'dust', 'puddle', 'bubble', 'ice', 'pawprint'];
+  game.spills = (snap.sp || []).map(pt => ({ x: pt[0], y: pt[1], kind: SPILL_KINDS[pt[2]] || 'crumb' }));
   if (snap.pv) {
     snap.pv.forEach((v, i) => { if (patrons[i] && v) patrons[i].variant = v; });
   }
@@ -1256,8 +1287,31 @@ function performAct(chef) {
     }
   }
 
+  // 3.6. Grab raw ingredient from passing floating boat (Shift 4: Sakura Pondside Tea Deck)
+  if (!chef.held && Array.isArray(game.boats) && game.boats.length > 0 && chef.x < TILE * 2.15) {
+    let bestBoat = null, bestBD = 88;
+    for (const b of game.boats) {
+      const d = Math.hypot(chef.x - b.x, chef.y - b.y);
+      if (d < bestBD) { bestBD = d; bestBoat = b; }
+    }
+    if (bestBoat) {
+      chef.held = bestBoat.item;
+      chef.scaleX = 0.88; chef.scaleY = 1.16; chef.hopVy = -82;
+      sfx.playPop();
+      spawnParticles(bestBoat.x + 12, bestBoat.y, '#fbcfe8', 5, 70, 3.0);
+      return;
+    }
+  }
+
   const s = findTargetStation(chef);
   if (!s) return;
+
+  // Block Shift 2 counter currently occupied by the chubby napping tabby
+  if (game.nappingCatStationId && game.nappingCatStationId === s.id) {
+    addPopup(s.x + TILE / 2, s.y + 8, 'ZZZ! NAPPING', '#fef08a', 0.92);
+    sfx.playMeow();
+    return;
+  }
 
   // 4. Serving Pass
   if (s.type === 'window') {
@@ -1812,15 +1866,18 @@ function moveChef(chef, dx, dy, dt) {
 
   const dashAng = Number.isFinite(chef.facingAngle) ? chef.facingAngle : Math.atan2(chef.facingY, chef.facingX);
   if ((chef.puddleTimer || 0) > 0) chef.puddleTimer = Math.max(0, chef.puddleTimer - dt);
-  if (game.level && game.level.gimmick && game.level.gimmick.type === 'puddles') {
-    for (const sp of game.spills) {
-      if (sp.kind === 'puddle' && Math.hypot(chef.x - sp.x, chef.y + 12 - sp.y) < 28) {
-        if ((chef.puddleTimer || 0) <= 0.05 && Math.hypot(chef.vx, chef.vy) > 40) {
-          spawnParticles(chef.x, chef.y + 15, '#7dd3fc', 4, 72, 2.5, { kind: 'dot', upBias: 20, drag: 2.0 });
-        }
-        chef.puddleTimer = 0.42;
-        break;
+  chef.slickKind = null;
+  for (const sp of game.spills) {
+    if (sp.kind !== 'puddle' && sp.kind !== 'bubble' && sp.kind !== 'ice' && sp.kind !== 'pawprint') continue;
+    const hitR = sp.kind === 'ice' ? 42 : (sp.kind === 'bubble' ? 32 : (sp.kind === 'pawprint' ? 20 : 28));
+    if (Math.hypot(chef.x - sp.x, chef.y + 12 - sp.y) < hitR) {
+      if ((chef.puddleTimer || 0) <= 0.05 && Math.hypot(chef.vx, chef.vy) > 40) {
+        const sc = sp.kind === 'bubble' ? '#f9a8d4' : (sp.kind === 'ice' ? '#bae6fd' : (sp.kind === 'pawprint' ? '#78716c' : '#7dd3fc'));
+        spawnParticles(chef.x, chef.y + 15, sc, 4, 72, 2.5, { kind: 'dot', upBias: 20, drag: 2.0 });
       }
+      chef.puddleTimer = sp.kind === 'ice' ? 0.52 : (sp.kind === 'bubble' ? 0.48 : 0.38);
+      chef.slickKind = sp.kind;
+      break;
     }
   }
 
@@ -1828,22 +1885,22 @@ function moveChef(chef, dx, dy, dt) {
   const targetVy = chef.dashTimer > 0 ? Math.sin(dashAng) * baseSpd : dy * baseSpd;
   const isSlippy = (weather.mode === 'LIGHT_RAIN' || (chef.puddleTimer || 0) > 0) && chef.dashTimer <= 0;
   if (isSlippy) {
+    const sk = chef.slickKind;
+    const isStrong = sk === 'ice' || sk === 'bubble';
     const isPuddle = (chef.puddleTimer || 0) > 0;
-    const rate = moveMag > 0.12 ? (isPuddle ? 3.2 : 4.2) : (isPuddle ? 1.85 : 2.6);
+    const rate = moveMag > 0.12 ? (isStrong ? 2.5 : (isPuddle ? 3.2 : 4.2)) : (isStrong ? 1.25 : (isPuddle ? 1.85 : 2.6));
     const grip = 1 - Math.exp(-rate * dt);
-    const boost = isPuddle && moveMag > 0.12 ? 1.16 : 1.0;
+    const boost = isStrong && moveMag > 0.12 ? 1.22 : (isPuddle && moveMag > 0.12 ? 1.15 : 1.0);
     chef.vx += (targetVx * boost - chef.vx) * grip;
     chef.vy += (targetVy * boost - chef.vy) * grip;
-    // Subtle water-skid splash when sliding on wet deck or puddle
     if (Math.hypot(chef.vx, chef.vy) > (isPuddle ? 80 : 65) && (isPuddle || moveMag <= 0.12) && Math.random() < dt * (isPuddle ? 15 : 12)) {
       pushParticle({
         x: chef.x + (Math.random() - 0.5) * 12,
         y: chef.y + 15,
         vx: -chef.vx * 0.18,
         vy: -14 - Math.random() * 14,
-        color: 'rgba(186, 230, 253, 0.78)',
-        size: 2.6,
-        life: 0.24, maxLife: 0.24,
+        color: sk === 'bubble' ? 'rgba(249, 168, 212, 0.78)' : 'rgba(186, 230, 253, 0.78)',
+        size: 2.6, life: 0.24, maxLife: 0.24,
         kind: 'dot', gravity: 120, drag: 1.5, grow: 0, spin: 0, spinVel: 0, ambient: true
       }, true);
     }
@@ -1872,6 +1929,22 @@ function moveChef(chef, dx, dy, dt) {
     for (const s of game.stations) resolveCircleRect(chef, s);
     chef.x = Math.max(TILE + chef.radius, Math.min(WORLD_W - TILE - chef.radius, chef.x));
     chef.y = Math.max(FLOOR_TOP_Y + chef.radius, Math.min(FLOOR_BOT_Y - chef.radius, chef.y));
+    // Keep chefs safely on their deck edge for Shift 6 barges and Shift 10 open truck gap
+    if (gConv && gConv.type === 'barges') {
+      const chMin = gConv.channelMinCol * TILE;
+      const chMax = gConv.channelMaxCol * TILE;
+      const mid = (chMin + chMax) * 0.5;
+      if (chef.x > chMin - chef.radius && chef.x < chMax + chef.radius) {
+        chef.x = chef.x < mid ? chMin - chef.radius : chMax + chef.radius;
+      }
+    } else if (gConv && gConv.type === 'truck_gap' && (game.truckGapPx || 0) > 6) {
+      const chMin = gConv.baseMinCol * TILE - game.truckGapPx * 0.5;
+      const chMax = gConv.baseMaxCol * TILE + game.truckGapPx * 0.5;
+      const mid = WORLD_W * 0.5;
+      if (chef.x > chMin - chef.radius && chef.x < chMax + chef.radius) {
+        chef.x = chef.x < mid ? chMin - chef.radius : chMax + chef.radius;
+      }
+    }
   }
 
   // Subtle screen micro-shake & opposite squash when dashing into a counter/wall
@@ -1939,11 +2012,100 @@ function syncSlidingCart() {
   }
 }
 
+function syncDeterministicGimmick() {
+  const g = game.level && game.level.gimmick;
+  if (!g || g.type === 'none') return;
+  const elapsed = getShiftElapsed();
+
+  if (g.type === 'sliding_cart') {
+    syncSlidingCart();
+  } else if (g.type === 'barges') {
+    const offL = getBargeOffsetY('left', game.level, elapsed);
+    const offR = getBargeOffsetY('right', game.level, elapsed);
+    for (const s of game.stations) {
+      if (s.bargeSide === 'left') s.y = s.baseY + offL;
+      else if (s.bargeSide === 'right') s.y = s.baseY + offR;
+    }
+  } else if (g.type === 'truck_gap') {
+    const ts = getTruckGapState(game.level, elapsed);
+    game.truckGapPx = ts.gap;
+    game.truckWarn = ts.warn;
+    for (const s of game.stations) {
+      if (s.truckSide === 'left') s.x = s.baseX - ts.gap * 0.5;
+      else if (s.truckSide === 'right') s.x = s.baseX + ts.gap * 0.5;
+    }
+    if (ts.warn && !game.lastTruckWarn) {
+      sfx.playRoombaChirp();
+      showBanner('sparkle', 'TRUCKS SEPARATING! GET READY TO TOSS!', 1.8);
+    }
+    game.lastTruckWarn = ts.warn;
+  } else if (g.type === 'lazy_susan') {
+    const ang = getLazyAngle(game.level, elapsed);
+    const count = g.slots || 4;
+    const rad = (g.radius || 52) * 0.62;
+    const cx = g.cx * TILE;
+    const cy = rowToY(g.cy);
+    for (const s of game.stations) {
+      if (!s.isLazySlot) continue;
+      const a = ang + (s.lazySlot * Math.PI * 2) / count;
+      s.x = cx + Math.cos(a) * rad - TILE * 0.5;
+      s.y = cy + Math.sin(a) * rad - TILE * 0.5;
+    }
+  } else if (g.type === 'boats') {
+    const items = g.items || ['salmon_raw', 'tuna_raw', 'herb'];
+    const spacing = g.spacing || 92;
+    const spd = g.speed || 62;
+    const span = (WORLD_H - SKY_H + 160);
+    const count = Math.ceil(span / spacing);
+    if (!game.boats || game.boats.length !== count) {
+      game.boats = Array.from({ length: count }, (_, i) => ({ x: TILE * 0.5, y: SKY_H + i * spacing, item: items[i % items.length] }));
+    }
+    for (let i = 0; i < game.boats.length; i++) {
+      const y = SKY_H - 60 + ((elapsed * spd + i * spacing) % span);
+      game.boats[i].x = TILE * 0.5;
+      game.boats[i].y = y;
+      game.boats[i].item = items[i % items.length];
+    }
+  }
+}
+
 function updateStageGimmick(dt) {
   const g = game.level && game.level.gimmick;
   if (!g || g.type === 'none') return;
 
-  if (g.type === 'puddles') {
+  // Deterministic moving positions shared seamlessly by Host & Guest
+  syncDeterministicGimmick();
+
+  // Fade out muddy raccoon paw prints after ~8s
+  for (let i = game.spills.length - 1; i >= 0; i--) {
+    const sp = game.spills[i];
+    if (sp.kind === 'pawprint' || sp.kind === 'puddle') {
+      if (Number.isFinite(sp.life)) {
+        sp.life -= dt;
+        if (sp.life <= 0) game.spills.splice(i, 1);
+      }
+    }
+  }
+
+  if (g.type === 'napping_cat') {
+    const spots = g.spots || [];
+    if (spots.length > 0) {
+      game.nappingCatTimer = (game.nappingCatTimer ?? 15.5) - dt;
+      game.nappingCatTwitch = game.nappingCatTimer <= 2.2;
+      if (game.nappingCatTimer <= 0) {
+        game.nappingCatTimer = g.interval || 15.5;
+        game.nappingCatTwitch = false;
+        const curIdx = spots.indexOf(game.nappingCatStationId);
+        const nextId = spots[(curIdx + 1) % spots.length];
+        game.nappingCatStationId = nextId;
+        const st = game.stations.find(x => x.id === nextId);
+        if (st) {
+          sfx.playMeow();
+          spawnParticles(st.x + TILE / 2, st.y + 20, '#fef08a', 6, 65, 3.0);
+        }
+      }
+    }
+  } else if (g.type === 'puddles') {
     const puddleCount = game.spills.filter(sp => sp.kind === 'puddle').length;
     game.puddleSpawnTimer = (game.puddleSpawnTimer ?? 6.0) - dt;
     if (game.puddleSpawnTimer <= 0 && puddleCount < 3) {
@@ -1956,12 +2118,64 @@ function updateStageGimmick(dt) {
         );
         if (blocked) continue;
         if (game.spills.some(sp => Math.hypot(sp.x - px, sp.y - py) < 1.3 * TILE)) continue;
-        game.spills.push({ x: px, y: py, kind: 'puddle', ph: Math.random() * Math.PI * 2 });
+        game.spills.push({ x: px, y: py, kind: 'puddle', ph: Math.random() * Math.PI * 2, life: 20 });
         break;
       }
     }
-  } else if (g.type === 'sliding_cart') {
-    syncSlidingCart();
+  } else if (g.type === 'bubbles') {
+    const bCount = game.spills.filter(sp => sp.kind === 'bubble').length;
+    game.puddleSpawnTimer = (game.puddleSpawnTimer ?? 7.0) - dt;
+    if (game.puddleSpawnTimer <= 0 && bCount < 4) {
+      game.puddleSpawnTimer = 10 + Math.random() * 5;
+      for (let tries = 0; tries < 10; tries++) {
+        const px = (1.8 + Math.random() * 8.4) * TILE;
+        const py = rowToY(2.3 + Math.random() * 2.35);
+        const blocked = game.stations.some(s =>
+          px > s.x - 24 && px < s.x + (s.w || TILE) + 24 && py > s.y - 24 && py < s.y + TILE + 24
+        );
+        if (blocked) continue;
+        if (game.spills.some(sp => Math.hypot(sp.x - px, sp.y - py) < 1.2 * TILE)) continue;
+        game.spills.push({ x: px, y: py, kind: 'bubble', ph: Math.random() * Math.PI * 2 });
+        break;
+      }
+    }
+  } else if (g.type === 'subway_brake') {
+    const elapsed = getShiftElapsed();
+    const interval = g.interval || 13.0;
+    const warnTime = g.warnTime || 1.5;
+    const cycle = Math.floor(elapsed / interval);
+    const inCycle = elapsed % interval;
+    game.brakeWarn = cycle > 0 && inCycle >= interval - warnTime;
+    if (elapsed > interval && cycle !== game.lastBrakeCycle && inCycle < 0.5) {
+      game.lastBrakeCycle = cycle;
+      game.brakeWarn = false;
+      addShake(5.5);
+      sfx.playRoombaBump();
+      const push = g.joltPush || 110;
+      for (const c of game.chefs) {
+        c.x = Math.min(WORLD_W - TILE - c.radius, c.x + push * 0.45);
+        for (const s of game.stations) resolveCircleRect(c, s);
+      }
+      for (const f of game.floorItems) {
+        f.x = Math.min(WORLD_W - TILE - 18, f.x + push * 0.55);
+      }
+      addPopup(WORLD_W * 0.5, FLOOR_TOP_Y + 18, 'BRAKE JOLT!', '#fde047', 1.15);
+    }
+  } else if (g.type === 'barges' || g.type === 'truck_gap') {
+    // Gracefully clear any dropped floor item that slips into water/asphalt gap
+    const chMin = (g.type === 'barges' ? g.channelMinCol : g.baseMinCol) * TILE - (g.type === 'truck_gap' ? (game.truckGapPx || 0) * 0.5 : 0);
+    const chMax = (g.type === 'barges' ? g.channelMaxCol : g.baseMaxCol) * TILE + (g.type === 'truck_gap' ? (game.truckGapPx || 0) * 0.5 : 0);
+    if (g.type === 'barges' || (game.truckGapPx || 0) > 10) {
+      for (let i = game.floorItems.length - 1; i >= 0; i--) {
+        const f = game.floorItems[i];
+        if (f.z <= 1 && f.x > chMin + 4 && f.x < chMax - 4) {
+          spawnParticles(f.x, f.y, g.type === 'barges' ? '#7dd3fc' : '#fb923c', 10, 95, 3.6);
+          addPopup(f.x, f.y - 10, g.type === 'barges' ? 'SPLASH!' : 'LOST!', '#7dd3fc', 0.95);
+          if (PLATED_HOLDABLES.has(f.item)) game.dirtyReturnTimers.push(3.0);
+          game.floorItems.splice(i, 1);
+        }
+      }
+    }
   } else if (g.type === 'conveyor') {
     const minX = g.startCol * TILE;
     const maxX = (g.endCol + 1) * TILE;
@@ -1970,16 +2184,13 @@ function updateStageGimmick(dt) {
     const dir = g.dir || 1;
     const spd = g.speed || 68;
     const catchSt = game.stations.find(s => s.id === 'conv_out');
-
-    // Slide dropped/placed floor items along the moving conveyor belt toward catch counter
     for (let i = game.floorItems.length - 1; i >= 0; i--) {
       const f = game.floorItems[i];
       if (f.z > 2) continue;
       if (f.x >= minX && f.x <= maxX && f.y >= minY - 4 && f.y <= maxY + 4) {
         f.x += dir * spd * dt;
-        // Gently center items laterally on the belt
         f.y += (minY + TILE * 0.5 - f.y) * Math.min(1, 5 * dt);
-        f.graceUntil = game.totalTime + 0.8; // protect moving belt items from Roomba vacuuming
+        f.graceUntil = game.totalTime + 0.8;
         const exitEdge = dir > 0 ? maxX - 10 : minX + 10;
         if ((dir > 0 && f.x >= exitEdge) || (dir < 0 && f.x <= exitEdge)) {
           if (catchSt && !catchSt.item) {
@@ -1991,11 +2202,6 @@ function updateStageGimmick(dt) {
           }
         }
       }
-    }
-
-    // Gentle drift for Roomba when crossing the conveyor lane
-    if (roomba.x >= minX && roomba.x <= maxX && roomba.y >= minY && roomba.y <= maxY) {
-      roomba.x = Math.max(TILE + 18, Math.min(WORLD_W - TILE - 18, roomba.x + dir * spd * 0.45 * dt));
     }
   }
 }
@@ -2019,7 +2225,7 @@ function update(dt) {
 
   // Guest (P2 Stella): 30Hz input, local 0ms prediction + soft reconciliation, remote interpolation
   if (coopRole === 'guest') {
-    syncSlidingCart();
+    syncDeterministicGimmick();
     const mv = getLocalMoveVector();
     coopInputAccum += dt;
     const changed = Math.abs(mv.x - lastSentP2.x) > 0.04 || Math.abs(mv.y - lastSentP2.y) > 0.04;
@@ -2182,7 +2388,7 @@ function update(dt) {
   updateRaccoon(dt);
   updateRoomba(dt);
   game.spillTimer -= dt;
-  if (game.spillTimer <= 0 && game.spills.length < 3 && !(game.level.gimmick && game.level.gimmick.type === 'puddles')) {
+  if (isRoombaActive() && game.spillTimer <= 0 && game.spills.length < 4) {
     game.spillTimer = 11 + Math.random() * 5;
     const sx = (2 + Math.random() * 8) * TILE;
     const sy = rowToY(4.5) + (Math.random() - 0.5) * 18;
@@ -2493,7 +2699,47 @@ function render() {
   drawStations();
 
   for (const sp of game.spills) {
-    if (sp.kind === 'puddle') {
+    if (sp.kind === 'bubble') {
+      const bob = Math.sin(game.totalTime * 3.1 + (sp.ph || 0)) * 1.4;
+      ctx.save();
+      ctx.fillStyle = 'rgba(153, 246, 228, 0.28)';
+      ctx.strokeStyle = 'rgba(249, 168, 212, 0.58)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.ellipse(sp.x, sp.y, 26, 14, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const bs = [[-12, -3, 6.2], [9, -2, 7.0], [-2, 4, 5.4], [1, -6 + bob, 4.8]];
+      for (const [bx, by, br] of bs) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.strokeStyle = 'rgba(244, 114, 182, 0.72)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(sp.x + bx, sp.y + by, br, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(sp.x + bx - br * 0.32, sp.y + by - br * 0.3, br * 0.26, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    } else if (sp.kind === 'ice') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.ellipse(sp.x, sp.y, 34, 18, -0.08, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(sp.x - 16, sp.y - 6); ctx.lineTo(sp.x - 2, sp.y + 4);
+      ctx.moveTo(sp.x + 2, sp.y - 8); ctx.lineTo(sp.x + 15, sp.y + 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (sp.kind === 'pawprint') {
+      const a = Number.isFinite(sp.life) ? Math.min(1, sp.life / 2.2) : 0.75;
+      ctx.save();
+      ctx.globalAlpha = a * 0.78;
+      ctx.fillStyle = '#44403c';
+      ctx.beginPath(); ctx.ellipse(sp.x, sp.y + 1, 5.5, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+      for (const [tx, ty] of [[-5, -4.5], [-1.6, -6.2], [2.0, -6.0], [5, -4.2]]) {
+        ctx.beginPath(); ctx.arc(sp.x + tx, sp.y + ty, 1.9, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    } else if (sp.kind === 'puddle') {
       const rp = (game.totalTime * 0.75 + (sp.ph || 0)) % 1;
       ctx.save();
       ctx.fillStyle = 'rgba(56, 189, 248, 0.34)';

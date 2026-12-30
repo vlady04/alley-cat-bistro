@@ -19,6 +19,10 @@ let lastColNormX = 0;
 let lastColNormY = 0;
 let dustMoteAccum = 0;
 
+export function isRoombaActive() {
+  return Boolean(game.level && game.level.roombaEnabled);
+}
+
 function getRoombaCfg() {
   return (game.level && game.level.roomba) || { spawn: { x: 6.0, y: 4.5 }, patrolRow: 4.5, minCol: 2.0, maxCol: 10.0 };
 }
@@ -156,12 +160,17 @@ function findNearestFloorMess() {
   let best = null;
   let bestD = Infinity;
 
-  // 1) Spills / crumbs / harmless decorative dust bunnies / rain puddles
+  // 1) Spills / crumbs / harmless dust bunnies / puddles / laundromat soap-bubble puddles
   for (let i = 0; i < game.spills.length; i++) {
     const sp = game.spills[i];
+    if (sp.kind === 'pawprint') continue;
     if (!isPointClearOfStations(sp.x, sp.y, 10)) continue;
     const d = Math.hypot(sp.x - roomba.x, sp.y - roomba.y);
-    if (d < bestD) { bestD = d; best = { kind: 'spill', idx: i, x: sp.x, y: sp.y, isDust: sp.kind === 'dust', isPuddle: sp.kind === 'puddle' }; }
+    const weight = sp.kind === 'bubble' ? d * 0.65 : d;
+    if (weight < bestD) {
+      bestD = weight;
+      best = { kind: 'spill', idx: i, x: sp.x, y: sp.y, isDust: sp.kind === 'dust', isBubble: sp.kind === 'bubble', isPuddle: sp.kind === 'puddle' };
+    }
   }
 
   // 2) Settled floor items ONLY after their ~1.0s recovery grace period
@@ -267,7 +276,7 @@ export function resetRoomba() {
 }
 
 export function isRoombaTargeted(chef) {
-  if (!chef) return false;
+  if (!isRoombaActive() || !chef) return false;
   return Math.hypot(chef.x - roomba.x, chef.y - roomba.y) < 1.15 * TILE;
 }
 
@@ -279,7 +288,7 @@ export function getRoombaComboResult(a, b) {
 }
 
 export function getRoombaActionLabel(chef) {
-  if (!chef) return 'BOOP';
+  if (!isRoombaActive() || !chef) return 'BOOP';
   if (chef.held && roomba.item) {
     return getRoombaComboResult(chef.held, roomba.item) ? 'PLATE' : null;
   }
@@ -289,7 +298,7 @@ export function getRoombaActionLabel(chef) {
 }
 
 export function handleRoombaAct(chef) {
-  if (!isRoombaTargeted(chef)) return false;
+  if (!isRoombaActive() || !isRoombaTargeted(chef)) return false;
 
   // Combine / Plate right on the Roomba tray
   if (chef.held && roomba.item) {
@@ -343,6 +352,7 @@ export function handleRoombaAct(chef) {
 }
 
 export function updateRoomba(dt) {
+  if (!isRoombaActive()) return;
   if (roomba.turboTimer > 0) roomba.turboTimer = Math.max(0, roomba.turboTimer - dt);
   if (roomba.ledBlink > 0) roomba.ledBlink = Math.max(0, roomba.ledBlink - dt);
   if (roomba.bumpCooldown > 0) roomba.bumpCooldown = Math.max(0, roomba.bumpCooldown - dt);
@@ -384,8 +394,7 @@ export function updateRoomba(dt) {
 
   const ret = game.stations.find(s => s.type === 'plate_return');
   const sink = game.stations.find(s => s.type === 'sink');
-  const racDist = raccoon.active ? Math.hypot(raccoon.x - roomba.x, raccoon.y - roomba.y) : Infinity;
-  const shouldGuard = raccoon.active && raccoon.phase !== 'ESCAPE' && (isTurbo || racDist < 3.6 * TILE);
+  const shouldGuard = false; // Raccoon heist uses dedicated player intercept (dash or 2x ACT)
   const messTarget = (!roomba.item && (!ret || ret.stackCount === 0)) ? findNearestFloorMess() : null;
   roomba.targetMess = messTarget;
 
@@ -647,17 +656,21 @@ export function updateRoomba(dt) {
     }
   }
 
-  // 4) Vacuum floor spills / dust bunnies / rain puddles (+$5 CLEAN!)
+  // 4) Vacuum floor spills / dust bunnies / rain puddles / soap-bubble puddles (+$5 CLEAN!)
   for (let i = game.spills.length - 1; i >= 0; i--) {
     const sp = game.spills[i];
-    if (Math.hypot(roomba.x - sp.x, roomba.y - sp.y) < 30) {
+    if (sp.kind === 'pawprint') continue;
+    if (Math.hypot(roomba.x - sp.x, roomba.y - sp.y) < 32) {
       game.score += 5;
-      roomba.ledBlink = 0.25;
-      sfx.playRoombaChirp();
+      roomba.ledBlink = 0.28;
+      roomba.boopSquash = 0.14;
+      sfx.playBubble();
+      const isBubble = sp.kind === 'bubble';
       const isPuddle = sp.kind === 'puddle';
-      const pColor = isPuddle ? '#7dd3fc' : (sp.kind === 'dust' ? '#e2e8f0' : '#fcd34d');
-      spawnParticles(sp.x, sp.y, pColor, isPuddle ? 11 : 8, isPuddle ? 105 : 92, 3.4, { kind: 'sparkle', upBias: 18, drag: 2.5 });
-      addPopup(sp.x, sp.y - 12, isPuddle ? '+$5 MOPPED!' : '+$5 CLEAN!', isPuddle ? '#7dd3fc' : '#fde047', 0.95);
+      const pColor = isBubble ? '#f9a8d4' : (isPuddle ? '#7dd3fc' : (sp.kind === 'dust' ? '#e2e8f0' : '#fcd34d'));
+      spawnParticles(sp.x, sp.y, pColor, isBubble || isPuddle ? 12 : 8, 108, 3.6, { kind: 'sparkle', upBias: 18, drag: 2.5 });
+      if (isBubble) spawnParticles(sp.x, sp.y, '#99f6e4', 6, 84, 3.2, { kind: 'dot', upBias: 24, drag: 2.2 });
+      addPopup(sp.x, sp.y - 12, isBubble ? '+$5 CLEAN!' : (isPuddle ? '+$5 MOPPED!' : '+$5 CLEAN!'), isBubble ? '#99f6e4' : (isPuddle ? '#7dd3fc' : '#fde047'), 0.95);
       game.spills.splice(i, 1);
       updateHUD();
     }
@@ -681,7 +694,48 @@ export function updateRoomba(dt) {
   }
 }
 
+function drawSleepingDockProp() {
+  const ctx = dom.ctx;
+  const t = game.totalTime;
+  const dx = 10.45 * TILE;
+  const dy = rowToY(1.48);
+  const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+  ctx.save();
+  ctx.translate(dx, dy);
+  // Compact dark charging dock pad
+  ctx.fillStyle = '#1e293b';
+  ctx.strokeStyle = '#1E1B18';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.roundRect(-17, -11, 34, 22, 5); ctx.fill(); ctx.stroke();
+  // Cute sleeping cat-eared Roomba silhouette (non-colliding cosmetic prop)
+  ctx.fillStyle = 'rgba(10, 6, 18, 0.35)';
+  ctx.beginPath(); ctx.ellipse(0, 4, 12.5, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f1f5f9';
+  ctx.beginPath(); ctx.ellipse(0, 0, 11.5, 8.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // Little cat ears
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(s * 5, -6); ctx.lineTo(s * 9, -11); ctx.lineTo(s * 10, -4); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  }
+  // Closed sleeping eyes
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(-4, 1, 2.1, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.moveTo(6.1, 1.5);
+  ctx.arc(4, 1, 2.1, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+  // Slow blinking mint charging LED
+  ctx.fillStyle = 'rgba(94, 234, 212, ' + (0.35 + pulse * 0.65).toFixed(2) + ')';
+  ctx.beginPath(); ctx.arc(0, -4, 2.1, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
 export function drawRoomba() {
+  if (!isRoombaActive()) {
+    if (game.level && game.level.roombaDock) drawSleepingDockProp();
+    return;
+  }
   const ctx = dom.ctx;
   const t = game.totalTime;
   const myChef = game.chefs[game.activeChefIdx];

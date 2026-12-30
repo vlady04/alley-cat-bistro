@@ -1,5 +1,9 @@
 import { TILE, COLS, ROWS, SKY_H, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, WORLD_H, rowToY, ITEM_META, THEMES, LEVELS, SHIFT_DURATION } from './levels.js';
 import { dom, game, stars, clouds, patrons, weather, raccoon } from './state.js';
+import {
+  drawExtraFloorPattern, drawExtraSky, drawExtraWings,
+  drawExtraOverhead, drawGimmickDeckOverlays, drawNappingCat, drawSubwayBrakeWarning
+} from './themes.js';
 
 export function getActiveTheme() {
   const tid = (game.level && game.level.themeId) || 'rooftop';
@@ -18,6 +22,36 @@ export function getCartOffsetX(level, elapsed = getShiftElapsed()) {
   return (g.minCol + (g.maxCol - g.minCol) * u) * TILE;
 }
 
+export function getBargeOffsetY(side, level, elapsed = getShiftElapsed()) {
+  const g = level && level.gimmick;
+  if (!g || g.type !== 'barges') return 0;
+  const amp = g.amplitude || 22;
+  const period = g.period || 10.5;
+  const phase = side === 'right' ? Math.PI : 0;
+  return Math.sin((elapsed * Math.PI * 2) / period + phase) * amp;
+}
+
+export function getTruckGapState(level, elapsed = getShiftElapsed()) {
+  const g = level && level.gimmick;
+  if (!g || g.type !== 'truck_gap') return { gap: 0, warn: false };
+  const cycle = g.cycle || 17.5;
+  const openDur = g.openDur || 7.5;
+  const warnTime = g.warnTime || 1.6;
+  const ph = elapsed % cycle;
+  const closedDur = cycle - openDur;
+  const warn = ph >= closedDur - warnTime && ph < closedDur;
+  if (ph < closedDur) return { gap: 0, warn };
+  const op = (ph - closedDur) / openDur;
+  const smooth = Math.sin(Math.min(1, Math.max(0, op)) * Math.PI);
+  return { gap: Math.round(smooth * 54), warn: false };
+}
+
+export function getLazyAngle(level, elapsed = getShiftElapsed()) {
+  const g = level && level.gimmick;
+  if (!g || g.type !== 'lazy_susan') return 0;
+  return (elapsed * Math.PI * 2) / (g.period || 14.0);
+}
+
 // =========================================================================
 // KITCHEN LAYOUT & STATION HELPERS
 // =========================================================================
@@ -25,11 +59,17 @@ export function makeStation(id, type, col, row, extra) {
   const ex = extra || {};
   return {
     id, type, col, row,
+    baseX: col * TILE,
+    baseY: rowToY(row),
     x: col * TILE,
     y: rowToY(row),
     w: ex.w || TILE,
     isCart: Boolean(ex.isCart),
     cartSlot: ex.cartSlot || 0,
+    isLazySlot: Boolean(ex.isLazySlot),
+    lazySlot: ex.lazySlot || 0,
+    bargeSide: ex.bargeSide || null,
+    truckSide: ex.truckSide || null,
     item: ex.item || null,
     progress: 0,
     burnProgress: 0,
@@ -41,9 +81,13 @@ export function buildBistro(levelOverride = null) {
   const lv = levelOverride || game.level || LEVELS[0];
   const list = (lv && Array.isArray(lv.stations)) ? lv.stations : LEVELS[0].stations;
   game.stations = list.map(st =>
-    makeStation(st.id, st.type, st.col, st.row, st.stackCount !== undefined ? { stackCount: st.stackCount } : undefined)
+    makeStation(st.id, st.type, st.col, st.row, {
+      stackCount: st.stackCount,
+      bargeSide: st.bargeSide,
+      truckSide: st.truckSide
+    })
   );
-  // Add deterministic sliding prep-cart slots if shift uses sliding_cart gimmick
+  // Add deterministic sliding prep-cart / freight-lift slots
   const g = lv && lv.gimmick;
   if (g && g.type === 'sliding_cart') {
     const startX = getCartOffsetX(lv, 0);
@@ -53,6 +97,17 @@ export function buildBistro(levelOverride = null) {
       cs.x = startX + i * TILE;
       cs.prevX = cs.x;
       game.stations.push(cs);
+    }
+  } else if (g && g.type === 'lazy_susan') {
+    const count = g.slots || 4;
+    for (let i = 0; i < count; i++) {
+      const ang = (i * Math.PI * 2) / count;
+      const sx = g.cx * TILE + Math.cos(ang) * (g.radius * 0.62) - TILE * 0.5;
+      const sy = rowToY(g.cy) + Math.sin(ang) * (g.radius * 0.62) - TILE * 0.5;
+      const ls = makeStation('lazy_' + (i + 1), 'counter', g.cx, g.cy, { isLazySlot: true, lazySlot: i });
+      ls.x = sx;
+      ls.y = sy;
+      game.stations.push(ls);
     }
   }
 }
@@ -105,6 +160,8 @@ export function drawTerraceWings(visLeft, visRight, visBot) {
   const x1 = Math.ceil(Math.max(WORLD_W, visRight)) + 4;
   const yBot = Math.ceil(Math.max(WORLD_H, visBot)) + 4;
   const t = game.totalTime;
+
+  if (drawExtraWings(ctx, tid, x0, x1, yBot, t)) return;
 
   if (tid === 'rainy_alley') {
     // Moody wet blue-slate alley courtyard wings
@@ -383,7 +440,9 @@ export function drawTwilightSkyAndPatrons(visLeft = 0, visRight = WORLD_W, visTo
   const yTop = Math.floor(Math.min(0, visTop)) - 4;
   const fullW = x1 - x0;
 
-  if (tid === 'rainy_alley') {
+  if (drawExtraSky(ctx, tid, x0, x1, yTop, t)) {
+    // Shared cat patrons drawn below
+  } else if (tid === 'rainy_alley') {
     const sky = ctx.createLinearGradient(0, yTop, 0, SKY_H);
     sky.addColorStop(0, '#090d1a');
     sky.addColorStop(0.55, '#17253a');
@@ -822,7 +881,9 @@ function getStaticDeckCanvas() {
   c.fillStyle = deckGrad;
   c.fillRect(0, SKY_H, WORLD_W, WORLD_H - SKY_H);
 
-  if (theme.floorPattern === 'stone') {
+  if (drawExtraFloorPattern(c, theme.floorPattern)) {
+    // Rendered into offscreen deck cache
+  } else if (theme.floorPattern === 'stone') {
     // Shift 2: Damp blue-slate courtyard stone tiles with subtle grout & moisture sheen
     const tw = 48, th = 34;
     for (let y = SKY_H, r = 0; y < WORLD_H; y += th, r++) {
@@ -1085,6 +1146,17 @@ export function drawWoodDeck() {
   const g = game.level && game.level.gimmick;
   if (g && g.type === 'sliding_cart') drawSlidingCartRail(ctx, g);
   else if (g && g.type === 'conveyor') drawConveyorBelt(ctx, g);
+  else if (g && (g.type === 'boats' || g.type === 'barges' || g.type === 'truck_gap' || g.type === 'lazy_susan')) {
+    drawGimmickDeckOverlays(ctx, game.level, {
+      boats: game.boats || [],
+      truckGapPx: game.truckGapPx || 0,
+      truckWarn: Boolean(game.truckWarn),
+      lazyAngle: getLazyAngle(game.level)
+    }, t, drawItemIcon);
+  }
+  if (g && g.type === 'subway_brake' && game.brakeWarn) {
+    drawSubwayBrakeWarning(ctx, t);
+  }
 }
 
 const PROP_OUTLINE = '#1E1B18';
@@ -1548,11 +1620,15 @@ function drawCornerCap(ctx, col, row) {
 let cachedStationBaseCanvas = null;
 let cachedStationSig = '';
 
+function isDynamicStation(s) {
+  return Boolean(s && (s.isCart || s.isLazySlot || s.bargeSide || s.truckSide));
+}
+
 function getStationsSignature() {
   const theme = getActiveTheme();
   let sig = theme.id + ':' + WORLD_W + 'x' + WORLD_H + ':';
   for (const s of game.stations) {
-    if (s.isCart) continue;
+    if (isDynamicStation(s)) continue;
     sig += s.id + ',' + s.type + ',' + s.col + ',' + s.row + ';';
   }
   return sig;
@@ -1715,6 +1791,125 @@ function drawGrillStaticBase(c, x, y, cx, cy) {
   }
 }
 
+function drawSingleStationBase(c, s, theme, isNeon) {
+  const x = s.x, y = s.y;
+  const cx = x + TILE / 2, cy = y + TILE / 2;
+  const isIsland = s.row > 1 && s.row < ROWS - 1 && s.col > 0 && s.col < COLS - 1;
+  c.save();
+
+  // Multi-pass grounded 2.5D drop shadow (deeper under center island counters)
+  const shOff = isIsland ? 11 : 7;
+  c.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.38)' : 'rgba(12, 8, 22, 0.28)';
+  c.beginPath(); c.roundRect(x + 3, y + shOff, TILE - 4, TILE - 3, 10); c.fill();
+  c.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.3)' : 'rgba(12, 8, 22, 0.22)';
+  c.beginPath(); c.roundRect(x + 1.5, y + shOff - 3, TILE - 3, TILE - 3, 9); c.fill();
+
+  let base = theme.cabinetBase, skirt = theme.cabinetSkirt, top = theme.counterTop, topHi = theme.counterHi, stroke = PROP_OUTLINE;
+  let isWood = theme.floorPattern === 'wood' || theme.floorPattern === 'dock' || theme.floorPattern === 'cedar';
+  let accentBorder = isNeon ? 'rgba(34, 211, 238, 0.42)' : (theme.id === 'scaffolding' ? 'rgba(250, 204, 21, 0.34)' : null);
+  if (s.type === 'window') { base = '#b45309'; skirt = '#78350f'; top = '#fcd34d'; topHi = '#fef3c7'; accentBorder = '#fde047'; isWood = false; }
+  else if (s.type === 'grill') { base = '#5c1f1f'; skirt = '#3b1212'; top = '#52525b'; topHi = '#71717a'; accentBorder = '#ef4444'; isWood = false; }
+  else if (s.type === 'steam') { base = '#92400e'; skirt = '#5c2809'; top = '#e09f3e'; topHi = '#f6cb78'; accentBorder = isNeon ? '#fbbf24' : null; isWood = false; }
+  else if (s.type === 'sink') { base = '#0c4a6e'; skirt = '#082f49'; top = '#38bdf8'; topHi = '#bae6fd'; accentBorder = '#7dd3fc'; isWood = false; }
+  else if (s.type === 'chop') { base = theme.cabinetBase; skirt = theme.cabinetSkirt; top = theme.counterTop; topHi = theme.counterHi; }
+  else if (s.type === 'trash') { base = '#1e293b'; skirt = '#0f172a'; top = '#475569'; topHi = '#64748b'; accentBorder = isNeon ? 'rgba(148, 163, 184, 0.5)' : null; isWood = false; }
+
+  const skirtExt = isIsland ? 4 : 0;
+  c.fillStyle = base;
+  c.strokeStyle = stroke;
+  c.lineWidth = 2.2;
+  c.beginPath(); c.roundRect(x + 2, y + 2, TILE - 4, TILE - 4 + skirtExt, 8); c.fill(); c.stroke();
+
+  c.fillStyle = skirt;
+  c.beginPath();
+  c.roundRect(x + 3.2, y + TILE - 15, TILE - 6.4, 12 + skirtExt, [0, 0, 6.5, 6.5]);
+  c.fill();
+  if (isIsland) {
+    c.strokeStyle = isNeon ? 'rgba(186, 230, 253, 0.16)' : 'rgba(255, 224, 178, 0.1)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x + 18, y + TILE - 13); c.lineTo(x + 18, y + TILE - 2 + skirtExt);
+    c.moveTo(x + TILE - 18, y + TILE - 13); c.lineTo(x + TILE - 18, y + TILE - 2 + skirtExt);
+    c.stroke();
+  }
+
+  if (accentBorder) {
+    c.strokeStyle = accentBorder;
+    c.lineWidth = 1.6;
+    c.beginPath(); c.roundRect(x + 3.5, y + 3.5, TILE - 7, TILE - 7, 7); c.stroke();
+  }
+
+  const topGrad = c.createLinearGradient(x, y + 5, x, y + TILE - 16);
+  topGrad.addColorStop(0, topHi);
+  topGrad.addColorStop(0.32, top);
+  topGrad.addColorStop(1, top);
+  c.fillStyle = topGrad;
+  c.beginPath(); c.roundRect(x + 5, y + 5, TILE - 10, TILE - 21, 6); c.fill();
+
+  c.strokeStyle = isNeon ? 'rgba(224, 242, 254, 0.52)' : 'rgba(255, 250, 235, 0.42)';
+  c.lineWidth = 1.25;
+  c.beginPath();
+  c.moveTo(x + 10, y + 6.5);
+  c.lineTo(x + TILE - 10, y + 6.5);
+  c.stroke();
+
+  c.strokeStyle = PROP_OUTLINE;
+  c.lineWidth = 1.4;
+  c.beginPath();
+  c.moveTo(x + 5.5, y + TILE - 16);
+  c.lineTo(x + TILE - 5.5, y + TILE - 16);
+  c.stroke();
+
+  if (isWood) {
+    c.strokeStyle = 'rgba(66, 38, 22, 0.2)';
+    c.lineWidth = 1;
+    const seed = (s.col * 7 + s.row * 13) % 5;
+    for (let gy = 13; gy < TILE - 20; gy += 10) {
+      c.beginPath();
+      c.moveTo(x + 8, y + gy + (seed % 2));
+      c.quadraticCurveTo(cx, y + gy - 1.5 + ((seed + gy) % 3), x + TILE - 8, y + gy + 0.5);
+      c.stroke();
+    }
+  } else if (theme.id === 'rainy_alley' && (s.type === 'counter' || s.type === 'chop')) {
+    c.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x + 10, y + 18); c.lineTo(x + TILE - 14, y + 18);
+    c.moveTo(x + 16, y + 32); c.lineTo(x + TILE - 10, y + 32);
+    c.stroke();
+  } else if ((isNeon || theme.id === 'subway_diner') && (s.type === 'counter' || s.type === 'chop')) {
+    c.strokeStyle = 'rgba(226, 232, 240, 0.14)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x + 10, y + 14); c.lineTo(x + TILE - 10, y + 14);
+    c.moveTo(x + 10, y + 26); c.lineTo(x + TILE - 10, y + 26);
+    c.moveTo(x + 10, y + 38); c.lineTo(x + TILE - 10, y + 38);
+    c.stroke();
+  }
+
+  if (s.type === 'chop') {
+    drawButcherBlockStatic(c, x, y, cx, cy);
+  } else if (s.type === 'grill') {
+    drawGrillStaticBase(c, x, y, cx, cy);
+  } else if (s.type === 'salmon_bin' || s.type === 'tuna_bin' || s.type === 'herb_bin' || s.type === 'milk_bin') {
+    c.fillStyle = s.type === 'milk_bin' ? '#2c4152' : '#432818';
+    c.strokeStyle = PROP_OUTLINE;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.roundRect(x + 10, y + 9, TILE - 20, TILE - 29, 5);
+    c.fill();
+    c.stroke();
+    c.strokeStyle = s.type === 'milk_bin' ? 'rgba(186, 230, 253, 0.24)' : 'rgba(255, 224, 178, 0.14)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x + 12, y + 17); c.lineTo(x + TILE - 12, y + 17);
+    c.moveTo(x + 12, y + 29); c.lineTo(x + TILE - 12, y + 29);
+    c.stroke();
+  }
+
+  c.restore();
+}
+
 function getStaticStationBaseCanvas() {
   const sig = getStationsSignature();
   if (cachedStationBaseCanvas && cachedStationSig === sig) {
@@ -1725,139 +1920,21 @@ function getStaticStationBaseCanvas() {
   off.height = WORLD_H;
   const c = off.getContext('2d');
 
-  // Render matching 2.5D corner cabinet caps on all 4 outer corners
-  drawCornerCap(c, 0, 1);
-  drawCornerCap(c, COLS - 1, 1);
-  drawCornerCap(c, 0, ROWS - 1);
-  drawCornerCap(c, COLS - 1, ROWS - 1);
+  const gType = game.level && game.level.gimmick && game.level.gimmick.type;
+  const isSplitEdge = gType === 'barges' || gType === 'truck_gap';
+  const isBoatEdge = gType === 'boats';
+  if (!isSplitEdge) {
+    if (!isBoatEdge) drawCornerCap(c, 0, 1);
+    drawCornerCap(c, COLS - 1, 1);
+    if (!isBoatEdge) drawCornerCap(c, 0, ROWS - 1);
+    drawCornerCap(c, COLS - 1, ROWS - 1);
+  }
 
   const theme = getActiveTheme();
   const isNeon = theme.id === 'neon_express';
   for (const s of game.stations) {
-    if (s.isCart) continue;
-    const x = s.x, y = s.y;
-    const cx = x + TILE / 2, cy = y + TILE / 2;
-    const isIsland = s.row > 1 && s.row < ROWS - 1 && s.col > 0 && s.col < COLS - 1;
-    c.save();
-
-    // Multi-pass grounded 2.5D drop shadow (deeper under center island counters)
-    const shOff = isIsland ? 11 : 7;
-    c.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.38)' : 'rgba(12, 8, 22, 0.28)';
-    c.beginPath(); c.roundRect(x + 3, y + shOff, TILE - 4, TILE - 3, 10); c.fill();
-    c.fillStyle = isIsland ? 'rgba(10, 6, 18, 0.3)' : 'rgba(12, 8, 22, 0.22)';
-    c.beginPath(); c.roundRect(x + 1.5, y + shOff - 3, TILE - 3, TILE - 3, 9); c.fill();
-
-    let base = theme.cabinetBase, skirt = theme.cabinetSkirt, top = theme.counterTop, topHi = theme.counterHi, stroke = PROP_OUTLINE;
-    let isWood = theme.floorPattern === 'wood' || theme.floorPattern === 'dock';
-    let accentBorder = isNeon ? 'rgba(34, 211, 238, 0.42)' : null;
-    if (s.type === 'window') { base = '#b45309'; skirt = '#78350f'; top = '#fcd34d'; topHi = '#fef3c7'; accentBorder = '#fde047'; isWood = false; }
-    else if (s.type === 'grill') { base = '#5c1f1f'; skirt = '#3b1212'; top = '#52525b'; topHi = '#71717a'; accentBorder = '#ef4444'; isWood = false; }
-    else if (s.type === 'steam') { base = '#92400e'; skirt = '#5c2809'; top = '#e09f3e'; topHi = '#f6cb78'; accentBorder = isNeon ? '#fbbf24' : null; isWood = false; }
-    else if (s.type === 'sink') { base = '#0c4a6e'; skirt = '#082f49'; top = '#38bdf8'; topHi = '#bae6fd'; accentBorder = '#7dd3fc'; isWood = false; }
-    else if (s.type === 'chop') { base = theme.cabinetBase; skirt = theme.cabinetSkirt; top = theme.counterTop; topHi = theme.counterHi; }
-    else if (s.type === 'trash') { base = '#1e293b'; skirt = '#0f172a'; top = '#475569'; topHi = '#64748b'; accentBorder = isNeon ? 'rgba(148, 163, 184, 0.5)' : null; isWood = false; }
-
-    // 2.5D base cabinet & visible vertical front skirt
-    const skirtExt = isIsland ? 4 : 0;
-    c.fillStyle = base;
-    c.strokeStyle = stroke;
-    c.lineWidth = 2.2;
-    c.beginPath(); c.roundRect(x + 2, y + 2, TILE - 4, TILE - 4 + skirtExt, 8); c.fill(); c.stroke();
-
-    // Distinct vertical front lip / cabinet face on bottom edge
-    c.fillStyle = skirt;
-    c.beginPath();
-    c.roundRect(x + 3.2, y + TILE - 15, TILE - 6.4, 12 + skirtExt, [0, 0, 6.5, 6.5]);
-    c.fill();
-    if (isIsland) {
-      c.strokeStyle = isNeon ? 'rgba(186, 230, 253, 0.16)' : 'rgba(255, 224, 178, 0.1)';
-      c.lineWidth = 1;
-      c.beginPath();
-      c.moveTo(x + 18, y + TILE - 13); c.lineTo(x + 18, y + TILE - 2 + skirtExt);
-      c.moveTo(x + TILE - 18, y + TILE - 13); c.lineTo(x + TILE - 18, y + TILE - 2 + skirtExt);
-      c.stroke();
-    }
-
-    if (accentBorder) {
-      c.strokeStyle = accentBorder;
-      c.lineWidth = 1.6;
-      c.beginPath(); c.roundRect(x + 3.5, y + 3.5, TILE - 7, TILE - 7, 7); c.stroke();
-    }
-
-    // Countertop surface with vertical sheen
-    const topGrad = c.createLinearGradient(x, y + 5, x, y + TILE - 16);
-    topGrad.addColorStop(0, topHi);
-    topGrad.addColorStop(0.32, top);
-    topGrad.addColorStop(1, top);
-    c.fillStyle = topGrad;
-    c.beginPath(); c.roundRect(x + 5, y + 5, TILE - 10, TILE - 21, 6); c.fill();
-
-    // Crisp top bevel highlight & lower front edge seam
-    c.strokeStyle = isNeon ? 'rgba(224, 242, 254, 0.52)' : 'rgba(255, 250, 235, 0.42)';
-    c.lineWidth = 1.25;
-    c.beginPath();
-    c.moveTo(x + 10, y + 6.5);
-    c.lineTo(x + TILE - 10, y + 6.5);
-    c.stroke();
-
-    c.strokeStyle = PROP_OUTLINE;
-    c.lineWidth = 1.4;
-    c.beginPath();
-    c.moveTo(x + 5.5, y + TILE - 16);
-    c.lineTo(x + TILE - 5.5, y + TILE - 16);
-    c.stroke();
-
-    // Surface texture details matching active theme
-    if (isWood) {
-      c.strokeStyle = 'rgba(66, 38, 22, 0.2)';
-      c.lineWidth = 1;
-      const seed = (s.col * 7 + s.row * 13) % 5;
-      for (let gy = 13; gy < TILE - 20; gy += 10) {
-        c.beginPath();
-        c.moveTo(x + 8, y + gy + (seed % 2));
-        c.quadraticCurveTo(cx, y + gy - 1.5 + ((seed + gy) % 3), x + TILE - 8, y + gy + 0.5);
-        c.stroke();
-      }
-    } else if (theme.id === 'rainy_alley' && (s.type === 'counter' || s.type === 'chop')) {
-      c.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      c.lineWidth = 1;
-      c.beginPath();
-      c.moveTo(x + 10, y + 18); c.lineTo(x + TILE - 14, y + 18);
-      c.moveTo(x + 16, y + 32); c.lineTo(x + TILE - 10, y + 32);
-      c.stroke();
-    } else if (isNeon && (s.type === 'counter' || s.type === 'chop')) {
-      // Brushed-steel diagonal sheen lines
-      c.strokeStyle = 'rgba(226, 232, 240, 0.14)';
-      c.lineWidth = 1;
-      c.beginPath();
-      c.moveTo(x + 10, y + 14); c.lineTo(x + TILE - 10, y + 14);
-      c.moveTo(x + 10, y + 26); c.lineTo(x + TILE - 10, y + 26);
-      c.moveTo(x + 10, y + 38); c.lineTo(x + TILE - 10, y + 38);
-      c.stroke();
-    }
-
-    // Pre-rendered static CHOP butcher-block board, GRILL steel frame/firebox, and crate insets
-    if (s.type === 'chop') {
-      drawButcherBlockStatic(c, x, y, cx, cy);
-    } else if (s.type === 'grill') {
-      drawGrillStaticBase(c, x, y, cx, cy);
-    } else if (s.type === 'salmon_bin' || s.type === 'tuna_bin' || s.type === 'herb_bin' || s.type === 'milk_bin') {
-      c.fillStyle = s.type === 'milk_bin' ? '#2c4152' : '#432818';
-      c.strokeStyle = PROP_OUTLINE;
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.roundRect(x + 10, y + 9, TILE - 20, TILE - 29, 5);
-      c.fill();
-      c.stroke();
-      c.strokeStyle = s.type === 'milk_bin' ? 'rgba(186, 230, 253, 0.24)' : 'rgba(255, 224, 178, 0.14)';
-      c.lineWidth = 1;
-      c.beginPath();
-      c.moveTo(x + 12, y + 17); c.lineTo(x + TILE - 12, y + 17);
-      c.moveTo(x + 12, y + 29); c.lineTo(x + TILE - 12, y + 29);
-      c.stroke();
-    }
-
-    c.restore();
+    if (isDynamicStation(s)) continue;
+    drawSingleStationBase(c, s, theme, isNeon);
   }
 
   cachedStationBaseCanvas = off;
@@ -1868,6 +1945,8 @@ function getStaticStationBaseCanvas() {
 export function drawStations() {
   const ctx = dom.ctx;
   const t = game.totalTime;
+  const theme = getActiveTheme();
+  const isNeon = theme.id === 'neon_express';
   const myChef = game.chefs[game.activeChefIdx];
   const targetS = (game.state === 'PLAYING' && myChef) ? findTargetStation(myChef) : null;
 
@@ -1881,7 +1960,20 @@ export function drawStations() {
     const skirtExt = isIsland ? 4 : 0;
     ctx.save();
 
-    // Dynamic rolling 2-tile wood & brass prep-cart (Shift 3: Harbor Pier)
+    // Dynamic barge / truck stations reuse the exact same cabinet base art
+    if (s.bargeSide || s.truckSide) {
+      drawSingleStationBase(ctx, s, theme, isNeon);
+    } else if (s.isLazySlot) {
+      // Compact brass-rimmed circular turntable tray slot (Shift 11 Lazy-Susan)
+      ctx.fillStyle = '#fde68a';
+      ctx.strokeStyle = PROP_OUTLINE;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(cx, cy - 3, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath(); ctx.arc(cx, cy - 3, 13.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Dynamic rolling 2-tile wood & brass prep-cart / freight lift (Shift 8)
     if (s.isCart) {
       // Soft rolling caster shadow
       ctx.fillStyle = 'rgba(10, 6, 18, 0.36)';
@@ -2292,6 +2384,10 @@ export function drawStations() {
       ctx.restore();
     }
 
+    if (game.nappingCatStationId && game.nappingCatStationId === s.id) {
+      drawNappingCat(ctx, s, t, Boolean(game.nappingCatTwitch));
+    }
+
     ctx.restore();
   }
 }
@@ -2345,6 +2441,11 @@ export function drawStringLights(visLeft = 0, visRight = WORLD_W) {
   const spanEnd = Math.max(WORLD_W, visRight) + 24;
   const segW = WORLD_W / 8;
   const firstAnchor = Math.floor(spanStart / WORLD_W) * WORLD_W;
+
+  if (drawExtraOverhead(ctx, tid, spanStart, spanEnd, firstAnchor, t, sway, windBias)) {
+    ctx.restore();
+    return;
+  }
 
   if (tid === 'neon_express') {
     // Sleek overhead bento-train light rail with calm cyan, magenta & amber accent nodes
