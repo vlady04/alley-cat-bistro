@@ -135,12 +135,12 @@ export const PATRON_BREEDS = [
 ];
 
 export const patrons = [
-  { x: 1.5 * TILE, y: SKY_H - 12, variant: 'tabby', heartTimer: 0, bobPhase: 0.2 },
-  { x: 2.5 * TILE, y: SKY_H - 12, variant: 'siamese', heartTimer: 0, bobPhase: 1.9 }
+  { x: 2.5 * TILE, y: SKY_H - 12, variant: 'tabby', heartTimer: 0, bobPhase: 0.2 },
+  { x: 3.5 * TILE, y: SKY_H - 12, variant: 'siamese', heartTimer: 0, bobPhase: 1.9 }
 ];
 
 export const roomba = {
-  x: 5.0 * TILE, y: rowToY(4.5),
+  x: 6.0 * TILE, y: rowToY(4.5),
   vx: 0, vy: 0,
   impulseX: 0, impulseY: 0,
   r: 20, angle: 0, spin: 0, spinBoost: 0,
@@ -152,8 +152,8 @@ export const roomba = {
   bumpCooldown: 0
 };
 
-export const laser = { active: false, x: 340, y: 210, tx: 220, ty: 260, timer: 0, cooldown: 14, trail: [] };
-export const kitten = { active: false, x: 340, y: 180, stationId: null, timer: 0, maxTimer: 9.0, cooldown: 18 };
+export const laser = { active: false, x: 408, y: 210, tx: 260, ty: 260, timer: 0, cooldown: 14, trail: [] };
+export const kitten = { active: false, x: 408, y: 180, stationId: null, timer: 0, maxTimer: 9.0, cooldown: 18 };
 
 export const weather = {
   mode: 'CLEAR', // CLEAR | WIND_GUST | LIGHT_RAIN

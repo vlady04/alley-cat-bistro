@@ -185,8 +185,8 @@ button {
 #hud {
   position: relative;
   z-index: 30;
-  flex: 0 0 calc(38px + env(safe-area-inset-top, 0px));
-  height: calc(38px + env(safe-area-inset-top, 0px));
+  flex: 0 0 calc(36px + env(safe-area-inset-top, 0px));
+  height: calc(36px + env(safe-area-inset-top, 0px));
   padding:
     calc(2px + env(safe-area-inset-top, 0px))
     calc(8px + env(safe-area-inset-right, 0px))
@@ -220,16 +220,17 @@ button {
   background: #fffaf0;
   border: 1.5px solid rgba(107, 66, 38, 0.55);
   border-radius: 7px;
-  padding: 2px 5px;
+  padding: 2px 5px 2px;
   min-width: 72px;
-  max-width: 100px;
-  height: 31px;
+  max-width: 108px;
+  height: 32px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   color: var(--ink);
-  flex: 0 1 96px;
+  flex: 0 1 104px;
+  overflow: hidden;
 }
 
 .ticket.vip {
@@ -246,11 +247,12 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 9.8px;
+  font-size: 9.4px;
   font-weight: 800;
   color: #5c3a21;
   gap: 2px;
   line-height: 1.05;
+  flex-shrink: 0;
 }
 
 .ticket-title,
@@ -268,18 +270,21 @@ button {
 }
 
 .ticket-sub {
-  font-size: 8px;
+  font-size: 7.4px;
   font-weight: 700;
   color: #78716c;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1;
+  line-height: 1.1;
+  flex-shrink: 0;
 }
 
 .ticket-bar-bg {
   width: 100%;
-  height: 4px;
+  height: 3.5px;
+  flex-shrink: 0;
+  margin-top: 0;
   background: rgba(30, 20, 16, 0.2);
   border-radius: 999px;
   overflow: hidden;
@@ -288,7 +293,7 @@ button {
 .ticket-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #ef4444 0%, #f59e0b 48%, #10b981 100%);
+  background: linear-gradient(90deg, #059669 0%, #10b981 100%);
   transition: width 0.12s linear;
 }
 

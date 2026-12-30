@@ -17,7 +17,7 @@ import {
 } from './input.js';
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
-  drawTwilightSkyAndPatrons, drawWoodDeck, drawItemIcon,
+  drawTwilightSkyAndPatrons, drawTerraceWings, drawWoodDeck, drawItemIcon,
   drawStations, drawChopPrompts, drawStringLights, drawAimReticle,
   drawWeatherEffects, drawWeatherIndicator, drawRaccoon
 } from './kitchen.js';
@@ -203,7 +203,7 @@ function renderOrdersDOM() {
     div.className = 'ticket' + (o.vip ? ' vip' : '') + (laser.active ? ' mesmerized' : '');
     div.id = 'ord-' + o.id;
     if (o.vip) {
-      div.style.border = '2px solid #f59e0b';
+      div.style.border = '1.5px solid #f59e0b';
       div.style.boxShadow = '0 0 10px rgba(251, 191, 36, 0.72)';
     }
     const priceLabel = o.vip
@@ -234,11 +234,11 @@ function updateOrderBarsDOM() {
     if (pct < 30) {
       fill.style.background = 'linear-gradient(90deg, #dc2626 0%, #ef4444 100%)';
     } else if (pct < 60) {
-      fill.style.background = 'linear-gradient(90deg, #f97316 0%, #f59e0b 55%, #fbbf24 100%)';
+      fill.style.background = 'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)';
     } else {
       fill.style.background = o.vip
-        ? 'linear-gradient(90deg, #f59e0b 0%, #fde047 100%)'
-        : 'linear-gradient(90deg, #f59e0b 0%, #22c55e 45%, #10b981 100%)';
+        ? 'linear-gradient(90deg, #eab308 0%, #fde047 100%)'
+        : 'linear-gradient(90deg, #059669 0%, #10b981 100%)';
     }
   }
 }
@@ -420,7 +420,7 @@ function startService(lvlIdx, opts) {
   } else {
     buildBistro();
   }
-  const sp = game.level.chefSpawns || [{ x: 2.5, y: 4.5 }, { x: 7.5, y: 4.5 }];
+  const sp = game.level.chefSpawns || [{ x: 2.5, y: 4.5 }, { x: 9.5, y: 4.5 }];
   game.chefs = [
     createChef(0, sp[0].x * TILE, rowToY(sp[0].y)),
     createChef(1, sp[1].x * TILE, rowToY(sp[1].y))
@@ -582,7 +582,7 @@ function applyCoopSnapshot(snap) {
   if (scoreDelta > 0 && servedDelta > 0) {
     sfx.playServiceBell(snap.sk >= 3);
     const winSt = game.stations.find(st => st.type === 'window');
-    const wx = winSt ? winSt.x + TILE : 2.0 * TILE;
+    const wx = winSt ? winSt.x + TILE : 3.0 * TILE;
     const wy = winSt ? winSt.y + TILE * 0.35 : rowToY(1.35);
     spawnServeBurst(wx, wy, scoreDelta >= 60);
     addPopup(wx + 12, wy + 8, '+$' + scoreDelta, '#fde047', 1.15);
@@ -2319,7 +2319,7 @@ function update(dt) {
   game.spillTimer -= dt;
   if (game.spillTimer <= 0 && game.spills.length < 3) {
     game.spillTimer = 11 + Math.random() * 5;
-    game.spills.push({ x: (2 + Math.random() * 6) * TILE, y: rowToY(4.5) + (Math.random() - 0.5) * 18 });
+    game.spills.push({ x: (2 + Math.random() * 8) * TILE, y: rowToY(4.5) + (Math.random() - 0.5) * 18 });
   }
 
   // Stray Laser Pointer (Level 2+)
@@ -2329,8 +2329,8 @@ function update(dt) {
       if (laser.cooldown <= 0) {
         laser.active = true;
         laser.timer = 12;
-        laser.x = 5 * TILE; laser.y = rowToY(4.5);
-        laser.tx = (2.0 + Math.random() * 6) * TILE;
+        laser.x = 6 * TILE; laser.y = rowToY(4.5);
+        laser.tx = (2.0 + Math.random() * 8) * TILE;
         laser.ty = rowToY(4.4);
         sfx.playLaserBleep();
         showBanner('laser', 'STRAY LASER! POUNCE FOR +$15');
@@ -2340,7 +2340,7 @@ function update(dt) {
       const ldx = laser.tx - laser.x, ldy = laser.ty - laser.y;
       const ld = Math.hypot(ldx, ldy) || 1;
       if (ld < 18) {
-        laser.tx = (1.8 + Math.random() * 6.4) * TILE;
+        laser.tx = (1.8 + Math.random() * 8.4) * TILE;
         laser.ty = rowToY(2.35 + Math.random() * 2.3);
       } else {
         laser.x += (ldx / ld) * 140 * dt;
@@ -2710,9 +2710,14 @@ function render() {
     ctx.translate((Math.random() - 0.5) * game.screenShake, (Math.random() - 0.5) * game.screenShake);
   }
 
-  ctx.beginPath(); ctx.rect(0, 0, WORLD_W, WORLD_H); ctx.clip();
+  const invScale = layout.scale > 0 ? 1 / layout.scale : 1;
+  const visLeft = -layout.offsetX * invScale;
+  const visRight = (layout.stageW - layout.offsetX) * invScale;
+  const visTop = -layout.offsetY * invScale;
+  const visBot = (layout.stageH - layout.offsetY) * invScale;
 
-  drawTwilightSkyAndPatrons();
+  drawTwilightSkyAndPatrons(visLeft, visRight, visTop);
+  drawTerraceWings(visLeft, visRight, visBot);
   drawWoodDeck();
   drawStations();
 
@@ -2889,8 +2894,8 @@ function render() {
     }
   }
 
-  drawStringLights();
-  drawWeatherEffects();
+  drawStringLights(visLeft, visRight);
+  drawWeatherEffects(visLeft, visRight, visTop, visBot);
   drawWeatherIndicator();
 
   // Warm pulsing golden Rush Hour Fever border glow
@@ -3180,7 +3185,7 @@ renderLevels();
 buildBistro();
 game.chefs = [
   createChef(0, 2.5 * TILE, rowToY(4.5)),
-  createChef(1, 7.5 * TILE, rowToY(4.5))
+  createChef(1, 9.5 * TILE, rowToY(4.5))
 ];
 updateLayoutAndCanvas();
 lastTime = performance.now();

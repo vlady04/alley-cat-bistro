@@ -19,36 +19,38 @@ export function makeStation(id, type, col, row, extra) {
 
 export function buildBistro() {
   game.stations = [];
-  // Top Row (row 1, cols 1..8): zero dead left spacer, zero gap between TRASH and SAUCER
-  game.stations.push(makeStation('win_1', 'window', 1, 1));
-  game.stations.push(makeStation('win_2', 'window', 2, 1));
-  game.stations.push(makeStation('ret_1', 'plate_return', 3, 1, { stackCount: 0 }));
-  game.stations.push(makeStation('plt_1', 'plate_stack', 4, 1, { stackCount: 4 }));
-  game.stations.push(makeStation('sink_1', 'sink', 5, 1, { stackCount: 0 }));
-  game.stations.push(makeStation('trash_1', 'trash', 6, 1));
-  game.stations.push(makeStation('bin_milk', 'milk_bin', 7, 1));
+  // Top Row (row 1, cols 1..10): balanced symmetrical widescreen layout
+  game.stations.push(makeStation('c_t1', 'counter', 1, 1));
+  game.stations.push(makeStation('win_1', 'window', 2, 1));
+  game.stations.push(makeStation('win_2', 'window', 3, 1));
+  game.stations.push(makeStation('ret_1', 'plate_return', 4, 1, { stackCount: 0 }));
+  game.stations.push(makeStation('plt_1', 'plate_stack', 5, 1, { stackCount: 4 }));
+  game.stations.push(makeStation('sink_1', 'sink', 6, 1, { stackCount: 0 }));
+  game.stations.push(makeStation('trash_1', 'trash', 7, 1));
   game.stations.push(makeStation('c_t8', 'counter', 8, 1));
+  game.stations.push(makeStation('bin_milk', 'milk_bin', 9, 1));
+  game.stations.push(makeStation('c_t10', 'counter', 10, 1));
 
   // Left Wall (col 0, rows 2..4)
   game.stations.push(makeStation('bin_salmon', 'salmon_bin', 0, 2));
   game.stations.push(makeStation('bin_tuna', 'tuna_bin', 0, 3));
   game.stations.push(makeStation('bin_herb', 'herb_bin', 0, 4));
 
-  // Right Wall (col 9, rows 2..4)
-  game.stations.push(makeStation('grill_1', 'grill', 9, 2));
-  game.stations.push(makeStation('grill_2', 'grill', 9, 3));
-  game.stations.push(makeStation('steam_1', 'steam', 9, 4));
+  // Right Wall (col 11, rows 2..4)
+  game.stations.push(makeStation('grill_1', 'grill', 11, 2));
+  game.stations.push(makeStation('grill_2', 'grill', 11, 3));
+  game.stations.push(makeStation('steam_1', 'steam', 11, 4));
 
-  // Bottom Wall (row 5, cols 1..8): CHOP 1 at col 3 (clear of joystick), CHOP 2 at col 6
+  // Bottom Wall (row 5, cols 1..10): symmetrical CHOP stations at cols 3 & 8
   for (let c = 1; c <= COLS - 2; c++) {
     if (c === 3) game.stations.push(makeStation('chop_1', 'chop', c, 5));
-    else if (c === 6) game.stations.push(makeStation('chop_2', 'chop', c, 5));
+    else if (c === 8) game.stations.push(makeStation('chop_2', 'chop', c, 5));
     else game.stations.push(makeStation('c_b' + c, 'counter', c, 5));
   }
 
-  // Compact 2-tile center plating island (row 3, cols 4..5 — 3 open tiles left/right, 1 full lane top/bottom)
-  game.stations.push(makeStation('isl_1', 'counter', 4, 3));
-  game.stations.push(makeStation('isl_2', 'counter', 5, 3));
+  // Symmetrical 2-tile center plating island (row 3, cols 5..6)
+  game.stations.push(makeStation('isl_1', 'counter', 5, 3));
+  game.stations.push(makeStation('isl_2', 'counter', 6, 3));
 }
 
 export function findTargetStation(chef) {
@@ -89,117 +91,247 @@ export function resolveCircleRect(c, r) {
 }
 
 // =========================================================================
-// PAINTERLY 2.5D TWILIGHT RENDERING (SLEEK SKY_H STRIP)
+// FULL-BLEED 2.5D ROOFTOP TERRACE WINGS (BEHIND/BESIDE KITCHEN WALLS)
 // =========================================================================
-export function drawTwilightSkyAndPatrons() {
+export function drawTerraceWings(visLeft, visRight, visBot) {
+  const ctx = dom.ctx;
+  const x0 = Math.floor(Math.min(0, visLeft)) - 4;
+  const x1 = Math.ceil(Math.max(WORLD_W, visRight)) + 4;
+  const yBot = Math.ceil(Math.max(WORLD_H, visBot)) + 4;
+
+  // Low-contrast twilight wood terrace deck continuation
+  const wingGrad = ctx.createLinearGradient(0, SKY_H, 0, yBot);
+  wingGrad.addColorStop(0, '#36221b');
+  wingGrad.addColorStop(0.45, '#2b1b18');
+  wingGrad.addColorStop(1, '#1c1216');
+  ctx.fillStyle = wingGrad;
+  ctx.fillRect(x0, SKY_H, x1 - x0, yBot - SKY_H);
+
+  // Subtle horizontal terrace deck plank lines
+  ctx.strokeStyle = 'rgba(14, 7, 10, 0.42)';
+  ctx.lineWidth = 1.2;
+  for (let py = SKY_H; py < yBot; py += 24) {
+    ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x1, py); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 210, 170, 0.04)';
+    ctx.beginPath(); ctx.moveTo(x0, py + 1.5); ctx.lineTo(x1, py + 1.5); ctx.stroke();
+    ctx.strokeStyle = 'rgba(14, 7, 10, 0.42)';
+  }
+
+  // Parapet wooden railing edge aligned seamlessly with top of counters (SKY_H)
+  ctx.fillStyle = '#472d20';
+  ctx.fillRect(x0, SKY_H - 2, x1 - x0, 8);
+  ctx.fillStyle = 'rgba(255, 224, 178, 0.14)';
+  ctx.fillRect(x0, SKY_H - 2, x1 - x0, 1.5);
+  ctx.strokeStyle = '#1E1B18';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(x0, SKY_H + 6); ctx.lineTo(x1, SKY_H + 6); ctx.stroke();
+
+  // Cozy side props (dim warm lantern post + potted plants) outside left & right walls
+  const t = game.totalTime;
+  const drawSidePlant = (px, py, sc) => {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(sc, sc);
+    ctx.fillStyle = 'rgba(8, 5, 14, 0.35)';
+    ctx.beginPath(); ctx.ellipse(2, 13, 14, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2d6a4f';
+    ctx.strokeStyle = '#1E1B18';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(-6, -2, 8.5, 0, Math.PI * 2); ctx.arc(6, -1, 8, 0, Math.PI * 2); ctx.arc(0, -8, 9, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#52b788';
+    ctx.beginPath(); ctx.arc(-3, -6, 4.5, 0, Math.PI * 2); ctx.arc(4, -3, 3.8, 0, Math.PI * 2); ctx.fill();
+    // Terracotta pot rim
+    ctx.fillStyle = '#9c4a2d';
+    ctx.beginPath(); ctx.roundRect(-10, 2, 20, 11, 3); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  };
+
+  const drawSideLantern = (lx, ly, ph) => {
+    const pulse = 0.88 + 0.12 * Math.sin(t * 2.1 + ph);
+    ctx.save();
+    const glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, 58 * pulse);
+    glow.addColorStop(0, 'rgba(255, 208, 128, 0.2)');
+    glow.addColorStop(1, 'rgba(255, 180, 90, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(lx, ly, 58 * pulse, 0, Math.PI * 2); ctx.fill();
+    // Post & warm paper lantern head
+    ctx.fillStyle = '#2a1d28';
+    ctx.strokeStyle = '#1E1B18';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.roundRect(lx - 4, ly + 8, 8, 22, 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath(); ctx.roundRect(lx - 7, ly - 8, 14, 16, 5); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#3b242c';
+    ctx.beginPath(); ctx.roundRect(lx - 9, ly - 10, 18, 4, 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  };
+
+  if (visLeft < -24) {
+    drawSideLantern(-38, SKY_H + 54, 0.3);
+    drawSidePlant(-36, SKY_H + 162, 0.95);
+    drawSidePlant(-42, WORLD_H - 64, 0.85);
+    if (visLeft < -92) {
+      drawSidePlant(-96, SKY_H + 110, 1.0);
+    }
+  }
+  if (visRight > WORLD_W + 24) {
+    drawSideLantern(WORLD_W + 38, SKY_H + 54, 2.2);
+    drawSidePlant(WORLD_W + 36, SKY_H + 162, 0.95);
+    drawSidePlant(WORLD_W + 42, WORLD_H - 64, 0.85);
+    if (visRight > WORLD_W + 92) {
+      drawSidePlant(WORLD_W + 96, SKY_H + 110, 1.0);
+    }
+  }
+
+  // Subtle grounded cast shadow right around the outer perimeter of the kitchen box
+  const shOuter = ctx.createLinearGradient(0, WORLD_H, 0, WORLD_H + 14);
+  shOuter.addColorStop(0, 'rgba(6, 3, 10, 0.52)');
+  shOuter.addColorStop(1, 'rgba(6, 3, 10, 0)');
+  ctx.fillStyle = shOuter;
+  ctx.fillRect(-4, WORLD_H, WORLD_W + 8, 14);
+}
+
+// =========================================================================
+// FULL-BLEED PAINTERLY 2.5D TWILIGHT SKY & PATRONS
+// =========================================================================
+export function drawTwilightSkyAndPatrons(visLeft = 0, visRight = WORLD_W, visTop = 0) {
   const ctx = dom.ctx;
   const t = game.totalTime;
+  const x0 = Math.floor(Math.min(0, visLeft)) - 4;
+  const x1 = Math.ceil(Math.max(WORLD_W, visRight)) + 4;
+  const yTop = Math.floor(Math.min(0, visTop)) - 4;
+  const fullW = x1 - x0;
 
-  // Deep sunset-to-twilight sky gradient
-  const sky = ctx.createLinearGradient(0, 0, 0, SKY_H);
-  sky.addColorStop(0, '#0f0d22');
-  sky.addColorStop(0.45, '#301e4a');
-  sky.addColorStop(0.78, '#9a4c4b');
+  // Deep sunset-to-twilight sky gradient extending edge-to-edge & above frame
+  const sky = ctx.createLinearGradient(0, yTop, 0, SKY_H);
+  sky.addColorStop(0, '#0b0a1b');
+  sky.addColorStop(0.35, '#191331');
+  sky.addColorStop(0.65, '#3b2454');
+  sky.addColorStop(0.86, '#9a4c4b');
   sky.addColorStop(1, '#e08e5a');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, WORLD_W, SKY_H);
+  ctx.fillRect(x0, yTop, fullW, SKY_H - yTop);
 
-  // Subtle warm sunset horizon halo
-  const horizonGlow = ctx.createRadialGradient(WORLD_W * 0.5, SKY_H + 6, 16, WORLD_W * 0.5, SKY_H + 6, WORLD_W * 0.5);
+  // Warm sunset horizon halo spanning full width
+  const horizonGlow = ctx.createRadialGradient(WORLD_W * 0.5, SKY_H + 6, 20, WORLD_W * 0.5, SKY_H + 6, Math.max(WORLD_W * 0.55, fullW * 0.45));
   horizonGlow.addColorStop(0, 'rgba(255, 198, 128, 0.34)');
   horizonGlow.addColorStop(1, 'rgba(255, 198, 128, 0)');
   ctx.fillStyle = horizonGlow;
-  ctx.fillRect(0, 0, WORLD_W, SKY_H);
+  ctx.fillRect(x0, yTop, fullW, SKY_H - yTop);
 
   // Soft harvest moon placed in clear open sky above skyline
-  const moonX = WORLD_W * 0.43;
+  const moonX = WORLD_W * 0.46;
   const moonY = 12;
-  const moonHalo = ctx.createRadialGradient(moonX, moonY, 3, moonX, moonY, 24);
-  moonHalo.addColorStop(0, 'rgba(254, 243, 199, 0.38)');
+  const moonHalo = ctx.createRadialGradient(moonX, moonY, 3, moonX, moonY, 26);
+  moonHalo.addColorStop(0, 'rgba(254, 243, 199, 0.42)');
   moonHalo.addColorStop(1, 'rgba(254, 243, 199, 0)');
   ctx.fillStyle = moonHalo;
-  ctx.beginPath(); ctx.arc(moonX, moonY, 24, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX, moonY, 26, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#fef3c7';
-  ctx.beginPath(); ctx.arc(moonX, moonY, 7.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX, moonY, 7.6, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#24183d';
-  ctx.beginPath(); ctx.arc(moonX + 3, moonY - 1.2, 6.7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX + 2.8, moonY - 1.2, 6.5, 0, Math.PI * 2); ctx.fill();
 
-  // Parallax twinkling stars
+  // Parallax twinkling stars tiling cleanly across full viewport width
   for (const st of stars) {
-    const sx = (st.x + t * (1.2 + st.depth * 2.2)) % WORLD_W;
-    const twinkle = 0.45 + 0.55 * Math.sin(t * (1.8 + st.depth * 1.6) + st.ph);
-    ctx.fillStyle = 'rgba(255, 250, 224, ' + (twinkle * (0.45 + st.depth * 0.5)) + ')';
-    ctx.beginPath(); ctx.arc(sx, st.y, st.r, 0, Math.PI * 2); ctx.fill();
-    if (st.bright && twinkle > 0.72) {
-      const len = st.r * 2.4;
-      ctx.strokeStyle = 'rgba(255, 250, 224, ' + ((twinkle - 0.5) * 0.9) + ')';
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(sx - len, st.y); ctx.lineTo(sx + len, st.y);
-      ctx.moveTo(sx, st.y - len); ctx.lineTo(sx, st.y + len);
-      ctx.stroke();
+    const rawX = ((st.x + t * (1.2 + st.depth * 2.2)) % WORLD_W);
+    for (const shift of [-WORLD_W, 0, WORLD_W]) {
+      const sx = rawX + shift;
+      if (sx < x0 - 6 || sx > x1 + 6) continue;
+      const twinkle = 0.45 + 0.55 * Math.sin(t * (1.8 + st.depth * 1.6) + st.ph);
+      ctx.fillStyle = 'rgba(255, 250, 224, ' + (twinkle * (0.45 + st.depth * 0.5)) + ')';
+      ctx.beginPath(); ctx.arc(sx, st.y, st.r, 0, Math.PI * 2); ctx.fill();
+      if (st.bright && twinkle > 0.72) {
+        const len = st.r * 2.4;
+        ctx.strokeStyle = 'rgba(255, 250, 224, ' + ((twinkle - 0.5) * 0.9) + ')';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(sx - len, st.y); ctx.lineTo(sx + len, st.y);
+        ctx.moveTo(sx, st.y - len); ctx.lineTo(sx, st.y + len);
+        ctx.stroke();
+      }
     }
   }
 
-  // Far parallax cloud layer
+  // Far parallax clouds wrapped across full viewport width
   for (const cl of clouds) {
     if (cl.layer !== 0) continue;
     const hw = cl.w / 2;
-    ctx.fillStyle = 'rgba(255, 200, 175, 0.14)';
-    ctx.beginPath(); ctx.ellipse(cl.x, cl.y, hw, cl.h, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cl.x - hw * 0.38, cl.y + 2, hw * 0.52, cl.h * 0.72, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(cl.x + hw * 0.34, cl.y + 1.5, hw * 0.56, cl.h * 0.78, 0, 0, Math.PI * 2); ctx.fill();
+    for (const shift of [-WORLD_W, 0, WORLD_W]) {
+      const cx = cl.x + shift;
+      if (cx + hw < x0 || cx - hw > x1) continue;
+      ctx.fillStyle = 'rgba(255, 200, 175, 0.14)';
+      ctx.beginPath(); ctx.ellipse(cx, cl.y, hw, cl.h, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx - hw * 0.38, cl.y + 2, hw * 0.52, cl.h * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx + hw * 0.34, cl.y + 1.5, hw * 0.56, cl.h * 0.78, 0, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
-  // Distant mid-tone skyline silhouette (compact across WORLD_W)
-  ctx.fillStyle = '#2d1f49';
-  const farBldgs = [
-    [22, 22, 34], [68, 17, 40], [185, 24, 38], [260, 21, 44],
-    [390, 22, 42], [470, 16, 40], [540, 20, 38], [610, 18, 42]
+  // Repeating distant skyline silhouette across full viewport width
+  const farPattern = [
+    [16, 20, 38], [66, 15, 44], [126, 23, 36], [190, 22, 44],
+    [256, 18, 40], [326, 24, 46], [420, 20, 42], [490, 16, 40],
+    [560, 21, 44], [630, 17, 46], [700, 22, 40], [760, 18, 46]
   ];
-  for (const [bx, by, bw] of farBldgs) {
-    ctx.fillRect(bx, by, bw, SKY_H - by);
+  ctx.fillStyle = '#2d1f49';
+  for (const tileOff of [-WORLD_W, 0, WORLD_W]) {
+    for (const [bx, by, bw] of farPattern) {
+      const x = bx + tileOff;
+      if (x + bw < x0 || x > x1) continue;
+      ctx.fillRect(x, by, bw, SKY_H - by);
+    }
   }
 
-  // Near parallax cloud wisps
+  // Near parallax cloud wisps wrapped edge-to-edge
   for (const cl of clouds) {
     if (cl.layer !== 1) continue;
     const hw = cl.w / 2;
-    ctx.fillStyle = 'rgba(255, 224, 196, 0.2)';
-    ctx.beginPath(); ctx.ellipse(cl.x, cl.y, hw, cl.h, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(252, 176, 134, 0.18)';
-    ctx.beginPath(); ctx.ellipse(cl.x + hw * 0.15, cl.y + cl.h * 0.35, hw * 0.7, cl.h * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+    for (const shift of [-WORLD_W, 0, WORLD_W]) {
+      const cx = cl.x + shift;
+      if (cx + hw < x0 || cx - hw > x1) continue;
+      ctx.fillStyle = 'rgba(255, 224, 196, 0.2)';
+      ctx.beginPath(); ctx.ellipse(cx, cl.y, hw, cl.h, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(252, 176, 134, 0.18)';
+      ctx.beginPath(); ctx.ellipse(cx + hw * 0.15, cl.y + cl.h * 0.35, hw * 0.7, cl.h * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
-  // Foreground dark indigo city buildings & warm softly glowing windows
-  ctx.fillStyle = '#1b1633';
-  const bldgs = [
-    [8, 18, 38], [52, 12, 42], [220, 16, 38], [320, 14, 44],
-    [440, 12, 46], [510, 19, 38], [568, 11, 44], [626, 17, 40]
+  // Repeating foreground indigo city buildings & warm softly glowing windows
+  const nearPattern = [
+    [10, 17, 42], [62, 11, 46], [122, 18, 40], [286, 15, 42],
+    [426, 12, 48], [500, 18, 40], [568, 10, 48], [642, 16, 44],
+    [704, 12, 46], [764, 18, 44]
   ];
-  for (const [bx, by, bw] of bldgs) {
-    ctx.fillRect(bx, by, bw, SKY_H - by);
-    ctx.fillStyle = 'rgba(252, 211, 77, 0.12)';
-    ctx.fillRect(bx, by, bw, 1.4);
-    for (let wy = by + 5; wy < SKY_H - 6; wy += 9) {
-      for (let wx = bx + 5; wx < bx + bw - 6; wx += 10) {
-        if ((wx + wy) % 3 !== 0) {
-          const glow = 0.72 + 0.22 * Math.sin(t * 1.1 + wx * 0.4 + wy * 0.7);
-          ctx.fillStyle = 'rgba(253, 230, 138, ' + glow.toFixed(2) + ')';
-          ctx.fillRect(wx, wy, 4.5, 5);
+  for (const tileOff of [-WORLD_W, 0, WORLD_W]) {
+    for (const [bx, by, bw] of nearPattern) {
+      const x = bx + tileOff;
+      if (x + bw < x0 || x > x1) continue;
+      ctx.fillStyle = '#1b1633';
+      ctx.fillRect(x, by, bw, SKY_H - by);
+      ctx.fillStyle = 'rgba(252, 211, 77, 0.12)';
+      ctx.fillRect(x, by, bw, 1.4);
+      for (let wy = by + 5; wy < SKY_H - 6; wy += 9) {
+        for (let wx = x + 5; wx < x + bw - 6; wx += 10) {
+          if ((Math.abs(Math.round(bx)) + wx + wy) % 3 !== 0) {
+            const glow = 0.72 + 0.22 * Math.sin(t * 1.1 + wx * 0.4 + wy * 0.7);
+            ctx.fillStyle = 'rgba(253, 230, 138, ' + glow.toFixed(2) + ')';
+            ctx.fillRect(wx, wy, 4.5, 5);
+          }
         }
       }
     }
-    ctx.fillStyle = '#1b1633';
   }
   // Rooftop antenna / water tower silhouettes
-  ctx.fillRect(66, 6, 13, 7);
+  ctx.fillStyle = '#1b1633';
+  ctx.fillRect(78, 5, 13, 6);
   ctx.strokeStyle = '#1b1633';
   ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(590, 11); ctx.lineTo(590, 4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(590, 10); ctx.lineTo(590, 3); ctx.stroke();
 
-  // Rooftop planter foliage along parapet
-  for (const px of [58, 290, 468, 624]) {
+  // Rooftop planter foliage along full parapet
+  for (const px of [-68, 52, 340, 540, 748, WORLD_W + 68]) {
+    if (px < x0 - 20 || px > x1 + 20) continue;
     ctx.fillStyle = 'rgba(12, 10, 24, 0.35)';
     ctx.beginPath(); ctx.ellipse(px + 2, SKY_H - 3, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#2d6a4f';
@@ -870,11 +1002,103 @@ export function drawItemIcon(itemKey, cx, cy, sz, rot, scaleVal) {
   ctx.restore();
 }
 
+function drawCornerCap(ctx, col, row) {
+  const x = col * TILE;
+  const y = rowToY(row);
+  const cx = x + TILE / 2;
+  const isTop = row === 1;
+  ctx.save();
+
+  // Matching grounded 2.5D drop shadow
+  ctx.fillStyle = 'rgba(12, 8, 22, 0.28)';
+  ctx.beginPath(); ctx.roundRect(x + 3, y + 7, TILE - 4, TILE - 3, 10); ctx.fill();
+  ctx.fillStyle = 'rgba(12, 8, 22, 0.22)';
+  ctx.beginPath(); ctx.roundRect(x + 1.5, y + 4, TILE - 3, TILE - 3, 9); ctx.fill();
+
+  // Matching dark-oak perimeter cabinet & vertical front skirt
+  ctx.fillStyle = '#6f452c';
+  ctx.strokeStyle = PROP_OUTLINE;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.roundRect(x + 2, y + 2, TILE - 4, TILE - 4, 8); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = '#4f2f1d';
+  ctx.beginPath();
+  ctx.roundRect(x + 3.2, y + TILE - 15, TILE - 6.4, 12, [0, 0, 6.5, 6.5]);
+  ctx.fill();
+
+  // Matching warm countertop sheen gradient
+  const topGrad = ctx.createLinearGradient(x, y + 5, x, y + TILE - 16);
+  topGrad.addColorStop(0, '#d6b18f');
+  topGrad.addColorStop(0.32, '#b68c67');
+  topGrad.addColorStop(1, '#b68c67');
+  ctx.fillStyle = topGrad;
+  ctx.beginPath(); ctx.roundRect(x + 5, y + 5, TILE - 10, TILE - 21, 6); ctx.fill();
+
+  // Crisp bevel highlight & front edge seam
+  ctx.strokeStyle = 'rgba(255, 250, 235, 0.42)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(x + 10, y + 6.5);
+  ctx.lineTo(x + TILE - 10, y + 6.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = PROP_OUTLINE;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x + 5.5, y + TILE - 16);
+  ctx.lineTo(x + TILE - 5.5, y + TILE - 16);
+  ctx.stroke();
+
+  // Matching wood grain strokes
+  ctx.strokeStyle = 'rgba(66, 38, 22, 0.2)';
+  ctx.lineWidth = 1;
+  const seed = (col * 7 + row * 13) % 5;
+  for (let gy = 13; gy < TILE - 20; gy += 10) {
+    ctx.beginPath();
+    ctx.moveTo(x + 8, y + gy + (seed % 2));
+    ctx.quadraticCurveTo(cx, y + gy - 1.5 + ((seed + gy) % 3), x + TILE - 8, y + gy + 0.5);
+    ctx.stroke();
+  }
+
+  // Subtle decorative corner accent (tiny brass cap nail or herb pot on top corners)
+  if (isTop) {
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.14)';
+    ctx.beginPath(); ctx.arc(cx, y + 24, 12, 0, Math.PI * 2); ctx.fill();
+    // Cozy miniature potted basil sprig
+    ctx.fillStyle = '#c2410c';
+    ctx.strokeStyle = PROP_OUTLINE;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(cx - 8, y + 24, 16, 11, [2, 2, 5, 5]); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath(); ctx.ellipse(cx, y + 24, 8, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#4ade80';
+    ctx.beginPath(); ctx.ellipse(cx - 5, y + 18, 5, 3.2, -0.55, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx + 5, y + 18, 5, 3.2, 0.55, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath(); ctx.ellipse(cx, y + 14.5, 4.4, 5.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else {
+    // Subtle corner brass plate rivet detail for crisp bottom corners
+    ctx.fillStyle = '#a16207';
+    ctx.strokeStyle = PROP_OUTLINE;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(x + 12, y + 13, 2.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + TILE - 12, y + 13, 2.1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 export function drawStations() {
   const ctx = dom.ctx;
   const t = game.totalTime;
   const myChef = game.chefs[game.activeChefIdx];
   const targetS = (game.state === 'PLAYING' && myChef) ? findTargetStation(myChef) : null;
+
+  // Render matching 2.5D corner cabinet caps on all 4 outer corners
+  drawCornerCap(ctx, 0, 1);
+  drawCornerCap(ctx, COLS - 1, 1);
+  drawCornerCap(ctx, 0, ROWS - 1);
+  drawCornerCap(ctx, COLS - 1, ROWS - 1);
 
   for (const s of game.stations) {
     const x = s.x, y = s.y;
@@ -1352,7 +1576,7 @@ export function drawChopPrompts() {
   }
 }
 
-export function drawStringLights() {
+export function drawStringLights(visLeft = 0, visRight = WORLD_W) {
   const ctx = dom.ctx;
   const t = game.totalTime;
   const isWind = weather.mode === 'WIND_GUST';
@@ -1363,54 +1587,69 @@ export function drawStringLights() {
   const sway = Math.sin(t * swayFreq) * swayAmp + Math.sin(t * (swayFreq * 1.8)) * (isWind ? 2.8 : 1.1) + windBias * 0.4;
   const sagY = 23 + sway * 0.65;
 
-  // Soft shadow cord slightly below wire
-  ctx.strokeStyle = 'rgba(16, 12, 28, 0.25)';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(0, 8);
-  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY + 2.5, WORLD_W, 9.5);
-  ctx.stroke();
+  const spanStart = Math.min(0, visLeft) - 24;
+  const spanEnd = Math.max(WORLD_W, visRight) + 24;
+  const segW = WORLD_W / 8;
 
-  // Main dark festoon cable
-  ctx.strokeStyle = 'rgba(28, 19, 38, 0.7)';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(0, 5.5);
-  ctx.quadraticCurveTo(WORLD_W / 2 + windBias, sagY, WORLD_W, 7);
-  ctx.stroke();
+  // Helper returning cable height along repeating gentle swags outside/inside kitchen
+  const firstAnchor = Math.floor(spanStart / WORLD_W) * WORLD_W;
+  for (let ax = firstAnchor; ax < spanEnd; ax += WORLD_W) {
+    const x0 = ax;
+    const x1 = ax + WORLD_W;
+    const midX = (x0 + x1) / 2 + windBias;
+    const yL = 5.5;
+    const yR = 7;
 
-  for (let i = 1; i <= 7; i++) {
-    const u = i / 8;
-    const bx = WORLD_W * u + 2 * (1 - u) * u * windBias;
-    const by = (1 - u) * (1 - u) * 5.5 + 2 * (1 - u) * u * sagY + u * u * 7;
-    const pulse = 0.88 + 0.12 * Math.sin(t * 2.3 + i * 1.1);
+    // Soft shadow cord slightly below wire
+    ctx.strokeStyle = 'rgba(16, 12, 28, 0.25)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, yL + 2.5);
+    ctx.quadraticCurveTo(midX, sagY + 2.5, x1, yR + 2.5);
+    ctx.stroke();
 
-    // Subtle socket cap
-    ctx.fillStyle = '#251d36';
-    ctx.fillRect(bx - 2, by - 1, 4, 4);
+    // Main dark festoon cable
+    ctx.strokeStyle = 'rgba(28, 19, 38, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x0, yL);
+    ctx.quadraticCurveTo(midX, sagY, x1, yR);
+    ctx.stroke();
 
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    // Wide soft warm ambient glow pool
-    const outer = ctx.createRadialGradient(bx, by + 4, 2, bx, by + 4, 42 * pulse);
-    outer.addColorStop(0, 'rgba(255, 214, 128, 0.28)');
-    outer.addColorStop(0.55, 'rgba(245, 158, 11, 0.1)');
-    outer.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    ctx.fillStyle = outer;
-    ctx.beginPath(); ctx.arc(bx, by + 4, 42 * pulse, 0, Math.PI * 2); ctx.fill();
+    for (let i = 1; i <= 7; i++) {
+      const u = i / 8;
+      const bx = x0 + WORLD_W * u + 2 * (1 - u) * u * windBias;
+      if (bx < spanStart - 40 || bx > spanEnd + 40) continue;
+      const by = (1 - u) * (1 - u) * yL + 2 * (1 - u) * u * sagY + u * u * yR;
+      const pulse = 0.88 + 0.12 * Math.sin(t * 2.3 + (ax / segW + i) * 1.1);
 
-    // Crisp warm bulb halo
-    const g = ctx.createRadialGradient(bx, by + 3, 1, bx, by + 3, 15 * pulse);
-    g.addColorStop(0, 'rgba(255, 249, 220, 0.96)');
-    g.addColorStop(0.45, 'rgba(252, 211, 77, 0.65)');
-    g.addColorStop(1, 'rgba(252, 211, 77, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(bx, by + 3, 15 * pulse, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+      // Subtle socket cap
+      ctx.fillStyle = '#251d36';
+      ctx.fillRect(bx - 2, by - 1, 4, 4);
 
-    // Warm filament dot
-    ctx.fillStyle = '#fffbeb';
-    ctx.beginPath(); ctx.arc(bx, by + 3.2, 2.4, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      // Wide soft warm ambient glow pool
+      const outer = ctx.createRadialGradient(bx, by + 4, 2, bx, by + 4, 42 * pulse);
+      outer.addColorStop(0, 'rgba(255, 214, 128, 0.28)');
+      outer.addColorStop(0.55, 'rgba(245, 158, 11, 0.1)');
+      outer.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = outer;
+      ctx.beginPath(); ctx.arc(bx, by + 4, 42 * pulse, 0, Math.PI * 2); ctx.fill();
+
+      // Crisp warm bulb halo
+      const g = ctx.createRadialGradient(bx, by + 3, 1, bx, by + 3, 15 * pulse);
+      g.addColorStop(0, 'rgba(255, 249, 220, 0.96)');
+      g.addColorStop(0.45, 'rgba(252, 211, 77, 0.65)');
+      g.addColorStop(1, 'rgba(252, 211, 77, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(bx, by + 3, 15 * pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+
+      // Warm filament dot
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath(); ctx.arc(bx, by + 3.2, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -1484,7 +1723,7 @@ export function drawAimReticle(preview) {
 // =========================================================================
 // ROOFTOP WEATHER EFFECTS & COMPACT HUD INDICATOR (CAPPED FOR 60FPS)
 // =========================================================================
-export function drawWeatherEffects() {
+export function drawWeatherEffects(visLeft = 0, visRight = WORLD_W, visTop = 0, visBot = WORLD_H) {
   if (weather.mode === 'CLEAR') return;
   const ctx = dom.ctx;
   const fade = Math.min(1, weather.timer / 1.5, (weather.duration - weather.timer + 0.01) / 1.0);
@@ -1513,9 +1752,13 @@ export function drawWeatherEffects() {
       ctx.restore();
     }
   } else if (weather.mode === 'LIGHT_RAIN') {
-    // Soft cool twilight drizzle tint
+    // Soft cool twilight drizzle tint across the entire viewport
+    const rl = Math.min(0, visLeft);
+    const rt = Math.min(0, visTop);
+    const rw = Math.max(WORLD_W, visRight) - rl;
+    const rh = Math.max(WORLD_H, visBot) - rt;
     ctx.fillStyle = 'rgba(56, 100, 150, ' + (0.1 * fade).toFixed(2) + ')';
-    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+    ctx.fillRect(rl, rt, rw, rh);
 
     // Expanding deck splash rings
     ctx.strokeStyle = 'rgba(186, 230, 253, ' + (0.45 * fade).toFixed(2) + ')';

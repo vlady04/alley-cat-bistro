@@ -20,11 +20,11 @@ let lastColNormY = 0;
 
 const OPEN_AISLE_WAYPOINTS = [
   { x: 2.5 * TILE, y: rowToY(2.5) },
-  { x: 5.0 * TILE, y: rowToY(2.5) },
-  { x: 7.5 * TILE, y: rowToY(2.5) },
+  { x: 6.0 * TILE, y: rowToY(2.5) },
+  { x: 9.5 * TILE, y: rowToY(2.5) },
   { x: 2.5 * TILE, y: rowToY(4.5) },
-  { x: 5.0 * TILE, y: rowToY(4.5) },
-  { x: 7.5 * TILE, y: rowToY(4.5) }
+  { x: 6.0 * TILE, y: rowToY(4.5) },
+  { x: 9.5 * TILE, y: rowToY(4.5) }
 ];
 
 function isPointClearOfStations(px, py, pad = ROOMBA_COL_R + 4) {
@@ -55,7 +55,7 @@ function pickEscapeWaypoint(fromX, fromY, normX, normY) {
       best = wp;
     }
   }
-  return best || { x: 5.0 * TILE, y: rowToY(4.5) };
+  return best || { x: 6.0 * TILE, y: rowToY(4.5) };
 }
 
 function separateCircleFromRectMTV(pos, r, rectX, rectY, rectW, rectH) {
@@ -99,7 +99,7 @@ function canBumpEntity(key, nowSec) {
 }
 
 export function resetRoomba() {
-  roomba.x = 5.0 * TILE;
+  roomba.x = 6.0 * TILE;
   roomba.y = rowToY(4.5);
   roomba.vx = 0;
   roomba.vy = 0;
@@ -330,7 +330,7 @@ export function updateRoomba(dt) {
     }
   } else {
     // Lower open walkway lane well clear of the 2-tile center island
-    tx = roomba.patrolDir > 0 ? 8.0 * TILE : 2.0 * TILE;
+    tx = roomba.patrolDir > 0 ? 10.0 * TILE : 2.0 * TILE;
     ty = rowToY(4.5);
     if (Math.abs(roomba.x - tx) < 20) roomba.patrolDir *= -1;
   }
