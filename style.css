@@ -989,11 +989,43 @@ button {
   display: block;
 }
 
+.level-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-columns: minmax(256px, 44%);
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 6px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(252, 211, 77, 0.45) rgba(255, 255, 255, 0.06);
+}
+
+.level-grid .level-card {
+  scroll-snap-align: start;
+}
+
+.lc-paws {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: #fca5a5;
+  margin-left: 2px;
+  line-height: 0;
+}
+
+@media (max-width: 500px) {
+  .level-grid { grid-auto-columns: minmax(230px, 84%); }
+}
+
 @media (max-height: 430px) {
-  .level-grid { gap: 7px; }
+  .level-grid { gap: 7px; grid-auto-columns: minmax(248px, 42%); }
   .level-card { min-height: 76px; padding: 8px 10px 7px; gap: 3px; }
-  .lc-name { font-size: 13px; }
-  .lc-desc { font-size: 9.8px; }
+  .lc-name { font-size: 12.5px; }
+  .lc-desc { font-size: 9.5px; }
 }
 
 /* =========================================================================

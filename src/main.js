@@ -244,23 +244,58 @@ function updateOrderBarsDOM() {
   }
 }
 
+function getPawSVG(size = 10) {
+  return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+    '<ellipse cx="8" cy="10.8" rx="3.8" ry="3.1"/>' +
+    '<circle cx="3.3" cy="6.6" r="1.6"/><circle cx="6.2" cy="4.2" r="1.6"/>' +
+    '<circle cx="9.8" cy="4.2" r="1.6"/><circle cx="12.7" cy="6.6" r="1.6"/>' +
+  '</svg>';
+}
+
 function getMiniLayoutSVG(kind, swatch) {
   const accent = (swatch && swatch[1]) || '#f59e0b';
   const hi = (swatch && swatch[2]) || '#d6b18f';
-  const frame = '<rect x="1" y="1" width="42" height="20" rx="2.5" fill="none" stroke="' + hi + '" stroke-width="2" stroke-opacity="0.7"/>';
+  const frame = '<rect x="1" y="1" width="42" height="20" rx="2.5" fill="none" stroke="' + hi + '" stroke-width="1.8" stroke-opacity="0.72"/>';
   let inner = '';
   if (kind === 'island') {
     inner = '<rect x="17" y="9" width="10" height="4" rx="1" fill="' + accent + '"/>';
+  } else if (kind === 'greenhouse') {
+    inner = '<rect x="14" y="9" width="8" height="4" rx="1" fill="' + accent + '"/>' +
+      '<circle cx="28" cy="11" r="2.6" fill="#ea8a3c"/>';
   } else if (kind === 'split') {
     inner = '<rect x="19" y="3" width="3" height="11" rx="0.8" fill="' + accent + '"/>' +
       '<ellipse cx="11" cy="14" rx="3" ry="1.8" fill="#7dd3fc" opacity="0.85"/>' +
       '<ellipse cx="32" cy="13" rx="3.2" ry="1.8" fill="#7dd3fc" opacity="0.85"/>';
+  } else if (kind === 'boats') {
+    inner = '<rect x="2.5" y="2.5" width="7" height="17" rx="1" fill="#0f5c6e"/>' +
+      '<rect x="3.5" y="4.5" width="5" height="4" rx="1.5" fill="' + accent + '"/>' +
+      '<rect x="3.5" y="12" width="5" height="4" rx="1.5" fill="#fb8564"/>';
+  } else if (kind === 'roomba') {
+    inner = '<rect x="17" y="8" width="10" height="3.5" rx="1" fill="' + accent + '"/>' +
+      '<circle cx="22" cy="15.5" r="2.8" fill="#f1f5f9" stroke="#1e293b" stroke-width="0.9"/>' +
+      '<circle cx="11" cy="13" r="2.1" fill="#f9a8d4" opacity="0.8"/>';
+  } else if (kind === 'barges') {
+    inner = '<rect x="18.5" y="2" width="7" height="18" fill="#0e7490"/>' +
+      '<rect x="4" y="5" width="13" height="10" rx="1.5" fill="' + accent + '" fill-opacity="0.35" stroke="' + accent + '" stroke-width="1"/>' +
+      '<rect x="27" y="7" width="13" height="10" rx="1.5" fill="' + accent + '" fill-opacity="0.35" stroke="' + accent + '" stroke-width="1"/>';
+  } else if (kind === 'subway') {
+    inner = '<rect x="12" y="9" width="20" height="4" rx="1" fill="' + accent + '"/>' +
+      '<path d="M34 5 L38 11 L34 17" fill="none" stroke="#fde047" stroke-width="1.3"/>';
   } else if (kind === 'cart') {
     inner = '<line x1="8" y1="11" x2="36" y2="11" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="2 1.5"/>' +
       '<rect x="16" y="8" width="11" height="6" rx="1.2" fill="' + accent + '" stroke="#fef3c7" stroke-width="0.9"/>';
-  } else if (kind === 'conveyor') {
-    inner = '<rect x="12" y="9" width="20" height="4.5" rx="1" fill="#334155" stroke="' + accent + '" stroke-width="0.8"/>' +
-      '<path d="M16 11.2 L19 9.7 L19 12.7 Z M22 11.2 L25 9.7 L25 12.7 Z" fill="' + accent + '" transform="rotate(180 20.5 11.2)"/>';
+  } else if (kind === 'ice') {
+    inner = '<ellipse cx="12" cy="11" rx="5.5" ry="3.2" fill="#7dd3fc" opacity="0.65"/>' +
+      '<ellipse cx="32" cy="11" rx="5.5" ry="3.2" fill="#7dd3fc" opacity="0.65"/>' +
+      '<rect x="19" y="9" width="6" height="4" rx="1" fill="' + hi + '"/>';
+  } else if (kind === 'trucks') {
+    inner = '<rect x="18" y="2" width="8" height="18" fill="#1f242c"/>' +
+      '<line x1="22" y1="4" x2="22" y2="18" stroke="#fde047" stroke-width="1.2" stroke-dasharray="3 2.5"/>' +
+      '<rect x="3" y="4" width="13" height="14" rx="2" fill="' + accent + '" fill-opacity="0.4"/>' +
+      '<rect x="28" y="4" width="13" height="14" rx="2" fill="' + accent + '" fill-opacity="0.4"/>';
+  } else if (kind === 'lazysusan') {
+    inner = '<circle cx="22" cy="11" r="6.5" fill="' + accent + '" fill-opacity="0.35" stroke="' + accent + '" stroke-width="1.3"/>' +
+      '<circle cx="22" cy="11" r="1.8" fill="#fde047"/>';
   }
   return '<svg class="lc-mini-map" viewBox="0 0 44 22" aria-hidden="true">' + frame + inner + '</svg>';
 }
@@ -275,9 +310,11 @@ function renderLevels() {
     card.type = 'button';
     card.className = 'level-card' + (idx === game.selectedLevelIdx ? ' selected' : '');
     const st = game.levelStars[idx] || 0;
-    const recipeIcons = lv.recipes.map(id => getIconSVG(id, 15)).join('');
+    const pawCount = (lv.raccoonConfig && lv.raccoonConfig.pawCount) || 1;
+    const pawsHtml = '<span class="lc-paws" title="Raccoon heist intensity ' + pawCount + '/3">' + getPawSVG(9).repeat(pawCount) + '</span>';
+    const recipeIcons = lv.recipes.map(id => getIconSVG(id, 14)).join('');
     const starChip = (n, amt) =>
-      '<span class="lc-target-chip">' + getIconSVG('star', 10).repeat(n) + '<span>$' + amt + '</span></span>';
+      '<span class="lc-target-chip">' + getIconSVG('star', 9).repeat(n) + '<span>$' + amt + '</span></span>';
     const swatchGrad = 'linear-gradient(90deg, ' + sw[0] + ' 0%, ' + sw[1] + ' 55%, ' + sw[2] + ' 100%)';
     card.innerHTML =
       '<div class="lc-swatch-bar" style="background:' + swatchGrad + '"></div>' +
@@ -286,10 +323,11 @@ function renderLevels() {
           '<div class="lc-meta-row">' +
             '<span class="lc-num">Shift ' + (idx + 1) + '</span>' +
             '<span class="lc-gimmick-tag" style="border-color:' + sw[1] + ';color:#fff">' + (lv.gimmickTag || 'Classic') + '</span>' +
+            pawsHtml +
           '</div>' +
           '<div class="lc-name">' + lv.name + '</div>' +
         '</div>' +
-        '<div class="lc-stars">' + renderStarsHTML(st, 3, 13) + '</div>' +
+        '<div class="lc-stars">' + renderStarsHTML(st, 3, 12) + '</div>' +
       '</div>' +
       '<div class="lc-mid">' +
         '<div class="lc-desc">' + lv.desc + '</div>' +
