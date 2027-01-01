@@ -1,12 +1,12 @@
 import {
-  TILE, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, WORLD_H, rowToY, SHIFT_DURATION,
+  TILE, SKY_H, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, WORLD_H, rowToY, SHIFT_DURATION,
   FEVER_DURATION, FEVER_SPEED_MULT, FEVER_TIP_MULT,
   VIP_TIME_MULT, VIP_TIP_MULT, MAX_STREAK_MULT,
   ITEM_META, RECIPES, THEMES, LEVELS, validateLevelConfig
 } from './levels.js';
 import { sfx, vibrate } from './audio.js';
 import {
-  dom, layout, game, clouds, patrons, PATRON_BREEDS, roomba, laser, kitten, weather, raccoon,
+  dom, layout, game, clouds, patrons, PATRON_BREEDS, roomba, laser, kitten, weather, raccoon, raccoons,
   resetWeather, resetRaccoon, lerpAngle,
   spawnParticles, pushParticle, spawnServeBurst, addShake, addPopup, showBanner, updateHUD
 } from './state.js';
@@ -648,11 +648,13 @@ function buildCoopSnapshot() {
       r2(roomba.boopWave || 0), r2(roomba.boopSquash || 0)
     ],
     w: [weather.mode, r1(weather.timer), weather.windDir, Math.round(weather.windX), Math.round(weather.windY)],
-    rc: raccoon.active ? [
-      raccoon.phase, r1(raccoon.x), r1(raccoon.y), raccoon.facingX,
-      raccoon.stolenItem, r2(raccoon.stealTimer), r2(raccoon.stealDuration),
-      r1(raccoon.hopZ), r1(raccoon.animT)
-    ] : null,
+    rcs: raccoons.filter(r => r && r.active).map(r => [
+      r.id, r.phase, r1(r.x), r1(r.y), r.facingX,
+      r.stolenItem, r2(r.stealTimer), r2(r.stealDuration),
+      r1(r.hopZ), r1(r.animT), r.scared ? 1 : 0, r.scuffCount || 0,
+      r2(r.escapeTimer || 0), r2(r.bribeTimer || 0), r.bribeItem || null,
+      r1(r.entryX || r.x), r1(r.entryY || r.y)
+    ]),
     ls: laser.active ? [r1(laser.x), r1(laser.y), laser.trail.map(pt => [r1(pt.x), r1(pt.y)])] : null,
     kt: kitten.active ? [r1(kitten.x), r1(kitten.y), kitten.stationId] : null,
     ti: game.tossedItems.map(it => [
@@ -838,24 +840,40 @@ function applyCoopSnapshot(snap) {
     weather.windY = snap.w[4];
   }
 
-  // Raccoon (smooth lerp on Guest)
-  if (snap.rc) {
-    const rc = snap.rc;
-    const wasActive = raccoon.active;
-    raccoon.active = true;
-    raccoon.phase = rc[0];
-    guestTargetRaccoon = { x: rc[1], y: rc[2], hz: rc[7] };
-    if (!wasActive || Math.hypot(rc[1] - raccoon.x, rc[2] - raccoon.y) > 110) {
-      raccoon.x = rc[1]; raccoon.y = rc[2]; raccoon.hopZ = rc[7];
+  // Multi-raccoon heist sync (up to 2 raccoons for Shift 9-11 double raids)
+  if (Array.isArray(snap.rcs)) {
+    const incoming = snap.rcs;
+    if (incoming.length === 0) {
+      raccoon.active = false;
+      raccoons.length = 1;
+      raccoons[0] = raccoon;
+      game.raccoons = raccoons;
+      guestTargetRaccoon = null;
+    } else {
+      for (let i = 0; i < incoming.length; i++) {
+        const rc = incoming[i];
+        let slot = raccoons[i];
+        if (!slot) { slot = makeRaccoonSlot(rc[0] || (i + 1)); raccoons[i] = slot; }
+        const wasActive = slot.active;
+        slot.id = rc[0]; slot.active = true; slot.phase = rc[1];
+        if (i === 0) guestTargetRaccoon = { x: rc[2], y: rc[3], hz: rc[8] };
+        if (!wasActive || Math.hypot(rc[2] - slot.x, rc[3] - slot.y) > 110) {
+          slot.x = rc[2]; slot.y = rc[3]; slot.hopZ = rc[8];
+        } else if (i > 0) {
+          slot.x += (rc[2] - slot.x) * 0.45;
+          slot.y += (rc[3] - slot.y) * 0.45;
+          slot.hopZ = rc[8];
+        }
+        slot.facingX = rc[4]; slot.stolenItem = rc[5];
+        slot.stealTimer = rc[6]; slot.stealDuration = rc[7];
+        slot.animT = rc[9]; slot.scared = Boolean(rc[10]);
+        slot.scuffCount = rc[11] || 0; slot.escapeTimer = rc[12] || 0;
+        slot.bribeTimer = rc[13] || 0; slot.bribeItem = rc[14] || null;
+        slot.entryX = rc[15]; slot.entryY = rc[16];
+      }
+      raccoons.length = incoming.length;
+      game.raccoons = raccoons;
     }
-    raccoon.facingX = rc[3];
-    raccoon.stolenItem = rc[4];
-    raccoon.stealTimer = rc[5];
-    raccoon.stealDuration = rc[6];
-    raccoon.animT = rc[8];
-  } else {
-    raccoon.active = false;
-    guestTargetRaccoon = null;
   }
 
   // Laser & Kitten
@@ -1118,134 +1136,369 @@ function updateWeather(dt) {
   }
 }
 
-function scareRaccoon() {
-  if (!raccoon.active || raccoon.phase === 'ESCAPE') return;
-  if (raccoon.stolenItem) {
-    dropItemToFloor(raccoon.stolenItem, raccoon.x, raccoon.y, 160);
-    raccoon.stolenItem = null;
+const RACCOON_BRIBE_ITEMS = new Set(['burnt', 'salmon_raw', 'tuna_raw', 'herb', 'milk_cup']);
+
+function getRaccoonCfg() {
+  return (game.level && game.level.raccoonConfig) || {
+    maxActive: 1, baseCooldown: 24, minCooldown: 14, stealTime: 2.3,
+    sprintSpeed: 130, decoyChance: 0, pawCount: 1, entries: ['left_low', 'right_low'], tier: 1
+  };
+}
+
+function getItemHeistPriority(item) {
+  if (!item || item === 'burnt' || item === 'plate_clean' || item === 'plate_dirty') return 0;
+  if (item === 'plate_salmon' || item === 'plate_tartare' || item === 'milk_warm') return 4;
+  if (item === 'salmon_grilled' || item === 'tartare_ready') return 3;
+  if (item === 'salmon_sliced' || item === 'tuna_diced' || item === 'plate_tuna' || item === 'plate_herb') return 2;
+  return 1;
+}
+
+function getRaccoonEntryCoords(entryId) {
+  switch (entryId) {
+    case 'left_high':  return { sx: -34, sy: rowToY(2.4), ex: 18, ey: rowToY(2.4), face: 1 };
+    case 'right_high': return { sx: WORLD_W + 34, sy: rowToY(2.4), ex: WORLD_W - 18, ey: rowToY(2.4), face: -1 };
+    case 'right_mid':  return { sx: WORLD_W + 34, sy: rowToY(3.3), ex: WORLD_W - 18, ey: rowToY(3.3), face: -1 };
+    case 'bot_mid':    return { sx: WORLD_W * 0.5, sy: WORLD_H + 24, ex: WORLD_W * 0.5, ey: FLOOR_BOT_Y - 12, face: 1 };
+    case 'right_low':  return { sx: WORLD_W + 34, sy: rowToY(4.4), ex: WORLD_W - 18, ey: rowToY(4.4), face: -1 };
+    case 'left_low':
+    default:           return { sx: -34, sy: rowToY(4.4), ex: 18, ey: rowToY(4.4), face: 1 };
   }
-  raccoon.phase = 'ESCAPE';
-  raccoon.scared = true;
-  raccoon.hopZ = 9;
+}
+
+function findBestHeistTarget() {
+  let best = null;
+  let bestScore = -1;
+  for (const s of game.stations) {
+    if (s.type !== 'counter' && s.type !== 'chop' && s.type !== 'grill' && s.type !== 'steam') continue;
+    if (game.nappingCatStationId && game.nappingCatStationId === s.id) continue;
+    const pr = getItemHeistPriority(s.item);
+    if (pr <= 0) continue;
+    const score = pr * 10 + Math.random() * 2.5;
+    if (score > bestScore) {
+      bestScore = score;
+      let tx = s.x + TILE / 2;
+      let ty = s.row >= 5 ? s.y - 18 : s.y + TILE + 18;
+      tx = Math.max(TILE + 20, Math.min(WORLD_W - TILE - 20, tx));
+      ty = Math.max(FLOOR_TOP_Y + 20, Math.min(FLOOR_BOT_Y - 20, ty));
+      best = { kind: 'station', stationId: s.id, x: tx, y: ty, item: s.item };
+    }
+  }
+  for (let i = 0; i < game.floorItems.length; i++) {
+    const f = game.floorItems[i];
+    if ((f.z || 0) > 2) continue;
+    const pr = getItemHeistPriority(f.item);
+    if (pr <= 0) continue;
+    const score = pr * 9.2 + Math.random() * 2;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { kind: 'floor', floorIdx: i, x: f.x, y: f.y, item: f.item };
+    }
+  }
+  return best;
+}
+
+function emitRaccoonEvt(payload) {
+  if (coopRole === 'host' && coopMod && isCoopRemoteConnected() && coopMod.sendRaccoonEvent) {
+    coopMod.sendRaccoonEvent(payload);
+  }
+}
+
+function spawnPawPrintTrail(rc) {
+  const count = 2 + (Math.random() < 0.5 ? 1 : 0);
+  for (let i = 0; i < count; i++) {
+    const ox = (Math.random() - 0.5) * 34;
+    const oy = (Math.random() - 0.5) * 20;
+    const px = Math.max(TILE + 22, Math.min(WORLD_W - TILE - 22, rc.x + ox));
+    const py = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, rc.y + 8 + oy));
+    const hitSt = game.stations.some(s => px > s.x - 10 && px < s.x + (s.w || TILE) + 10 && py > s.y - 10 && py < s.y + TILE + 10);
+    if (!hitSt && game.spills.length < 10) {
+      game.spills.push({ x: px, y: py, kind: 'pawprint', life: 8.0 });
+    }
+  }
+}
+
+function computeScaledCooldown(cfg) {
+  // Reward tidy kitchens: trash clutter & settled floor items shorten raid cooldown by up to ~35%
+  const clutter = Math.min(5, (game.trashClutter || 0) + game.floorItems.length * 0.8);
+  const mult = Math.max(0.65, 1.0 - clutter * 0.07);
+  const base = cfg.minCooldown + Math.random() * Math.max(2, cfg.baseCooldown - cfg.minCooldown);
+  return Math.max(cfg.minCooldown * 0.72, base * mult);
+}
+
+function scareSingleRaccoon(rc) {
+  if (!rc || !rc.active || (rc.phase === 'ESCAPE' && rc.scared) || rc.phase === 'TELEGRAPH' || rc.phase === 'DECOY_PEEK') return;
+  const hadStolen = Boolean(rc.stolenItem);
+  if (rc.stolenItem) {
+    dropItemToFloor(rc.stolenItem, rc.x, rc.y, 165);
+    rc.stolenItem = null;
+  }
+  rc.phase = 'ESCAPE';
+  rc.scared = true;
+  rc.scuffCount = 0;
+  rc.hopZ = 10;
+  spawnPawPrintTrail(rc);
+
+  // Harder shifts (tier >= 3): bolting raccoon occasionally nudges 1 nearby counter item onto the floor
+  const cfg = getRaccoonCfg();
+  if ((cfg.tier || 1) >= 3 && Math.random() < 0.42) {
+    const nearSt = game.stations.find(s =>
+      (s.type === 'counter' || s.type === 'chop') && s.item &&
+      Math.hypot(s.x + TILE / 2 - rc.x, s.y + TILE / 2 - rc.y) < 76
+    );
+    if (nearSt) {
+      dropItemToFloor(nearSt.item, rc.x + (Math.random() - 0.5) * 20, rc.y, 120);
+      nearSt.item = null;
+      addPopup(nearSt.x + TILE / 2, nearSt.y + 4, 'BUMPED!', '#fb923c', 0.92);
+    }
+  }
+
   game.score += 15;
   sfx.playCatch();
   vibrate([10, 14, 18]);
-  addShake(2.2);
-  spawnParticles(raccoon.x, raccoon.y - 8, '#fde047', 10, 130, 5.2, { kind: 'sparkle', upBias: 24, drag: 2.3 });
-  addPopup(raccoon.x, raccoon.y - 26, 'SHOO BONUS +$15!', '#fde047', 1.12);
+  addShake(2.4);
+  spawnParticles(rc.x, rc.y - 8, '#fde047', 10, 132, 5.2, { kind: 'sparkle', upBias: 24, drag: 2.3 });
+  addPopup(rc.x, rc.y - 28, hadStolen ? 'SAVED! +$15!' : 'SHOO +$15!', hadStolen ? '#34d399' : '#fde047', 1.12);
+  emitRaccoonEvt({ evt: 'INTERCEPT', id: rc.id, x: Math.round(rc.x), y: Math.round(rc.y), saved: hadStolen });
   updateHUD();
 }
 
-function updateRaccoon(dt) {
-  if (game.selectedLevelIdx < 1) return;
+function scareRaccoon() {
+  scareSingleRaccoon(raccoon);
+}
 
-  if (!raccoon.active) {
-    raccoon.cooldown -= dt;
-    if (raccoon.cooldown <= 0) {
-      const cands = game.stations.filter(s => s.type === 'counter' && s.item && s.item !== 'burnt' && s.item !== 'plate_clean');
-      if (cands.length === 0) {
-        raccoon.cooldown = 3.5;
-        return;
-      }
-      const pick = cands[Math.floor(Math.random() * cands.length)];
-      // Approach point adjacent to the counter inside walkable space
-      let tx = pick.x + TILE / 2;
-      let ty = pick.y + TILE + 18;
-      if (pick.row >= 5) ty = pick.y - 18;
-      else if (pick.row === 1) ty = pick.y + TILE + 18;
-      tx = Math.max(TILE + 20, Math.min(WORLD_W - TILE - 20, tx));
-      ty = Math.max(FLOOR_TOP_Y + 20, Math.min(FLOOR_BOT_Y - 20, ty));
+function tryBribeRaccoon(rc, item) {
+  if (!rc || !rc.active || rc.phase === 'TELEGRAPH' || rc.phase === 'DECOY_PEEK' || rc.phase === 'BRIBED') return false;
+  if (!RACCOON_BRIBE_ITEMS.has(item)) return false;
+  if (rc.stolenItem) {
+    dropItemToFloor(rc.stolenItem, rc.x, rc.y, 150);
+    rc.stolenItem = null;
+  }
+  rc.phase = 'BRIBED';
+  rc.bribeItem = item;
+  rc.bribeTimer = 5.5;
+  rc.scuffCount = 0;
+  sfx.playPop();
+  spawnParticles(rc.x, rc.y - 8, '#34d399', 8, 95, 4.0, { kind: 'sparkle', upBias: 22, drag: 2.4 });
+  addPopup(rc.x, rc.y - 28, 'MUNCHING! 5.5s', '#34d399', 1.05);
+  emitRaccoonEvt({ evt: 'BRIBE', id: rc.id, item, x: Math.round(rc.x), y: Math.round(rc.y) });
+  return true;
+}
 
-      const fromLeft = tx < WORLD_W / 2;
-      raccoon.active = true;
-      raccoon.phase = 'CLIMB_IN';
-      raccoon.scared = false;
-      raccoon.stolenItem = null;
-      raccoon.targetStationId = pick.id;
-      raccoon.targetX = tx;
-      raccoon.targetY = ty;
-      raccoon.x = fromLeft ? -34 : WORLD_W + 34;
-      raccoon.y = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, ty));
-      raccoon.exitX = fromLeft ? -48 : WORLD_W + 48;
-      raccoon.exitY = raccoon.y;
-      raccoon.facingX = fromLeft ? 1 : -1;
-      raccoon.stealTimer = 0;
-      raccoon.animT = 0;
-      raccoon.hopZ = 0;
-      sfx.playRaccoonWarning();
-      showBanner('raccoon', 'ALLEY RACCOON! SHOO IT FOR +$15!', 2.8);
+function makeRaccoonSlot(id) {
+  return {
+    id, active: false, phase: 'TELEGRAPH',
+    x: -36, y: rowToY(4.5), entryX: 18, entryY: rowToY(4.5),
+    exitX: -48, exitY: rowToY(4.5), targetX: 0, targetY: 0,
+    targetStationId: null, targetFloorIdx: -1,
+    stealTimer: 0, stealDuration: 2.5, telegraphTimer: 0,
+    bribeTimer: 0, escapeTimer: 0, escapeDuration: 3.0,
+    scuffCount: 0, scuffResetTimer: 0,
+    stolenItem: null, bribeItem: null,
+    scared: false, isDecoy: false,
+    cooldown: 22, facingX: 1, animT: 0, hopZ: 0
+  };
+}
+
+function beginRaccoonRaid(rc, cfg, avoidEntry = null) {
+  const target = findBestHeistTarget();
+  if (!target) {
+    rc.cooldown = 3.2;
+    return false;
+  }
+  const entries = (cfg.entries && cfg.entries.length > 0 ? cfg.entries : ['left_low', 'right_low'])
+    .filter(e => e !== avoidEntry);
+  const entryId = entries[Math.floor(Math.random() * entries.length)] || 'left_low';
+  const ec = getRaccoonEntryCoords(entryId);
+  const doDecoy = (cfg.decoyChance || 0) > 0 && Math.random() < cfg.decoyChance;
+
+  rc.active = true;
+  rc.isDecoy = doDecoy;
+  rc.phase = doDecoy ? 'DECOY_PEEK' : 'TELEGRAPH';
+  rc.telegraphTimer = doDecoy ? 1.05 : 1.25;
+  rc.entryId = entryId;
+  rc.entryX = ec.ex; rc.entryY = ec.ey;
+  rc.x = ec.sx; rc.y = ec.sy;
+  rc.exitX = ec.sx - ec.face * 18; rc.exitY = ec.sy;
+  rc.facingX = ec.face;
+  rc.targetStationId = target.kind === 'station' ? target.stationId : null;
+  rc.targetFloorIdx = target.kind === 'floor' ? target.floorIdx : -1;
+  rc.targetX = target.x; rc.targetY = target.y;
+  rc.stealTimer = 0; rc.stealDuration = cfg.stealTime || 2.3;
+  rc.escapeTimer = 0; rc.escapeDuration = 3.0;
+  rc.bribeTimer = 0; rc.bribeItem = null;
+  rc.stolenItem = null; rc.scared = false;
+  rc.scuffCount = 0; rc.scuffResetTimer = 0;
+  rc.animT = 0; rc.hopZ = 0;
+
+  sfx.playRaccoonWarning();
+  showBanner('raccoon', doDecoy ? 'RUSTLE! WATCH BOTH EDGES!' : 'RACCOON HEIST! DASH OR 2× ACT!', 2.4);
+  emitRaccoonEvt({ evt: 'SPAWN', id: rc.id, decoy: doDecoy, entryId });
+  return true;
+}
+
+function updateSingleRaccoon(rc, dt, cfg) {
+  if (!rc.active) {
+    rc.cooldown -= dt;
+    if (rc.cooldown <= 0) {
+      const otherEntry = raccoons.find(o => o !== rc && o.active)?.entryId || null;
+      beginRaccoonRaid(rc, cfg, otherEntry);
     }
     return;
   }
 
-  raccoon.animT += dt;
-  if (raccoon.hopZ > 0) raccoon.hopZ = Math.max(0, raccoon.hopZ - dt * 36);
+  rc.animT += dt;
+  if (rc.hopZ > 0) rc.hopZ = Math.max(0, rc.hopZ - dt * 36);
+  if (rc.scuffResetTimer > 0) {
+    rc.scuffResetTimer -= dt;
+    if (rc.scuffResetTimer <= 0) rc.scuffCount = 0;
+  }
 
-  // Chef proximity / dash counterplay
-  if (raccoon.phase !== 'ESCAPE') {
+  // Real intercept: DASH collision ONLY (no passive walking scare!)
+  if (rc.phase === 'CLIMB_IN' || rc.phase === 'STEALING' || (rc.phase === 'ESCAPE' && !rc.scared)) {
     for (const c of game.chefs) {
-      const triggerR = c.dashTimer > 0 ? 74 : 54;
-      if (Math.hypot(c.x - raccoon.x, c.y - raccoon.y) < triggerR) {
-        scareRaccoon();
+      if (c.dashTimer > 0 && Math.hypot(c.x - rc.x, c.y - rc.y) < 68) {
+        scareSingleRaccoon(rc);
         break;
       }
     }
   }
 
-  const targetSt = game.stations.find(s => s.id === raccoon.targetStationId);
+  if (rc.phase === 'DECOY_PEEK') {
+    rc.telegraphTimer -= dt;
+    if (rc.telegraphTimer <= 0) {
+      // Switch to opposite entry edge for the real raid!
+      const opp = (rc.entryId && rc.entryId.startsWith('left')) ? 'right_low' : 'left_low';
+      const ec = getRaccoonEntryCoords(opp);
+      rc.entryId = opp;
+      rc.entryX = ec.ex; rc.entryY = ec.ey;
+      rc.x = ec.sx; rc.y = ec.sy;
+      rc.exitX = ec.sx - ec.face * 18; rc.exitY = ec.sy;
+      rc.facingX = ec.face;
+      rc.isDecoy = false;
+      rc.phase = 'TELEGRAPH';
+      rc.telegraphTimer = 1.15;
+      sfx.playRaccoonWarning();
+    }
+    return;
+  }
 
-  if (raccoon.phase === 'CLIMB_IN') {
-    if (!targetSt || !targetSt.item || targetSt.item === 'burnt' || targetSt.item === 'plate_clean') {
-      raccoon.phase = 'ESCAPE';
-      return;
+  if (rc.phase === 'TELEGRAPH') {
+    rc.telegraphTimer -= dt;
+    if (rc.telegraphTimer <= 0) {
+      rc.phase = 'CLIMB_IN';
     }
-    const dx = raccoon.targetX - raccoon.x;
-    const dy = raccoon.targetY - raccoon.y;
+    return;
+  }
+
+  if (rc.phase === 'BRIBED') {
+    rc.bribeTimer -= dt;
+    if (rc.bribeTimer <= 0) {
+      rc.bribeItem = null;
+      rc.phase = 'ESCAPE';
+      rc.scared = true;
+    }
+    return;
+  }
+
+  const targetSt = rc.targetStationId ? game.stations.find(s => s.id === rc.targetStationId) : null;
+  const targetFl = (!targetSt && rc.targetFloorIdx >= 0) ? game.floorItems[rc.targetFloorIdx] : null;
+  const targetItem = targetSt ? targetSt.item : (targetFl ? targetFl.item : null);
+
+  if (rc.phase === 'CLIMB_IN') {
+    if (!targetItem || getItemHeistPriority(targetItem) <= 0) {
+      const next = findBestHeistTarget();
+      if (!next) { rc.phase = 'ESCAPE'; return; }
+      rc.targetStationId = next.kind === 'station' ? next.stationId : null;
+      rc.targetFloorIdx = next.kind === 'floor' ? next.floorIdx : -1;
+      rc.targetX = next.x; rc.targetY = next.y;
+    }
+    const dx = rc.targetX - rc.x, dy = rc.targetY - rc.y;
     const dist = Math.hypot(dx, dy) || 1;
-    raccoon.facingX = dx >= 0 ? 1 : -1;
-    if (dist < 10) {
-      raccoon.phase = 'STEALING';
-      raccoon.stealTimer = 0;
+    rc.facingX = dx >= 0 ? 1 : -1;
+    if (dist < 12) {
+      rc.phase = 'STEALING';
+      rc.stealTimer = 0;
     } else {
-      raccoon.x += (dx / dist) * 88 * dt;
-      raccoon.y += (dy / dist) * 88 * dt;
+      const walkSpd = (cfg.sprintSpeed || 130) * 0.72;
+      rc.x += (dx / dist) * walkSpd * dt;
+      rc.y += (dy / dist) * walkSpd * dt;
     }
-  } else if (raccoon.phase === 'STEALING') {
-    if (!targetSt || !targetSt.item || targetSt.item === 'burnt' || targetSt.item === 'plate_clean') {
-      raccoon.phase = 'ESCAPE';
+  } else if (rc.phase === 'STEALING') {
+    if (!targetItem || getItemHeistPriority(targetItem) <= 0) {
+      rc.phase = 'ESCAPE';
       return;
     }
-    raccoon.stealTimer += dt;
-    if (raccoon.stealTimer >= raccoon.stealDuration) {
-      const stolen = targetSt.item;
-      targetSt.item = null;
-      raccoon.stolenItem = stolen;
-      raccoon.phase = 'ESCAPE';
-      const meta = ITEM_META[stolen];
-      const itemLabel = meta ? meta.name.toUpperCase() : 'ITEM';
-      sfx.playRaccoonLaugh();
-      addPopup(raccoon.x, raccoon.y - 26, '-' + itemLabel + '!', '#f06565', 1.1);
-      spawnParticles(targetSt.x + TILE / 2, targetSt.y + TILE / 2, '#9ca3af', 8, 95, 3.6, { kind: 'puff', drag: 2.8 });
-    }
-  } else if (raccoon.phase === 'ESCAPE') {
-    const dx = raccoon.exitX - raccoon.x;
-    const dy = raccoon.exitY - raccoon.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    raccoon.facingX = dx >= 0 ? 1 : -1;
-    const escSpd = raccoon.scared ? 225 : 145;
-    raccoon.x += (dx / dist) * escSpd * dt;
-    raccoon.y += (dy / dist) * escSpd * dt;
-    if (dist < 14 || raccoon.x < -42 || raccoon.x > WORLD_W + 42) {
-      // Never permanently remove a plate from the kitchen economy
-      if (raccoon.stolenItem && PLATED_HOLDABLES.has(raccoon.stolenItem)) {
-        game.dirtyReturnTimers.push(3.5);
+    rc.stealTimer += dt;
+    if (rc.stealTimer >= rc.stealDuration) {
+      let stolen = null;
+      if (targetSt && targetSt.item) { stolen = targetSt.item; targetSt.item = null; }
+      else if (targetFl) { stolen = targetFl.item; game.floorItems.splice(rc.targetFloorIdx, 1); }
+      if (stolen) {
+        rc.stolenItem = stolen;
+        rc.phase = 'ESCAPE';
+        rc.escapeTimer = 0;
+        rc.escapeDuration = 3.0;
+        const meta = ITEM_META[stolen];
+        sfx.playRaccoonLaugh();
+        addPopup(rc.x, rc.y - 28, 'GRABBED ' + (meta ? meta.name.toUpperCase() : 'ITEM') + '!', '#fb923c', 1.05);
+        spawnParticles(rc.x, rc.y - 4, '#9ca3af', 8, 95, 3.6, { kind: 'puff', drag: 2.8 });
+        emitRaccoonEvt({ evt: 'STEAL', id: rc.id, item: stolen });
+      } else {
+        rc.phase = 'ESCAPE';
       }
-      raccoon.active = false;
-      raccoon.stolenItem = null;
-      raccoon.scared = false;
-      raccoon.cooldown = 25 + Math.random() * 15;
+    }
+  } else if (rc.phase === 'ESCAPE') {
+    const dx = rc.exitX - rc.x, dy = rc.exitY - rc.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    rc.facingX = dx >= 0 ? 1 : -1;
+    const escSpd = rc.scared ? 240 : (cfg.sprintSpeed || 130);
+    rc.x += (dx / dist) * escSpd * dt;
+    rc.y += (dy / dist) * escSpd * dt;
+
+    if (rc.stolenItem && !rc.scared) {
+      rc.escapeTimer += dt;
+    }
+
+    const escaped = dist < 16 || rc.x < -44 || rc.x > WORLD_W + 44 || rc.y > WORLD_H + 34 || (rc.stolenItem && !rc.scared && rc.escapeTimer >= rc.escapeDuration);
+    if (escaped) {
+      if (rc.stolenItem) {
+        if (PLATED_HOLDABLES.has(rc.stolenItem)) game.dirtyReturnTimers.push(3.5);
+        sfx.playRaccoonLaugh();
+        addPopup(Math.max(54, Math.min(WORLD_W - 54, rc.x)), Math.max(FLOOR_TOP_Y + 20, Math.min(FLOOR_BOT_Y - 12, rc.y - 18)), 'STOLEN!', '#ef4444', 1.15);
+      }
+      rc.active = false;
+      rc.stolenItem = null;
+      rc.bribeItem = null;
+      rc.scared = false;
+      rc.scuffCount = 0;
+      rc.cooldown = computeScaledCooldown(cfg);
     }
   }
+}
+
+function updateRaccoon(dt) {
+  const cfg = getRaccoonCfg();
+  const maxActive = cfg.maxActive || 1;
+  while (raccoons.length < maxActive) {
+    const r2 = makeRaccoonSlot(raccoons.length + 1);
+    r2.cooldown = computeScaledCooldown(cfg) + 12;
+    raccoons.push(r2);
+  }
+  if (raccoons.length > maxActive) raccoons.length = maxActive;
+  game.raccoons = raccoons;
+  for (const rc of raccoons) {
+    updateSingleRaccoon(rc, dt, cfg);
+  }
+}
+
+function findInteractableRaccoon(chef) {
+  for (const rc of raccoons) {
+    if (!rc || !rc.active) continue;
+    if (rc.phase === 'TELEGRAPH' || rc.phase === 'DECOY_PEEK' || rc.phase === 'BRIBED') continue;
+    if (rc.phase === 'ESCAPE' && rc.scared) continue;
+    if (Math.hypot(chef.x - rc.x, chef.y - rc.y) < 70) return rc;
+  }
+  return null;
 }
 
 // =========================================================================
@@ -1254,7 +1507,8 @@ function updateRaccoon(dt) {
 function getContextActLabel(chef) {
   if (laser.active && Math.hypot(chef.x - laser.x, chef.y - laser.y) < 58) return 'POUNCE';
   if (kitten.active && Math.hypot(chef.x - kitten.x, chef.y - kitten.y) < 64) return 'PET';
-  if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(chef.x - raccoon.x, chef.y - raccoon.y) < 68) return 'SHOO';
+  const nearRc = findInteractableRaccoon(chef);
+  if (nearRc) return nearRc.scuffCount >= 1 ? 'SHOO!' : 'SCUFF';
   if (isRoombaTargeted(chef)) {
     const rLabel = getRoombaActionLabel(chef);
     if (rLabel) return rLabel;
@@ -1278,9 +1532,20 @@ function getContextActLabel(chef) {
 function performAct(chef) {
   chef.autoStationId = null;
 
-  // 0. Shoo Alley Raccoon if within reach (+$15)
-  if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(chef.x - raccoon.x, chef.y - raccoon.y) < 68) {
-    scareRaccoon();
+  // 0. Real raccoon intercept: requires 2 rapid ACT taps (or instant Dash collision)
+  const nearRc = findInteractableRaccoon(chef);
+  if (nearRc) {
+    nearRc.scuffCount = (nearRc.scuffCount || 0) + 1;
+    nearRc.scuffResetTimer = 1.25;
+    if (nearRc.scuffCount >= 2) {
+      scareSingleRaccoon(nearRc);
+    } else {
+      nearRc.hopZ = 6;
+      sfx.playPop();
+      vibrate(8);
+      spawnParticles(nearRc.x, nearRc.y - 6, '#fde047', 5, 80, 3.0);
+      addPopup(nearRc.x, nearRc.y - 26, 'HIT 1/2!', '#fde047', 0.96);
+    }
     return;
   }
 
@@ -1420,6 +1685,7 @@ function performAct(chef) {
   if (s.type === 'trash') {
     if (chef.held && chef.held !== 'plate_clean' && chef.held !== 'plate_dirty') {
       chef.held = isPlatedDish(chef.held) ? 'plate_clean' : null;
+      game.trashClutter = Math.min(5, (game.trashClutter || 0) + 0.8);
       chef.scaleX = 1.12; chef.scaleY = 0.9;
       sfx.playPop();
       spawnParticles(s.x + TILE / 2, s.y + TILE / 2, '#94a3b8', 8, 90, 3.2, { kind: 'puff', drag: 3.0 });
@@ -2608,12 +2874,25 @@ function update(dt) {
       continue;
     }
 
-    // Scare off Alley Raccoon Thief with tossed item
-    if (raccoon.active && raccoon.phase !== 'ESCAPE' && Math.hypot(t.x - raccoon.x, t.y - raccoon.y) < 40) {
-      scareRaccoon();
-      const land = resolveStationLanding(t.item, t.x, t.y);
-      if (land) applyStationLanding(land, t.item);
-      else dropItemToFloor(t.item, t.x, t.y, 130);
+    // Decoy/bribe throw OR intercept hit against any active raccoon
+    let hitRaccoon = false;
+    for (const rc of raccoons) {
+      if (!rc || !rc.active || rc.phase === 'TELEGRAPH' || rc.phase === 'DECOY_PEEK' || rc.phase === 'BRIBED') continue;
+      if (rc.phase === 'ESCAPE' && rc.scared) continue;
+      if (Math.hypot(t.x - rc.x, t.y - rc.y) < 52) {
+        if (tryBribeRaccoon(rc, t.item)) {
+          hitRaccoon = true;
+        } else {
+          scareSingleRaccoon(rc);
+          const land = resolveStationLanding(t.item, t.x, t.y);
+          if (land) applyStationLanding(land, t.item);
+          else dropItemToFloor(t.item, t.x, t.y, 130);
+          hitRaccoon = true;
+        }
+        break;
+      }
+    }
+    if (hitRaccoon) {
       game.tossedItems.splice(i, 1);
       continue;
     }
@@ -3167,6 +3446,20 @@ function openCoop() {
       },
       onStateSync: (snap) => {
         applyCoopSnapshot(snap);
+      },
+      onRaccoonEvent: (msg) => {
+        if (coopRole !== 'guest' || !msg) return;
+        if (msg.evt === 'SPAWN') sfx.playRaccoonWarning();
+        else if (msg.evt === 'INTERCEPT') {
+          sfx.playCatch();
+          spawnParticles(msg.x || WORLD_W * 0.5, (msg.y || 220) - 8, '#fde047', 10, 125, 5.0, { kind: 'sparkle', upBias: 22, drag: 2.3 });
+          addPopup(msg.x || WORLD_W * 0.5, (msg.y || 220) - 26, msg.saved ? 'SAVED! +$15!' : 'SHOO +$15!', msg.saved ? '#34d399' : '#fde047', 1.1);
+        } else if (msg.evt === 'BRIBE') {
+          sfx.playPop();
+          addPopup(msg.x || WORLD_W * 0.5, (msg.y || 220) - 26, 'MUNCHING! 5.5s', '#34d399', 1.0);
+        } else if (msg.evt === 'STEAL') {
+          sfx.playRaccoonLaugh();
+        }
       },
       onGameOver: (msg) => {
         if (coopRole !== 'guest') return;

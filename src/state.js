@@ -176,24 +176,39 @@ export const weather = {
 };
 
 export const raccoon = {
+  id: 1,
   active: false,
-  phase: 'CLIMB_IN', // CLIMB_IN | STEALING | ESCAPE
+  phase: 'TELEGRAPH', // TELEGRAPH | DECOY_PEEK | CLIMB_IN | STEALING | BRIBED | ESCAPE
   x: -36,
   y: rowToY(4.5),
+  entryX: -24,
+  entryY: rowToY(4.5),
   exitX: -48,
   exitY: rowToY(4.5),
   targetX: 0,
   targetY: 0,
   targetStationId: null,
+  targetFloorIdx: -1,
   stealTimer: 0,
   stealDuration: 2.5,
+  telegraphTimer: 0,
+  bribeTimer: 0,
+  escapeTimer: 0,
+  escapeDuration: 3.0,
+  scuffCount: 0,
+  scuffResetTimer: 0,
   stolenItem: null,
+  bribeItem: null,
   scared: false,
-  cooldown: 28,
+  isDecoy: false,
+  cooldown: 22,
   facingX: 1,
   animT: 0,
   hopZ: 0
 };
+
+// Up to 2 concurrent raccoons for Shift 9-11 double raids (index 0 mirrors legacy raccoon export)
+export const raccoons = [raccoon];
 
 export function resetWeather(hasEvents) {
   weather.mode = 'CLEAR';
@@ -212,14 +227,27 @@ export function resetWeather(hasEvents) {
 
 export function resetRaccoon() {
   raccoon.active = false;
-  raccoon.phase = 'CLIMB_IN';
+  raccoon.phase = 'TELEGRAPH';
   raccoon.stolenItem = null;
+  raccoon.bribeItem = null;
   raccoon.targetStationId = null;
+  raccoon.targetFloorIdx = -1;
   raccoon.stealTimer = 0;
+  raccoon.telegraphTimer = 0;
+  raccoon.bribeTimer = 0;
+  raccoon.escapeTimer = 0;
+  raccoon.scuffCount = 0;
+  raccoon.scuffResetTimer = 0;
   raccoon.scared = false;
-  raccoon.cooldown = 25 + Math.random() * 12;
+  raccoon.isDecoy = false;
+  const rcCfg = (game.level && game.level.raccoonConfig) || {};
+  raccoon.cooldown = Math.min(20, (rcCfg.baseCooldown || 22) * 0.62);
   raccoon.animT = 0;
   raccoon.hopZ = 0;
+  raccoons.length = 1;
+  raccoons[0] = raccoon;
+  game.trashClutter = 0;
+  game.secondRaccoonCooldown = 26;
 }
 
 // =========================================================================

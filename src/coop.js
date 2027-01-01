@@ -396,6 +396,13 @@ export function sendGameOver(payload) {
   broadcastEvents({ type: 'GAME_OVER', ...payload });
 }
 
+let raccoonEvtSeq = 0;
+export function sendRaccoonEvent(evt) {
+  if (coopSession.role !== 'host' || !coopSession.remoteConnected) return;
+  raccoonEvtSeq++;
+  broadcastEvents({ type: 'RACCOON_EVT', seq: raccoonEvtSeq, ...evt });
+}
+
 export function getRemoteInput(slot = 1) {
   for (const g of guests.values()) {
     if (g.slot === slot) return g.input;
@@ -702,6 +709,8 @@ function handleGuestEventMessage(msg, code) {
   } else if (msg.type === 'STATE_SYNC') {
     // Fallback if received on events channel before fast channel finishes opening
     handleGuestFastMessage(msg);
+  } else if (msg.type === 'RACCOON_EVT') {
+    if (handlers.onRaccoonEvent) handlers.onRaccoonEvent(msg);
   } else if (msg.type === 'GAME_OVER') {
     if (handlers.onGameOver) handlers.onGameOver(msg);
   } else if (msg.type === 'PING') {

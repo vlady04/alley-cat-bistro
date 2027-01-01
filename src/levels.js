@@ -610,7 +610,7 @@ export const LEVELS = [
   },
   {
     id: 'shift_6', name: 'Floating Harbor Barges', themeId: 'harbor_barges', shortTag: 'Barges',
-    gimmickTag: 'Barges', gimmick: { type: 'barges', channelMinCol: 5, channelMaxCol: 7, amplitude: 22, period: 10.5 },
+    gimmickTag: 'Barges', gimmick: { type: 'barges', channelMinCol: 5, channelMaxCol: 7, amplitude: 10, period: 10.5 },
     roombaEnabled: false,
     raccoonConfig: { maxActive: 1, baseCooldown: 21, minCooldown: 13, stealTime: 2.1, sprintSpeed: 138, decoyChance: 0, pawCount: 2, entries: ['left_low', 'right_low', 'right_mid'], tier: 2 },
     desc: 'Twin bobbing barges • Toss across the channel',

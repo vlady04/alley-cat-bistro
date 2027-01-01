@@ -2680,150 +2680,194 @@ export function drawWeatherIndicator() {
 // =========================================================================
 // 2.5D MASKED BANDIT RACCOON THIEF
 // =========================================================================
-export function drawRaccoon() {
-  if (!raccoon.active) return;
+function drawSingleRaccoon(rc) {
+  if (!rc || !rc.active) return;
   const ctx = dom.ctx;
   const t = game.totalTime;
-  const isStealing = raccoon.phase === 'STEALING';
-  const isScared = raccoon.scared;
-  const tiptoe = Math.sin(raccoon.animT * (isScared ? 22 : 12));
-  const bobY = (isStealing ? Math.sin(t * 9) * 1.4 : Math.abs(tiptoe) * -2.8) - raccoon.hopZ;
+
+  // Telegraph / Decoy Peek: glowing sneaky eye-glint + shaking edge bush/ledge
+  if (rc.phase === 'TELEGRAPH' || rc.phase === 'DECOY_PEEK') {
+    const gx = Math.max(24, Math.min(WORLD_W - 24, rc.entryX || rc.x));
+    const gy = Math.max(FLOOR_TOP_Y + 18, Math.min(FLOOR_BOT_Y - 18, rc.entryY || rc.y));
+    const shake = Math.sin(t * 26) * 2.5;
+    const pulse = 0.7 + 0.3 * Math.sin(t * 14);
+    ctx.save();
+    ctx.translate(gx + shake, gy);
+    // Shaking dark foliage / ledge shadow
+    ctx.fillStyle = rc.phase === 'DECOY_PEEK' ? 'rgba(30, 41, 59, 0.78)' : 'rgba(20, 24, 34, 0.88)';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(0, 0, 16, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    // Glowing amber bandit eyes peeking out
+    ctx.fillStyle = 'rgba(253, 224, 71, ' + pulse.toFixed(2) + ')';
+    ctx.beginPath(); ctx.ellipse(-5, -1, 3.2, 2.0, 0, 0, Math.PI * 2); ctx.ellipse(5, -1, 3.2, 2.0, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111827';
+    ctx.beginPath(); ctx.arc(-5, -1, 1.1, 0, Math.PI * 2); ctx.arc(5, -1, 1.1, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 10px "Nunito", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(rc.phase === 'DECOY_PEEK' ? '?' : '!', 0, -18);
+    ctx.restore();
+    return;
+  }
+
+  const isStealing = rc.phase === 'STEALING';
+  const isBribed = rc.phase === 'BRIBED';
+  const isEscape = rc.phase === 'ESCAPE';
+  const isScared = rc.scared;
+  const tiptoe = Math.sin((rc.animT || 0) * (isScared ? 24 : (isEscape ? 18 : 12)));
+  const bobY = (isStealing ? Math.sin(t * 9) * 1.4 : (isBribed ? Math.abs(Math.sin(t * 10)) * -1.8 : Math.abs(tiptoe) * -2.8)) - (rc.hopZ || 0);
   const outline = '#231a18';
-  const faceDir = raccoon.facingX >= 0 ? 1 : -1;
+  const faceDir = (rc.facingX || 1) >= 0 ? 1 : -1;
 
   ctx.save();
-  ctx.translate(raccoon.x, raccoon.y);
+  ctx.translate(rc.x, rc.y);
 
   // Soft ambient ground shadow
-  ctx.fillStyle = 'rgba(12, 8, 22, 0.28)';
-  ctx.beginPath(); ctx.ellipse(1, 16, 17, 7, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(12, 8, 22, 0.3)';
+  ctx.beginPath(); ctx.ellipse(1, 16, 17.5, 7.2, 0, 0, Math.PI * 2); ctx.fill();
 
   ctx.translate(0, bobY);
   if (isScared) ctx.scale(1.08, 0.94);
 
   // Fluffy striped bushy tail swaying behind
   const tailSide = -faceDir;
-  const tailWag = Math.sin(t * (isScared ? 18 : 7)) * 4;
+  const tailWag = Math.sin(t * (isScared ? 18 : (isBribed ? 11 : 7))) * 4;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(tailSide * 7, 8);
   ctx.quadraticCurveTo(tailSide * 22, 4 + tailWag, tailSide * 23, -8 + tailWag * 0.6);
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 10.5;
-  ctx.stroke();
-  ctx.strokeStyle = '#9ca3af';
-  ctx.lineWidth = 7;
-  ctx.stroke();
-  // Alternating dark tail rings
-  ctx.strokeStyle = '#374151';
-  ctx.lineWidth = 4.2;
-  ctx.setLineDash([4.2, 4.5]);
-  ctx.stroke();
+  ctx.strokeStyle = outline; ctx.lineWidth = 10.5; ctx.stroke();
+  ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 7; ctx.stroke();
+  ctx.strokeStyle = '#374151'; ctx.lineWidth = 4.2; ctx.setLineDash([4.2, 4.5]); ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
 
   // Sneaky alternating tiptoe paws
-  ctx.fillStyle = '#374151';
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.8;
-  const lfY = 12 + (isStealing ? 0 : Math.max(0, tiptoe) * -3.5);
-  const rfY = 12 + (isStealing ? 0 : Math.max(0, -tiptoe) * -3.5);
+  ctx.fillStyle = '#374151'; ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
+  const lfY = 12 + (isStealing || isBribed ? 0 : Math.max(0, tiptoe) * -3.5);
+  const rfY = 12 + (isStealing || isBribed ? 0 : Math.max(0, -tiptoe) * -3.5);
   ctx.beginPath(); ctx.ellipse(-5.5, lfY, 4.2, 3.0, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.ellipse(5.5, rfY, 4.2, 3.0, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
   // Plump grey-taupe bandit body + creamy tummy
-  ctx.fillStyle = '#6b7280';
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.ellipse(0, 5, 11.5, 9.5, 0, 0, Math.PI * 2);
-  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#6b7280'; ctx.strokeStyle = outline; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(0, 5, 11.5, 9.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#d1d5db';
-  ctx.beginPath();
-  ctx.ellipse(0, 6.5, 6.5, 5.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 6.5, 6.5, 5.5, 0, 0, Math.PI * 2); ctx.fill();
 
-  // Rounded raccoon ears
+  // Ears + head
   ctx.save();
   ctx.translate(0, -8);
   for (const s of [-1, 1]) {
-    ctx.fillStyle = '#6b7280';
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 1.9;
+    ctx.fillStyle = '#6b7280'; ctx.strokeStyle = outline; ctx.lineWidth = 1.9;
     ctx.beginPath(); ctx.ellipse(s * 9.5, -8.5, 4.6, 5.2, s * 0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#f3f4f6';
     ctx.beginPath(); ctx.ellipse(s * 9.5, -8.2, 2.3, 2.8, s * 0.25, 0, Math.PI * 2); ctx.fill();
   }
-
-  // Head
-  ctx.fillStyle = '#9ca3af';
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 2;
+  ctx.fillStyle = '#9ca3af'; ctx.strokeStyle = outline; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.ellipse(0, 0, 13.5, 10.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-  // Iconic charcoal bandit mask across eyes
+  // Charcoal bandit mask
   ctx.fillStyle = '#1f2937';
   ctx.beginPath();
   ctx.ellipse(-5.5, -0.5, 5.8, 3.8, -0.15, 0, Math.PI * 2);
   ctx.ellipse(5.5, -0.5, 5.8, 3.8, 0.15, 0, Math.PI * 2);
   ctx.fill();
 
-  // Bright glowing sneaky amber eyes
-  ctx.fillStyle = isScared ? '#fef08a' : '#fbbf24';
-  ctx.beginPath();
-  ctx.arc(-5.2 + faceDir * 0.7, -0.6, isScared ? 2.6 : 2.1, 0, Math.PI * 2);
-  ctx.arc(5.2 + faceDir * 0.7, -0.6, isScared ? 2.6 : 2.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#111827';
-  ctx.beginPath();
-  ctx.arc(-5.0 + faceDir * 1.0, -0.5, 1.0, 0, Math.PI * 2);
-  ctx.arc(5.4 + faceDir * 1.0, -0.5, 1.0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(-5.7 + faceDir * 0.7, -1.4, 0.8, 0, Math.PI * 2);
-  ctx.arc(4.7 + faceDir * 0.7, -1.4, 0.8, 0, Math.PI * 2);
-  ctx.fill();
+  // Eyes (happy squint when bribed munching!)
+  if (isBribed) {
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-5.2, 0.2, 2.2, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.moveTo(7.4, -0.2); ctx.arc(5.2, 0.2, 2.2, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = isScared ? '#fef08a' : '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(-5.2 + faceDir * 0.7, -0.6, isScared ? 2.6 : 2.1, 0, Math.PI * 2);
+    ctx.arc(5.2 + faceDir * 0.7, -0.6, isScared ? 2.6 : 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    ctx.arc(-5.0 + faceDir * 1.0, -0.5, 1.0, 0, Math.PI * 2);
+    ctx.arc(5.4 + faceDir * 1.0, -0.5, 1.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-5.7 + faceDir * 0.7, -1.4, 0.8, 0, Math.PI * 2);
+    ctx.arc(4.7 + faceDir * 0.7, -1.4, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // Creamy muzzle & tiny dark nose
+  // Muzzle & nose
   ctx.fillStyle = '#e5e7eb';
   ctx.beginPath(); ctx.ellipse(0, 4.2, 4.8, 3.4, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#1f2937';
   ctx.beginPath(); ctx.ellipse(0, 2.8, 2.0, 1.4, 0, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
-  // Warning '!' badge & stealing progress ring
-  if (!isScared && raccoon.phase !== 'ESCAPE') {
-    const wy = -29 + Math.sin(t * 9) * 2;
+  // Status badge / progress ring / 1-2 scuff hint
+  const wy = -29 + Math.sin(t * 9) * 1.8;
+  if (isBribed) {
+    const pct = Math.max(0, Math.min(1, (rc.bribeTimer || 0) / 5.5));
+    ctx.strokeStyle = 'rgba(0,0,0,0.48)'; ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.arc(0, wy, 9.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#34d399'; ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.arc(0, wy, 9.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct); ctx.stroke();
+    ctx.fillStyle = '#fb7185';
+    ctx.font = '900 10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('♥', 0, wy + 0.5);
+  } else if (isEscape && rc.stolenItem && !isScared) {
+    // Recoverable ~3s escape countdown bar!
+    const pct = Math.max(0, Math.min(1, 1 - (rc.escapeTimer || 0) / (rc.escapeDuration || 3.0)));
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath(); ctx.roundRect(-20, -48, 40, 7, 3.5); ctx.fill();
+    ctx.fillStyle = pct < 0.35 ? '#ef4444' : '#fbbf24';
+    ctx.beginPath(); ctx.roundRect(-18.5, -46.5, Math.max(2, 37 * pct), 4, 2); ctx.fill();
+  } else if (!isScared && !isEscape) {
     if (isStealing) {
-      const pct = Math.min(1, raccoon.stealTimer / raccoon.stealDuration);
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-      ctx.lineWidth = 3.5;
+      const pct = Math.min(1, (rc.stealTimer || 0) / (rc.stealDuration || 2.5));
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 3.5;
       ctx.beginPath(); ctx.arc(0, wy, 10, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3.5;
       ctx.beginPath(); ctx.arc(0, wy, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct); ctx.stroke();
     }
     ctx.fillStyle = isStealing ? '#ef4444' : '#f59e0b';
-    ctx.strokeStyle = '#1f2937';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(0, wy, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.font = '900 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('!', 0, wy + 0.5);
   } else if (isScared) {
     ctx.fillStyle = '#fef08a';
-    ctx.font = '900 12px sans-serif';
-    ctx.textAlign = 'center';
+    ctx.font = '900 12px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('!!', 0, -28);
+  }
+
+  // Crisp 1/2 scuff badge when player taps ACT once next to raccoon
+  if (!isScared && !isBribed && (rc.scuffCount || 0) === 1) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.roundRect(-14, 19, 28, 12, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 8px "Nunito", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('1/2', 0, 25.2);
   }
 
   ctx.restore();
 
-  if (raccoon.stolenItem) {
-    drawItemIcon(raccoon.stolenItem, raccoon.x, raccoon.y - 24 + bobY * 0.5, 20);
+  if (rc.stolenItem) {
+    drawItemIcon(rc.stolenItem, rc.x, rc.y - 25 + bobY * 0.5, 20);
+  } else if (isBribed && rc.bribeItem) {
+    drawItemIcon(rc.bribeItem, rc.x + faceDir * 9, rc.y + 4 + bobY * 0.3, 14);
   }
+}
+
+export function drawRaccoon() {
+  const list = Array.isArray(game.raccoons) && game.raccoons.length > 0 ? game.raccoons : [raccoon];
+  for (const rc of list) drawSingleRaccoon(rc);
 }
