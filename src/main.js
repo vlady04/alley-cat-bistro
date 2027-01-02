@@ -2,7 +2,7 @@ import {
   TILE, SKY_H, FLOOR_TOP_Y, FLOOR_BOT_Y, WORLD_W, WORLD_H, rowToY, SHIFT_DURATION,
   FEVER_DURATION, FEVER_SPEED_MULT, FEVER_TIP_MULT,
   VIP_TIME_MULT, VIP_TIP_MULT, MAX_STREAK_MULT,
-  ITEM_META, RECIPES, THEMES, LEVELS, validateLevelConfig
+  ITEM_META, RECIPES, THEMES, CHAPTERS, LEVELS, validateLevelConfig
 } from './levels.js';
 import { sfx, vibrate } from './audio.js';
 import {
@@ -16,7 +16,8 @@ import {
   toggleFullscreenAndLock, updateLayoutAndCanvas, initInput, applyJoystickPrefs
 } from './input.js';
 import { clampDt, syncChefPawframeFields } from './sim/engine.js';
-import { getPrefs } from './storage.js';
+import { getPrefs, updatePrefs, getShiftProgress, getTotalStars, recordShiftResult } from './storage.js';
+import { getCoopStatusLabel } from './net.js';
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
   invalidateKitchenCaches, getCartOffsetX, getBargeOffsetY, getTruckGapState, getLazyAngle, getShiftElapsed,
@@ -317,30 +318,68 @@ function getMiniLayoutSVG(kind, swatch) {
   return '<svg class="lc-mini-map" viewBox="0 0 44 22" aria-hidden="true">' + frame + inner + '</svg>';
 }
 
+function buildMiniGridSilhouette(lv, sw) {
+  const accent = (sw && sw[1]) || '#f59e0b';
+  const hi = (sw && sw[2]) || '#d6b18f';
+  const stations = lv.stations || [];
+  let rects = '';
+  for (const s of stations) {
+    const x = s.col * 3.5 + 1;
+    const y = (s.row - 1) * 3.6 + 2;
+    let fill = hi;
+    if (s.type === 'window') fill = '#fbbf24';
+    else if (s.type === 'grill' || s.type === 'steam') fill = '#fb923c';
+    else if (s.type === 'sink') fill = '#38bdf8';
+    else if (s.type === 'chop') fill = '#fef3c7';
+    else if (s.type === 'plate_stack' || s.type === 'plate_return') fill = '#e2e8f0';
+    else if (s.type === 'salmon_bin' || s.type === 'tuna_bin' || s.type === 'herb_bin' || s.type === 'milk_bin') fill = accent;
+    rects += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="3.1" height="3.1" rx="0.5" fill="' + fill + '"/>';
+  }
+  return '<svg class="lc-mini-map" viewBox="0 0 44 22" aria-hidden="true">' +
+    '<rect x="0.6" y="1" width="42.8" height="20" rx="2.5" fill="rgba(12,10,24,0.62)" stroke="' + accent + '" stroke-opacity="0.45" stroke-width="0.9"/>' +
+    rects + '</svg>';
+}
+
 function renderLevels() {
   if (!levelGridEl) return;
   levelGridEl.innerHTML = '';
+
+  const totalEl = document.getElementById('level-total-stars');
+  if (totalEl) {
+    const total = Math.max(
+      getTotalStars(),
+      (game.levelStars || []).reduce((acc, v) => acc + (Number(v) || 0), 0)
+    );
+    totalEl.innerHTML = getIconSVG('star', 13) + '<span>' + total + ' / ' + (LEVELS.length * 3) + '</span>';
+  }
+
   LEVELS.forEach((lv, idx) => {
     const theme = THEMES[lv.themeId] || THEMES.rooftop;
+    const ch = CHAPTERS.find(c => c.id === lv.chapter) || CHAPTERS[0];
     const sw = theme.swatch || ['#1e1b4b', '#f59e0b', '#7c4e32'];
+    const prog = getShiftProgress(lv.id);
+    const st = Math.max(game.levelStars[idx] || 0, prog.bestStars || 0);
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'level-card' + (idx === game.selectedLevelIdx ? ' selected' : '');
-    const st = game.levelStars[idx] || 0;
+    card.className = 'level-card' + (idx === game.selectedLevelIdx ? ' selected' : '') + (prog.perfect ? ' is-perfect' : '');
     const pawCount = (lv.raccoonConfig && lv.raccoonConfig.pawCount) || 1;
-    const pawsHtml = '<span class="lc-paws" title="Raccoon heist intensity ' + pawCount + '/3">' + getPawSVG(9).repeat(pawCount) + '</span>';
-    const recipeIcons = lv.recipes.map(id => getIconSVG(id, 14)).join('');
+    const pawsHtml = '<span class="lc-paws" title="Raccoon heist ' + pawCount + '/3">' + getPawSVG(9).repeat(pawCount) + '</span>';
+    const fireBadge = lv.allowFire ? '<span class="lc-fire-ico" title="Grease Fire Risk">' + getIconSVG('warn_flame', 10) + '</span>' : '';
+    const roombaBadge = lv.roombaEnabled ? '<span class="lc-roomba-ico" title="Helper Roomba">' + getIconSVG('roomba', 11) + '</span>' : '';
+    const perfBadge = prog.perfect ? '<span class="lc-perfect-pill">' + getIconSVG('crown', 9) + '</span>' : '';
+    const recipeIcons = lv.recipes.map(id => getIconSVG(id, 13)).join('');
     const starChip = (n, amt) =>
-      '<span class="lc-target-chip">' + getIconSVG('star', 9).repeat(n) + '<span>$' + amt + '</span></span>';
+      '<span class="lc-target-chip">' + getIconSVG('star', 8).repeat(n) + '<span>$' + amt + '</span></span>';
     const swatchGrad = 'linear-gradient(90deg, ' + sw[0] + ' 0%, ' + sw[1] + ' 55%, ' + sw[2] + ' 100%)';
     card.innerHTML =
       '<div class="lc-swatch-bar" style="background:' + swatchGrad + '"></div>' +
       '<div class="lc-top">' +
         '<div>' +
           '<div class="lc-meta-row">' +
-            '<span class="lc-num">Shift ' + (idx + 1) + '</span>' +
+            '<span class="lc-ch-tag" style="background:' + ch.color + '26;border-color:' + ch.color + ';color:#fff">C' + ch.id + '</span>' +
+            '<span class="lc-num">#' + (idx + 1) + '</span>' +
             '<span class="lc-gimmick-tag" style="border-color:' + sw[1] + ';color:#fff">' + (lv.gimmickTag || 'Classic') + '</span>' +
-            pawsHtml +
+            roombaBadge + fireBadge + pawsHtml + perfBadge +
           '</div>' +
           '<div class="lc-name">' + lv.name + '</div>' +
         '</div>' +
@@ -348,7 +387,7 @@ function renderLevels() {
       '</div>' +
       '<div class="lc-mid">' +
         '<div class="lc-desc">' + lv.desc + '</div>' +
-        getMiniLayoutSVG(lv.miniLayout || 'island', sw) +
+        buildMiniGridSilhouette(lv, sw) +
       '</div>' +
       '<div class="lc-bottom">' +
         '<div class="lc-targets">' + starChip(1, lv.stars[0]) + starChip(2, lv.stars[1]) + starChip(3, lv.stars[2]) + '</div>' +

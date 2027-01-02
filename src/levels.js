@@ -542,10 +542,17 @@ export const THEMES = {
 // 11 SHIFTS — FULL DATA-DRIVEN CONFIG
 // (Roomba active strictly on Shift 5 ONLY. Raccoon heist active on ALL 11!)
 // =========================================================================
+export const CHAPTERS = [
+  { id: 1, title: 'Ch 1 · Rooftop & Alley', color: '#f59e0b' },
+  { id: 2, title: 'Ch 2 · Water & Suds', color: '#38bdf8' },
+  { id: 3, title: 'Ch 3 · Transit & Sky', color: '#a78bfa' },
+  { id: 4, title: 'Ch 4 · Frost & Pier', color: '#fb7185' }
+];
+
 export const LEVELS = [
   {
-    id: 'shift_1', name: 'Twilight Rooftop Bistro', themeId: 'rooftop', shortTag: 'Classic',
-    gimmickTag: 'Classic', gimmick: { type: 'none' },
+    id: 'shift_1', chapter: 1, name: 'Twilight Rooftop Bistro', themeId: 'rooftop', shortTag: 'Classic',
+    gimmickTag: 'Classic', gimmick: { type: 'none' }, allowFire: false, platesCap: 4,
     roombaEnabled: false, roombaDock: true, sleepingProp: { col: 0, row: 5 },
     raccoonConfig: { maxActive: 1, baseCooldown: 30, minCooldown: 20, stealTime: 2.8, sprintSpeed: 112, decoyChance: 0, pawCount: 1, entries: ['left_low', 'right_low'], tier: 1 },
     desc: 'Classic twilight rooftop • Salmon & Warm Milk',
@@ -557,9 +564,9 @@ export const LEVELS = [
     miniLayout: 'island'
   },
   {
-    id: 'shift_2', name: 'Morning Greenhouse', themeId: 'greenhouse', shortTag: 'Napping Cat',
+    id: 'shift_2', chapter: 1, name: 'Morning Greenhouse', themeId: 'greenhouse', shortTag: 'Napping Cat',
     gimmickTag: 'Napping Cat', gimmick: { type: 'napping_cat', interval: 15.5, spots: ['g_isl_1', 'g_isl_2', 'g_isl_3', 'c_r2', 'c_b5'] },
-    roombaEnabled: false,
+    allowFire: false, platesCap: 4, roombaEnabled: false,
     raccoonConfig: { maxActive: 1, baseCooldown: 28, minCooldown: 18, stealTime: 2.6, sprintSpeed: 116, decoyChance: 0, pawCount: 1, entries: ['left_low', 'right_low'], tier: 1 },
     desc: 'Sunlit glasshouse • Sleepy tabby blocks 1 counter',
     recipes: ['salmon', 'milk'], shiftDuration: 150,
@@ -570,9 +577,9 @@ export const LEVELS = [
     miniLayout: 'greenhouse'
   },
   {
-    id: 'shift_3', name: 'Rainy Back-Alley Izakaya', themeId: 'rainy_alley', shortTag: 'Pass + Puddles',
+    id: 'shift_3', chapter: 1, name: 'Rainy Back-Alley Izakaya', themeId: 'rainy_alley', shortTag: 'Pass + Puddles',
     gimmickTag: 'Pass + Puddles', gimmick: { type: 'puddles' },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 4, roombaEnabled: false,
     raccoonConfig: { maxActive: 1, baseCooldown: 24, minCooldown: 15, stealTime: 2.3, sprintSpeed: 128, decoyChance: 0, pawCount: 2, entries: ['left_low', 'right_mid', 'right_low'], tier: 2 },
     desc: 'Dual-zone divider • Slippery rain puddles',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -583,9 +590,9 @@ export const LEVELS = [
     miniLayout: 'split'
   },
   {
-    id: 'shift_4', name: 'Sakura Pondside Tea Deck', themeId: 'sakura_pond', shortTag: 'Boats',
+    id: 'shift_4', chapter: 2, name: 'Sakura Pondside Tea Deck', themeId: 'sakura_pond', shortTag: 'Boats',
     gimmickTag: 'Boats', gimmick: { type: 'boats', edge: 'left', speed: 62, spacing: 92, items: ['salmon_raw', 'tuna_raw', 'herb'] },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 4, roombaEnabled: false,
     raccoonConfig: { maxActive: 1, baseCooldown: 23, minCooldown: 14, stealTime: 2.2, sprintSpeed: 132, decoyChance: 0, pawCount: 2, entries: ['right_high', 'right_low', 'bot_mid'], tier: 2 },
     desc: 'Koi pond • Ingredients drift by on wooden boats',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -596,9 +603,9 @@ export const LEVELS = [
     miniLayout: 'boats'
   },
   {
-    id: 'shift_5', name: 'Bakery & Cat-Alley Laundromat', themeId: 'laundromat', shortTag: 'Roomba',
+    id: 'shift_5', chapter: 2, name: 'Bakery & Cat-Alley Laundromat', themeId: 'laundromat', shortTag: 'Roomba',
     gimmickTag: 'Roomba', gimmick: { type: 'bubbles' },
-    roombaEnabled: true,
+    allowFire: true, platesCap: 5, roombaEnabled: true,
     raccoonConfig: { maxActive: 1, baseCooldown: 22, minCooldown: 14, stealTime: 2.15, sprintSpeed: 134, decoyChance: 0, pawCount: 2, entries: ['left_low', 'right_low', 'right_high'], tier: 2 },
     desc: 'Soap bubbles • Only shift with Helper Roomba!',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -609,9 +616,9 @@ export const LEVELS = [
     miniLayout: 'roomba'
   },
   {
-    id: 'shift_6', name: 'Floating Harbor Barges', themeId: 'harbor_barges', shortTag: 'Barges',
+    id: 'shift_6', chapter: 2, name: 'Floating Harbor Barges', themeId: 'harbor_barges', shortTag: 'Barges',
     gimmickTag: 'Barges', gimmick: { type: 'barges', channelMinCol: 5, channelMaxCol: 7, amplitude: 10, period: 10.5 },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 5, roombaEnabled: false,
     raccoonConfig: { maxActive: 1, baseCooldown: 21, minCooldown: 13, stealTime: 2.1, sprintSpeed: 138, decoyChance: 0, pawCount: 2, entries: ['left_low', 'right_low', 'right_mid'], tier: 2 },
     desc: 'Twin bobbing barges • Toss across the channel',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -622,9 +629,9 @@ export const LEVELS = [
     miniLayout: 'barges'
   },
   {
-    id: 'shift_7', name: 'Midnight Subway Diner Car', themeId: 'subway_diner', shortTag: 'Subway',
+    id: 'shift_7', chapter: 3, name: 'Midnight Subway Diner Car', themeId: 'subway_diner', shortTag: 'Subway',
     gimmickTag: 'Subway', gimmick: { type: 'subway_brake', interval: 13.0, warnTime: 1.5, joltPush: 110 },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 5, roombaEnabled: false,
     raccoonConfig: { maxActive: 1, baseCooldown: 19, minCooldown: 11, stealTime: 1.9, sprintSpeed: 152, decoyChance: 0.38, pawCount: 2, entries: ['left_low', 'right_low', 'left_high'], tier: 3 },
     desc: 'Passing tunnel lights • Watch for brake jolts!',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -635,9 +642,9 @@ export const LEVELS = [
     miniLayout: 'subway'
   },
   {
-    id: 'shift_8', name: 'High-Rise Construction Scaffolding', themeId: 'scaffolding', shortTag: 'Lift',
+    id: 'shift_8', chapter: 3, name: 'High-Rise Construction Scaffolding', themeId: 'scaffolding', shortTag: 'Lift',
     gimmickTag: 'Lift', gimmick: { type: 'sliding_cart', row: 3, minCol: 2.2, maxCol: 7.8, widthTiles: 2, period: 11.0 },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 5, roombaEnabled: false,
     raccoonConfig: { maxActive: 1, baseCooldown: 18, minCooldown: 11, stealTime: 1.85, sprintSpeed: 156, decoyChance: 0.45, pawCount: 2, entries: ['left_low', 'right_low', 'right_high'], tier: 3 },
     desc: 'Steel skybeams • Gliding 2-tile freight lift',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -648,9 +655,9 @@ export const LEVELS = [
     miniLayout: 'cart'
   },
   {
-    id: 'shift_9', name: 'Snowy Hot-Spring Onsen Deck', themeId: 'onsen', shortTag: 'Ice',
+    id: 'shift_9', chapter: 4, name: 'Snowy Hot-Spring Onsen Deck', themeId: 'onsen', shortTag: 'Ice',
     gimmickTag: 'Ice', gimmick: { type: 'ice_patches' },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 6, roombaEnabled: false,
     raccoonConfig: { maxActive: 2, baseCooldown: 16.5, minCooldown: 10, stealTime: 1.75, sprintSpeed: 162, decoyChance: 0.5, pawCount: 3, entries: ['left_low', 'right_low', 'left_high'], tier: 3 },
     desc: 'Steaming winter deck • Slippery frost patches',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -661,9 +668,9 @@ export const LEVELS = [
     miniLayout: 'ice'
   },
   {
-    id: 'shift_10', name: 'Twin Food Trucks on a Sunset Bridge', themeId: 'food_trucks', shortTag: 'Trucks',
+    id: 'shift_10', chapter: 4, name: 'Twin Food Trucks on a Sunset Bridge', themeId: 'food_trucks', shortTag: 'Trucks',
     gimmickTag: 'Trucks', gimmick: { type: 'truck_gap', cycle: 17.5, openDur: 7.5, warnTime: 1.6, baseMinCol: 5, baseMaxCol: 7 },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 6, roombaEnabled: false,
     raccoonConfig: { maxActive: 2, baseCooldown: 15.5, minCooldown: 9.5, stealTime: 1.65, sprintSpeed: 168, decoyChance: 0.55, pawCount: 3, entries: ['left_low', 'right_low', 'right_high'], tier: 3 },
     desc: 'Bridge asphalt gap • Trucks drift apart & reconnect',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,
@@ -674,9 +681,9 @@ export const LEVELS = [
     miniLayout: 'trucks'
   },
   {
-    id: 'shift_11', name: 'Night-Market Carnival Pier', themeId: 'carnival_pier', shortTag: 'Lazy-Susan',
+    id: 'shift_11', chapter: 4, name: 'Night-Market Carnival Pier', themeId: 'carnival_pier', shortTag: 'Lazy-Susan',
     gimmickTag: 'Lazy-Susan', gimmick: { type: 'lazy_susan', cx: 6.0, cy: 3.25, radius: 52, slots: 4, period: 14.0 },
-    roombaEnabled: false,
+    allowFire: true, platesCap: 6, roombaEnabled: false,
     raccoonConfig: { maxActive: 2, baseCooldown: 14.5, minCooldown: 9, stealTime: 1.55, sprintSpeed: 174, decoyChance: 0.6, pawCount: 3, entries: ['left_low', 'right_low', 'left_high', 'right_high'], tier: 3 },
     desc: 'Ferris wheel finale • Spinning 4-slot Lazy-Susan!',
     recipes: ['salmon', 'tartare', 'milk'], shiftDuration: 150,

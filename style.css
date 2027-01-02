@@ -1332,3 +1332,226 @@ button {
   box-shadow: 0 0 18px rgba(16, 185, 129, 0.65), 0 6px 16px rgba(5, 150, 105, 0.35) !important;
   animation: coopReadyPulse 1.4s ease-in-out infinite;
 }
+
+/* =========================================================================
+   v2 CHAPTER BADGES, TOTAL STARS, TICKET JUICE & PAUSE QoL
+   ========================================================================= */
+.total-stars-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lc-ch-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.lc-fire-ico,
+.lc-roomba-ico,
+.lc-perfect-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+.lc-perfect-pill {
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(251, 191, 36, 0.25);
+  border: 1px solid #fbbf24;
+}
+
+.level-card.is-perfect {
+  border-color: rgba(251, 191, 36, 0.78);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.22);
+}
+
+/* Ticket urgency wiggle (<25%) & subtle missed tear */
+@keyframes ticketWiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-2.5deg); }
+  75% { transform: rotate(2.5deg); }
+}
+
+.ticket.urgent {
+  border-color: #ef4444;
+  animation: ticketWiggle 0.34s ease-in-out infinite;
+}
+
+.ticket.missed {
+  opacity: 0;
+  transform: translateY(10px) rotate(8deg) scale(0.85);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+/* Pause / QoL Settings Card */
+.pause-card {
+  max-width: 390px;
+  width: 92%;
+  padding: 14px 16px;
+}
+
+.pause-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.coop-dot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 10px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.cd-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.coop-dot-pill.warn .cd-dot { background: #fbbf24; }
+
+.qol-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.qol-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.qol-toggle.is-on {
+  border-color: rgba(74, 222, 128, 0.7);
+  background: rgba(22, 101, 52, 0.35);
+}
+
+.qol-state {
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.qol-toggle.is-on .qol-state { color: #86efac; }
+
+.qol-joy-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.qol-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.qol-seg {
+  display: inline-flex;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(252, 211, 77, 0.45);
+  flex-shrink: 0;
+}
+
+.qol-seg button {
+  padding: 3px 9px;
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.qol-seg button.active {
+  background: #f59e0b;
+  color: #1e1b18;
+}
+
+#qol-joy-opacity {
+  flex: 1;
+  min-width: 60px;
+  accent-color: #f59e0b;
+}
+
+.icon-legend-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: rgba(255, 249, 240, 0.08);
+  border: 1px solid rgba(255, 249, 240, 0.14);
+}
+
+.leg-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 249, 240, 0.16);
+}
+
+/* Bistro Receipt reveal polish */
+@keyframes receiptPop {
+  0% { transform: translateY(18px) scale(0.94); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+#summary-overlay:not(.hidden) .modal-card {
+  animation: receiptPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+

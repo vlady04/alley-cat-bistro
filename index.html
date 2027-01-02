@@ -106,9 +106,9 @@
           <button class="back-pill" id="btn-levels-back" type="button">← MENU</button>
           <div class="screen-title-wrap">
             <h2>Select Shift</h2>
-            <div class="subtitle">Swipe through all 11 themed kitchens &amp; twists</div>
+            <div class="subtitle">Chapters 1–4 · 11 Kitchens</div>
           </div>
-          <div class="screen-spacer" aria-hidden="true"></div>
+          <div class="total-stars-pill" id="level-total-stars"></div>
         </div>
 
         <div class="level-grid" id="level-grid"></div>
@@ -176,6 +176,46 @@
           <button class="primary-btn" id="btn-play-again" type="button">PLAY AGAIN</button>
           <button class="primary-btn hidden" id="btn-next-level" type="button" style="background:linear-gradient(135deg,#10b981,#0d9488);">NEXT LEVEL</button>
           <button class="secondary-btn" id="btn-back-levels" type="button" style="flex:0.75;">LEVELS</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAUSE / QoL SETTINGS OVERLAY (Z-INDEX 210) -->
+    <div class="overlay hidden" id="pause-overlay">
+      <div class="modal-card dark-rooftop compact pause-card">
+        <div class="pause-header">
+          <span data-ico="pause" data-ico-size="20"></span>
+          <div class="title-main" style="font-size:20px;margin:0;">PAUSED</div>
+          <div class="coop-dot-pill" id="pause-coop-dot"><span class="cd-dot"></span><span id="pause-coop-text">Solo</span></div>
+        </div>
+        <div class="qol-grid">
+          <button class="qol-toggle" id="qol-music" type="button"><span data-ico="musicOn" data-ico-size="16"></span><span>Music</span><b class="qol-state">ON</b></button>
+          <button class="qol-toggle" id="qol-sfx" type="button"><span data-ico="soundOn" data-ico-size="16"></span><span>SFX</span><b class="qol-state">ON</b></button>
+          <button class="qol-toggle" id="qol-shake" type="button"><span data-ico="shake" data-ico-size="16"></span><span>Shake</span><b class="qol-state">ON</b></button>
+          <div class="qol-joy-row">
+            <span class="qol-lbl">Stick</span>
+            <div class="qol-seg" id="qol-joy-size">
+              <button type="button" data-size="S">S</button>
+              <button type="button" data-size="M" class="active">M</button>
+              <button type="button" data-size="L">L</button>
+            </div>
+            <input type="range" id="qol-joy-opacity" min="0.4" max="1" step="0.05" value="0.78" aria-label="Joystick Opacity" />
+          </div>
+        </div>
+        <div class="icon-legend-strip" aria-label="Icon Key">
+          <span class="leg-chip"><span data-ico="knife" data-ico-size="14"></span></span>
+          <span class="leg-chip"><span data-ico="flame" data-ico-size="14"></span></span>
+          <span class="leg-chip"><span data-ico="steam" data-ico-size="14"></span></span>
+          <span class="leg-chip"><span data-ico="plate" data-ico-size="14"></span></span>
+          <span class="leg-chip"><span data-ico="wash" data-ico-size="14"></span></span>
+          <span class="leg-chip"><span data-ico="extinguish" data-ico-size="14"></span></span>
+          <span class="leg-chip"><span data-ico="serve" data-ico-size="14"></span></span>
+          <span class="leg-chip"><span data-ico="trash" data-ico-size="14"></span></span>
+        </div>
+        <div class="btn-row">
+          <button class="primary-btn" id="btn-pause-resume" type="button">RESUME</button>
+          <button class="secondary-btn" id="btn-pause-restart" type="button">RESTART</button>
+          <button class="secondary-btn" id="btn-pause-exit" type="button">SHIFTS</button>
         </div>
       </div>
     </div>
