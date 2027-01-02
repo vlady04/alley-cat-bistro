@@ -2,6 +2,12 @@ import { dom, game, pushParticle } from './state.js';
 import { drawItemIcon } from './kitchen.js';
 
 // =========================================================================
+// OFELIA ANIMATION COMPARISON TOGGLES
+// =========================================================================
+const OFELIA_RUN_MODE = 'strip'; // 'strip' = ofelia_run_atlas.png | 'waddle' = ofelia_atlas.png col 0 waddle
+const RUN_SEQ = [0, 3, 2, 3];    // [0, 1, 2, 3] for full 4-frame A/B testing
+
+// =========================================================================
 // MINI SVG CHIBI CAT FACES (TITLE SCREEN & SWAP BUTTON)
 // =========================================================================
 export function getMiniChibiSVG(isCalico) {
@@ -240,7 +246,6 @@ const OFELIA_ANCHOR_Y = 244;
 const OFELIA_DASH_ANCHOR_Y = 228;
 const OFELIA_SCALE = 72 / OFELIA_CELL; // ~63px opaque cat height matching counters & Stella
 const OFELIA_WALK_CYCLE = [1, 0, 2, 0];
-const RUN_SEQ = [0, 1, 2, 3]; // Easily swap to [0, 3, 2, 3] if col 1 tuck feels abrupt
 const OFELIA_HYSTERESIS_DEG = 10;
 
 // 8×4 head-locked running cycle atlas (1280×2560, 320×320 cells, anchor (160, 304))
@@ -249,6 +254,13 @@ const OFELIA_RUN_CELL = 320;
 const OFELIA_RUN_ANCHOR_X = 160;
 const OFELIA_RUN_ANCHOR_Y = 304;
 const OFELIA_RUN_FPS = 9.8;
+
+// Actual-position run gate (prevents counter-push freeze) & 12-band strip-mesh config
+const OFELIA_MIN_RUN_SPEED = 8;      // px/s actual smoothed displacement speed
+const OFELIA_MOVE_GRACE_SEC = 0.08;  // ~80ms grace before settling back to Idle/Carry
+const OFELIA_STRIP_BANDS = 12;
+const OFELIA_STRIP_OVERLAP_PX = 0.75;
+const OFELIA_RIG_HEIGHT_CELL = 228;  // opaque feet→hat span in both 256 and 320 atlases
 
 const OFELIA_ATLAS = (() => {
   const entry = { img: new Image(), loaded: false, failed: false };
@@ -297,23 +309,55 @@ function getOfeliaRowWithHysteresis(c, normDeg) {
   return row;
 }
 
+function stepSpring(pos, vel, target, stiffness, damping, dt) {
+  if (dt <= 0) return [pos, vel];
+  const steps = dt > 0.02 ? 2 : 1;
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    const force = (target - pos) * stiffness - vel * damping;
+    vel += force * h;
+    pos += vel * h;
+  }
+  return [pos, vel];
+}
+
+// 12-band horizontal soft-body strip render (no seams).
+// Feet (t = 0) stay pinned at 0px; hat (t = 1) receives full quadratic lagX + stride sway.
 function drawOfeliaAtlasCell(
   ctx, row, col, anchorY, flipX, hopY, tiltRad, scaleX, scaleY,
-  img = OFELIA_ATLAS.img, cell = OFELIA_CELL, anchorX = OFELIA_ANCHOR_X
+  img = OFELIA_ATLAS.img, cell = OFELIA_CELL, anchorX = OFELIA_ANCHOR_X,
+  lagX = 0, swayX = 0
 ) {
-  const sx = col * cell;
-  const sy = row * cell;
+  const cellSx = col * cell;
+  const cellSy = row * cell;
   const dw = cell * OFELIA_SCALE;
-  const dh = cell * OFELIA_SCALE;
-  const dx = -anchorX * OFELIA_SCALE;
-  const dy = -anchorY * OFELIA_SCALE;
+  const dx0 = -anchorX * OFELIA_SCALE;
+  const dy0 = -anchorY * OFELIA_SCALE;
+  // Local X is mirrored when flipX is true, so invert world-space lag/sway to trail accurately
+  const totalBend = flipX ? -(lagX + swayX) : (lagX + swayX);
 
   ctx.save();
   if (hopY) ctx.translate(0, -hopY);
   if (tiltRad) ctx.rotate(tiltRad);
   if (flipX) ctx.scale(-scaleX, scaleY);
   else if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
-  ctx.drawImage(img, sx, sy, cell, cell, dx, dy, dw, dh);
+
+  const bands = OFELIA_STRIP_BANDS;
+  for (let k = 0; k < bands; k++) {
+    const sy0 = (k * cell) / bands;
+    const sy1 = ((k + 1) * cell) / bands;
+    const sh = sy1 - sy0;
+    const midY = (sy0 + sy1) * 0.5;
+    const t = clamp((anchorY - midY) / OFELIA_RIG_HEIGHT_CELL, 0, 1);
+    const bandOffX = totalBend * (t * t);
+    const overlap = k < bands - 1 ? OFELIA_STRIP_OVERLAP_PX : 0;
+
+    ctx.drawImage(
+      img,
+      cellSx, cellSy + sy0, cell, sh,
+      dx0 + bandOffX, dy0 + sy0 * OFELIA_SCALE, dw, sh * OFELIA_SCALE + overlap
+    );
+  }
   ctx.restore();
 }
 
@@ -484,8 +528,9 @@ export function drawChef(c) {
   const normDegPre = ((rawDegPre % 360) + 360) % 360;
   const radPre = (normDegPre * Math.PI) / 180;
   const useOfeliaPre = isCalico && OFELIA_ATLAS.loaded;
+  const oRowPre = useOfeliaPre ? getOfeliaRowWithHysteresis(c, normDegPre) : -1;
   const itemBehind = useOfeliaPre
-    ? (Math.cos(radPre) < 0)
+    ? (oRowPre === 3 || oRowPre === 4 || oRowPre === 5)
     : (sa < -0.15);
 
   const isDashing = c.dashTimer > 0;
@@ -563,19 +608,74 @@ export function drawChef(c) {
       : ((Math.atan2(ca, sa) * 180) / Math.PI);
     const normDeg = ((rawDeg % 360) + 360) % 360;
     const rad = (normDeg * Math.PI) / 180;
-    const oRow = getOfeliaRowWithHysteresis(c, normDeg);
+    const oRow = oRowPre >= 0 ? oRowPre : getOfeliaRowWithHysteresis(c, normDeg);
     const heldItem = c.holding !== undefined ? c.holding : c.held;
     const dashActive = Boolean(c.isDashing || isDashing);
     const chopActive = Boolean((c.isChopping || isChopping || (c.chopPulse || 0) > 0) && !dashActive && !heldItem);
-    const isMoving = speed > 18 && !dashActive && !chopActive;
     const turboBoost = (c.turboTimer || 0) > 0 ? 1.35 : 1.0;
 
-    // Continuous per-chef phase timer (resets only on stopped -> moving, never on direction changes)
-    const oState = c._ofeliaAnim || (c._ofeliaAnim = { lastT: now, walkT: 0, runPhase: 0, wasMoving: false, dashT: 0 });
-    const dtO = now < oState.lastT ? 0 : clamp(now - oState.lastT, 0, 0.05);
+    // Per-chef actual-displacement velocity, grace gate & damped secondary-motion springs
+    const oState = c._ofeliaAnim || (c._ofeliaAnim = {
+      lastT: now,
+      prevX: c.x, prevY: c.y,
+      smoothVx: 0, smoothVy: 0,
+      prevSmoothVx: 0, prevSmoothVy: 0,
+      moveGrace: 0, isMoving: false, wasMoving: false,
+      walkT: 0, runPhase: 0, dashT: 0,
+      wasDashing: false, wasChopDown: false,
+      lagX: 0, lagVx: 0,
+      tilt: 0, tiltV: 0,
+      squash: 0, squashV: 0
+    });
+    const dtO = now < oState.lastT ? 0 : Math.min(now - oState.lastT, 0.05);
     oState.lastT = now;
+
+    // Measure actual position displacement so pushing against counters settles cleanly to Idle/Carry
+    const moveDx = c.x - oState.prevX;
+    const moveDy = c.y - oState.prevY;
+    oState.prevX = c.x;
+    oState.prevY = c.y;
+
+    let accX = 0;
+    let accY = 0;
+    if (dtO > 0.0005) {
+      if (Math.hypot(moveDx, moveDy) < 80) {
+        const actVx = moveDx / dtO;
+        const actVy = moveDy / dtO;
+        const kVel = 1 - Math.exp(-22 * dtO);
+        oState.smoothVx += (actVx - oState.smoothVx) * kVel;
+        oState.smoothVy += (actVy - oState.smoothVy) * kVel;
+        accX = clamp((oState.smoothVx - oState.prevSmoothVx) / dtO, -2600, 2600);
+        accY = clamp((oState.smoothVy - oState.prevSmoothVy) / dtO, -2600, 2600);
+      } else {
+        // Ignore teleports / shift resets
+        oState.smoothVx = 0;
+        oState.smoothVy = 0;
+      }
+    }
+    oState.prevSmoothVx = oState.smoothVx;
+    oState.prevSmoothVy = oState.smoothVy;
+    const actualSpeed = Math.hypot(oState.smoothVx, oState.smoothVy);
+
+    // Gate Run strictly on actual smoothed speed > 8 px/s with ~80ms grace timer
+    if (dashActive || chopActive) {
+      oState.moveGrace = 0;
+      oState.isMoving = false;
+    } else if (actualSpeed > OFELIA_MIN_RUN_SPEED) {
+      oState.moveGrace = OFELIA_MOVE_GRACE_SEC;
+      oState.isMoving = true;
+    } else if (oState.moveGrace > 0) {
+      oState.moveGrace = Math.max(0, oState.moveGrace - dtO);
+      oState.isMoving = oState.moveGrace > 0;
+    } else {
+      oState.isMoving = false;
+    }
+    const isMoving = oState.isMoving;
+    const speedRatio = clamp(actualSpeed / 165, 0, 1.35);
+
+    // Continuous runPhase across direction changes; reset only on stopped -> moving
     if (isMoving) {
-      const spdScale = clamp(speed / 165, 0.65, 1.45) * turboBoost;
+      const spdScale = clamp(actualSpeed / 165, 0.55, 1.45) * turboBoost;
       if (!oState.wasMoving) {
         oState.runPhase = 0;
         oState.walkT = 0;
@@ -590,62 +690,144 @@ export function drawChef(c) {
     if (dashActive) oState.dashT += dtO * 14.0;
     else oState.dashT = 0;
 
+    // Action transition impulses (dash launch/stop, manual chop strike)
+    const pulse = chopActive
+      ? (Number.isFinite(c.chopPulse) ? c.chopPulse : (c.workTimer > 0 ? clamp(c.workTimer / 0.16, 0, 1) : 0))
+      : 0;
+    const isChopDown = chopActive && pulse > 0.35;
+    const flipLeft = Math.sin(rad) < -0.15;
+    const dashDiagTilt = Math.cos(rad) * (flipLeft ? -0.1 : 0.1) * Math.min(1, Math.abs(Math.sin(rad)) * 2);
+
+    if (dashActive && !oState.wasDashing) {
+      oState.lagVx += (flipLeft ? 1 : -1) * 170;
+      oState.squashV += 1.25;
+    } else if (!dashActive && oState.wasDashing) {
+      oState.squashV -= 1.4;
+    }
+    if (isChopDown && !oState.wasChopDown) {
+      oState.squashV -= 1.1;
+    }
+    oState.wasDashing = dashActive;
+    oState.wasChopDown = isChopDown;
+
+    // Spring targets driven by velocity, acceleration & active mode
+    const isWaddleMode = OFELIA_RUN_MODE === 'waddle';
+    let targetLagX = clamp(-oState.smoothVx * 0.016 - accX * 0.0028, -9.5, 9.5);
+    let targetTilt = 0;
+    let targetSquash = 0;
+    let strideSway = 0;
+    let hopY = 0;
+
+    if (dashActive) {
+      targetTilt = dashDiagTilt;
+      targetSquash = 0.04;
+      hopY = 3.0;
+    } else if (chopActive) {
+      targetLagX = 0;
+      targetTilt = 0;
+      targetSquash = isChopDown ? -0.055 : 0.01;
+    } else if (heldItem) {
+      const cAmp = Math.min(1, speedRatio);
+      hopY = isMoving ? Math.abs(Math.sin(oState.walkT * 1.15)) * 2.5 * cAmp : 0;
+      targetSquash = isMoving
+        ? Math.sin(oState.walkT * 2.3) * 0.022 * cAmp
+        : Math.sin(now * 2.6) * 0.014;
+      targetTilt = isMoving
+        ? clamp(oState.smoothVx / FULL_WALK_SPEED, -1, 1) * ((2.6 * Math.PI) / 180)
+        : 0;
+    } else if (isMoving) {
+      if (isWaddleMode) {
+        const wAmp = Math.min(1.15, speedRatio);
+        targetTilt = Math.sin(oState.runPhase * Math.PI) * ((7.0 * Math.PI) / 180) * wAmp;
+        hopY = Math.abs(Math.sin(oState.runPhase * Math.PI)) * 5.2 * wAmp;
+        targetSquash = Math.sin(oState.runPhase * Math.PI * 2) * 0.055 * wAmp;
+        strideSway = Math.sin(oState.runPhase * Math.PI) * 2.6 * wAmp;
+      } else {
+        const rAmp = Math.min(1.2, speedRatio);
+        targetTilt = clamp(oState.smoothVx / FULL_WALK_SPEED, -1, 1) * ((3.2 * Math.PI) / 180);
+        hopY = Math.abs(Math.sin(oState.runPhase * Math.PI)) * 3.5 * rAmp;
+        targetSquash = Math.sin(oState.runPhase * Math.PI * 2) * 0.028 * rAmp;
+        strideSway = Math.sin(oState.runPhase * Math.PI) * 1.4 * rAmp;
+      }
+    } else {
+      targetSquash = Math.sin(now * 2.6) * 0.015;
+    }
+
+    // Subtle vertical compression on sudden stops / counter bumps
+    const accMag = Math.hypot(accX, accY);
+    if (accMag > 1100 && !chopActive) {
+      targetSquash -= Math.min(0.055, (accMag - 1100) * 0.00003);
+    }
+
+    [oState.lagX, oState.lagVx] = stepSpring(oState.lagX, oState.lagVx, targetLagX, 190, 17, dtO);
+    [oState.tilt, oState.tiltV] = stepSpring(oState.tilt, oState.tiltV, targetTilt, 220, 20, dtO);
+    [oState.squash, oState.squashV] = stepSpring(oState.squash, oState.squashV, targetSquash, 260, 21, dtO);
+    oState.lagX = clamp(oState.lagX, -11, 11);
+    oState.squash = clamp(oState.squash, -0.14, 0.14);
+
+    // Rigid knife during chopping: zero out horizontal strip deformation
+    const finalLagX = chopActive ? 0 : oState.lagX;
+    const finalSwayX = chopActive ? 0 : strideSway;
+    const sy = 1 + oState.squash;
+    const sx = 1 / sy;
+
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
 
     if (dashActive) {
       const dCol = Math.floor(oState.dashT) % 2;
-      const flipLeft = Math.sin(rad) < -0.15;
-      const diagTilt = Math.cos(rad) * (flipLeft ? -0.1 : 0.1) * Math.min(1, Math.abs(Math.sin(rad)) * 2);
-      drawOfeliaAtlasCell(ctx, 8, dCol, OFELIA_DASH_ANCHOR_Y, flipLeft, 3.0, diagTilt, 1.0, 1.0);
+      drawOfeliaAtlasCell(
+        ctx, 8, dCol, OFELIA_DASH_ANCHOR_Y, flipLeft, hopY, oState.tilt, sx, sy,
+        OFELIA_ATLAS.img, OFELIA_CELL, OFELIA_ANCHOR_X, finalLagX, 0
+      );
+      ctx.restore();
     } else if (chopActive) {
       // Snap to Chop Down (col 3) immediately after manual tap, back to Chop Up (col 2) between taps
-      const pulse = Number.isFinite(c.chopPulse) ? c.chopPulse : (c.workTimer > 0 ? clamp(c.workTimer / 0.16, 0, 1) : 0);
-      const isDown = pulse > 0.35;
-      const cCol = isDown ? 3 : 2;
-      const sq = isDown ? 0.04 : 0;
-      drawOfeliaAtlasCell(ctx, 8, cCol, OFELIA_ANCHOR_Y, false, 0, 0, 1 + sq, 1 - sq);
+      const cCol = isChopDown ? 3 : 2;
+      drawOfeliaAtlasCell(
+        ctx, 8, cCol, OFELIA_ANCHOR_Y, false, 0, 0, sx, sy,
+        OFELIA_ATLAS.img, OFELIA_CELL, OFELIA_ANCHOR_X, 0, 0
+      );
       ctx.restore();
       ctx.save();
       drawChopMotionTicks(ctx, ca, sa, pulse, ringCol);
       ctx.restore();
-      ctx.restore();
-      // Held item in front check (always null during chop)
-      if (heldItem && !(oRow === 3 || oRow === 4 || oRow === 5 || Math.cos(rad) < 0)) {
-        drawItemIcon(heldItem, c.x + Math.sin(rad) * 14.5, c.y + 1.5 + Math.cos(rad) * 6.5, 22);
-      }
-      return;
     } else if (heldItem) {
-      const hopY = isMoving ? Math.abs(Math.sin(oState.walkT * 1.15)) * 2.5 : 0;
-      const breath = !isMoving ? Math.sin(now * 2.6) * 0.014 : 0;
-      const sy = 1 + breath;
-      drawOfeliaAtlasCell(ctx, oRow, 3, OFELIA_ANCHOR_Y, false, hopY, 0, 1 / sy, sy);
+      drawOfeliaAtlasCell(
+        ctx, oRow, 3, OFELIA_ANCHOR_Y, false, hopY, oState.tilt, sx, sy,
+        OFELIA_ATLAS.img, OFELIA_CELL, OFELIA_ANCHOR_X, finalLagX, 0
+      );
+      ctx.restore();
     } else if (isMoving) {
-      if (OFELIA_RUN_ATLAS.loaded) {
-        // Smooth continuous sine bob, volume-preserving squash/stretch, and ~2.5° velocity lean
-        const rCol = RUN_SEQ[Math.floor(oState.runPhase) % RUN_SEQ.length];
-        const bobY = Math.abs(Math.sin(oState.runPhase * Math.PI)) * 3.5;
-        const runSy = 1 + Math.sin(oState.runPhase * Math.PI * 2) * 0.028;
-        const runSx = 1 / runSy;
-        const leanRad = clamp(vx / FULL_WALK_SPEED, -1, 1) * ((2.5 * Math.PI) / 180);
+      if (isWaddleMode) {
         drawOfeliaAtlasCell(
-          ctx, oRow, rCol, OFELIA_RUN_ANCHOR_Y, false, bobY, leanRad, runSx, runSy,
-          OFELIA_RUN_ATLAS.img, OFELIA_RUN_CELL, OFELIA_RUN_ANCHOR_X
+          ctx, oRow, 0, OFELIA_ANCHOR_Y, false, hopY, oState.tilt, sx, sy,
+          OFELIA_ATLAS.img, OFELIA_CELL, OFELIA_ANCHOR_X, finalLagX, finalSwayX
+        );
+      } else if (OFELIA_RUN_ATLAS.loaded) {
+        const rCol = RUN_SEQ[Math.floor(oState.runPhase) % RUN_SEQ.length];
+        drawOfeliaAtlasCell(
+          ctx, oRow, rCol, OFELIA_RUN_ANCHOR_Y, false, hopY, oState.tilt, sx, sy,
+          OFELIA_RUN_ATLAS.img, OFELIA_RUN_CELL, OFELIA_RUN_ANCHOR_X, finalLagX, finalSwayX
         );
       } else {
         const stepIdx = Math.floor(oState.walkT) % OFELIA_WALK_CYCLE.length;
         const wCol = OFELIA_WALK_CYCLE[stepIdx];
-        const hopY = (wCol === 1 || wCol === 2) ? 2.6 : 0;
-        drawOfeliaAtlasCell(ctx, oRow, wCol, OFELIA_ANCHOR_Y, false, hopY, 0, 1, 1);
+        const fallbackHop = (wCol === 1 || wCol === 2) ? 2.6 : 0;
+        drawOfeliaAtlasCell(
+          ctx, oRow, wCol, OFELIA_ANCHOR_Y, false, fallbackHop, oState.tilt, sx, sy,
+          OFELIA_ATLAS.img, OFELIA_CELL, OFELIA_ANCHOR_X, finalLagX, finalSwayX
+        );
       }
+      ctx.restore();
     } else {
-      const breath = Math.sin(now * 2.6) * 0.015;
-      const sy = 1 + breath;
-      drawOfeliaAtlasCell(ctx, oRow, 0, OFELIA_ANCHOR_Y, false, 0, 0, 1 / sy, sy);
+      drawOfeliaAtlasCell(
+        ctx, oRow, 0, OFELIA_ANCHOR_Y, false, 0, oState.tilt, sx, sy,
+        OFELIA_ATLAS.img, OFELIA_CELL, OFELIA_ANCHOR_X, finalLagX, 0
+      );
+      ctx.restore();
     }
-
-    ctx.restore();
   } else if (sheet && sheet.loaded && sheet.frames) {
     const dirRow = Math.floor(dirIndex / SHEET_COLS);
     const dirCol = dirIndex % SHEET_COLS;
