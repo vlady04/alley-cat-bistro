@@ -152,7 +152,7 @@ function grantTurboBuff(chef, isBoopPop = false) {
   vibrate([10, 12, 16]);
   spawnParticles(roomba.x, roomba.y - 8, '#fb7185', 10, 118, 4.0);
   spawnParticles(roomba.x, roomba.y - 8, '#fde047', 10, 132, 4.2, { kind: 'sparkle', upBias: 22, drag: 2.5 });
-  addPopup(roomba.x, roomba.y - 26, isBoopPop ? 'BOOP! TURBO! ♥' : 'TURBO! ♥', '#fb7185', 1.08);
+  addPopup(roomba.x, roomba.y - 26, 'TURBO!', '#fb7185', 1.05, 'heart');
 }
 
 function findNearestFloorMess() {
@@ -312,7 +312,7 @@ export function handleRoombaAct(chef) {
       sfx.playRoombaChirp();
       vibrate(12);
       spawnParticles(roomba.x, roomba.y - 6, '#fcd34d', 12, 120, 3.8);
-      addPopup(roomba.x, roomba.y - 24, combo === 'tartare_ready' ? 'COMBINED!' : 'PLATED!', '#fcd34d', 1.1);
+      addPopup(roomba.x, roomba.y - 24, '', '#fcd34d', 1.15, combo === 'tartare_ready' ? 'check' : 'plate');
       return true;
     }
   }
@@ -324,7 +324,7 @@ export function handleRoombaAct(chef) {
     roomba.ledBlink = 0.25;
     sfx.playPop();
     vibrate(8);
-    addPopup(roomba.x, roomba.y - 22, 'GRABBED!', '#38bdf8', 0.95);
+    addPopup(roomba.x, roomba.y - 22, '', '#38bdf8', 1.0, 'check');
     return true;
   }
   // Place item onto Roomba tray to ferry
@@ -337,7 +337,7 @@ export function handleRoombaAct(chef) {
     sfx.playRoombaChirp();
     vibrate(10);
     spawnParticles(roomba.x, roomba.y - 4, '#38bdf8', 8, 95, 3);
-    addPopup(roomba.x, roomba.y - 22, roomba.item === 'plate_dirty' ? 'TO SINK!' : 'FERRYING!', '#fcd34d', 1.0);
+    addPopup(roomba.x, roomba.y - 22, '', '#fcd34d', 1.05, roomba.item === 'plate_dirty' ? 'wash' : 'roomba');
     return true;
   }
   // Boop empty Roomba for 5-second Turbo Boost (~1.2s cooldown)
@@ -450,7 +450,7 @@ export function updateRoomba(dt) {
       sfx.playRoombaAngry();
       vibrate([12, 16, 20]);
       spawnParticles(raccoon.x, raccoon.y - 6, '#fde047', 10, 130, 5.2, { kind: 'sparkle', upBias: 24, drag: 2.4 });
-      addPopup(roomba.x, roomba.y - 26, 'ROOMBA GUARD +$15!', '#38bdf8', 1.1);
+      addPopup(roomba.x, roomba.y - 26, '+$15', '#38bdf8', 1.1, 'roomba');
       updateHUD();
     }
   } else if (roomba.mode === 'FETCH_DIRTY' && ret) {
@@ -463,7 +463,7 @@ export function updateRoomba(dt) {
         roomba.mode = 'DELIVER_SINK';
         roomba.ledBlink = 0.3;
         sfx.playRoombaChirp();
-        addPopup(roomba.x, roomba.y - 22, 'BUSSING!', '#38bdf8', 0.95);
+        addPopup(roomba.x, roomba.y - 22, '', '#38bdf8', 1.0, 'wash');
       } else {
         roomba.mode = 'PATROL';
       }
@@ -477,7 +477,7 @@ export function updateRoomba(dt) {
       roomba.mode = 'PATROL';
       roomba.ledBlink = 0.3;
       sfx.playBubble();
-      addPopup(sink.x + TILE / 2, sink.y + 8, 'TO SINK!', '#2ec4b6', 0.95);
+      addPopup(sink.x + TILE / 2, sink.y + 8, '', '#2ec4b6', 1.0, 'check');
     }
   } else if (roomba.mode === 'FERRY_CHEF') {
     const targetChef = game.chefs[roomba.ferryTargetIdx] || game.chefs[0];
@@ -670,7 +670,7 @@ export function updateRoomba(dt) {
       const pColor = isBubble ? '#f9a8d4' : (isPuddle ? '#7dd3fc' : (sp.kind === 'dust' ? '#e2e8f0' : '#fcd34d'));
       spawnParticles(sp.x, sp.y, pColor, isBubble || isPuddle ? 12 : 8, 108, 3.6, { kind: 'sparkle', upBias: 18, drag: 2.5 });
       if (isBubble) spawnParticles(sp.x, sp.y, '#99f6e4', 6, 84, 3.2, { kind: 'dot', upBias: 24, drag: 2.2 });
-      addPopup(sp.x, sp.y - 12, isBubble ? '+$5 CLEAN!' : (isPuddle ? '+$5 MOPPED!' : '+$5 CLEAN!'), isBubble ? '#99f6e4' : (isPuddle ? '#7dd3fc' : '#fde047'), 0.95);
+      addPopup(sp.x, sp.y - 12, '+$5', isBubble ? '#99f6e4' : (isPuddle ? '#7dd3fc' : '#fde047'), 0.98, 'sparkle');
       game.spills.splice(i, 1);
       updateHUD();
     }
@@ -687,7 +687,7 @@ export function updateRoomba(dt) {
       roomba.boopSquash = 0.16;
       sfx.playRoombaChirp();
       spawnParticles(f.x, f.y - 4, '#fcd34d', 9, 98, 3.5, { kind: 'sparkle', upBias: 20, drag: 2.4 });
-      addPopup(f.x, f.y - 14, '+$5 CLEAN!', '#fde047', 0.95);
+      addPopup(f.x, f.y - 14, '+$5', '#fde047', 0.98, 'sparkle');
       game.floorItems.splice(i, 1);
       updateHUD();
     }

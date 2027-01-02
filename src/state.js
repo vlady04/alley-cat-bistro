@@ -340,11 +340,12 @@ export function spawnServeBurst(x, y, isBig) {
   });
 }
 
-export function addPopup(x, y, text, color, scaleVal) {
+export function addPopup(x, y, text, color, scaleVal, icon) {
   game.popups.push({
-    x, y, text,
+    x, y, text: text == null ? '' : String(text),
     color: color || '#fcd34d',
     scale: scaleVal || 1,
+    icon: icon || null,
     life: 0.95,
     maxLife: 0.95
   });

@@ -10,7 +10,7 @@ import {
   resetWeather, resetRaccoon, lerpAngle,
   spawnParticles, pushParticle, spawnServeBurst, addShake, addPopup, showBanner, updateHUD
 } from './state.js';
-import { getIconSVG, renderStarsHTML } from './icons.js';
+import { getIconSVG, renderStarsHTML, drawIconStamp, drawPopupIcon } from './icons.js';
 import {
   setGameState, getLocalMoveVector, enterFullscreenAndLock,
   toggleFullscreenAndLock, updateLayoutAndCanvas, initInput, applyJoystickPrefs
@@ -469,7 +469,7 @@ function spawnOrder() {
     maxTime: limit
   });
   if (isVip && game.state === 'PLAYING') {
-    showBanner('crown', 'VIP CAT PATRON! 2x TIPS • HURRY!', 2.5);
+    showBanner('crown', 'VIP 2x', 2.4);
   }
   renderOrdersDOM();
 }
@@ -764,7 +764,7 @@ function applyCoopSnapshot(snap) {
     const wx = winSt ? winSt.x + TILE : 3.0 * TILE;
     const wy = winSt ? winSt.y + TILE * 0.35 : rowToY(1.35);
     spawnServeBurst(wx, wy, scoreDelta >= 60);
-    addPopup(wx + 12, wy + 8, '+$' + scoreDelta, '#fde047', 1.15);
+    addPopup(wx + 12, wy + 8, '+$' + scoreDelta, '#fde047', 1.15, 'coin');
   } else if (scoreDelta > 0) {
     sfx.playCatch();
   }
@@ -1088,7 +1088,7 @@ function applyStationLanding(landing, item) {
     s.item = 'salmon_sliced'; s.progress = 0; s.burnProgress = 0;
     sfx.playSizzle();
     spawnParticles(s.x + TILE / 2, s.y + 16, '#fdba74', 7, 80, 3.0, { upBias: 28, drag: 2.2 });
-    addPopup(s.x + TILE / 2, s.y + 6, 'SIZZLE!', '#fb923c', 0.95);
+    addPopup(s.x + TILE / 2, s.y + 6, '', '#fb923c', 1.0, 'flame');
   } else if (landing.action === 'start_steam') {
     s.item = 'milk_cup'; s.progress = 0;
     sfx.playSteam();
@@ -1099,7 +1099,7 @@ function applyStationLanding(landing, item) {
     sfx.playPop();
     const isPlated = landing.result === 'plate_salmon' || landing.result === 'plate_tartare';
     spawnParticles(s.x + TILE / 2, s.y + TILE / 2, isPlated ? '#fde047' : '#34d399', 8, 95, 4.2, { kind: 'sparkle', upBias: 20, drag: 2.4 });
-    addPopup(s.x + TILE / 2, s.y + 6, isPlated ? 'PLATED!' : 'COMBINED!', isPlated ? '#fde047' : '#34d399', 1.0);
+    addPopup(s.x + TILE / 2, s.y + 6, '', isPlated ? '#fde047' : '#34d399', 1.05, isPlated ? 'plate' : 'check');
   }
 }
 
@@ -1136,7 +1136,7 @@ function updateWeather(dt) {
             color: leafColors[i % leafColors.length]
           }));
           sfx.playWindWhoosh();
-          showBanner('wind', 'WIND GUST! STRONG CROSSWIND ' + (weather.windDir > 0 ? 'RIGHT →' : '← LEFT'), 3.2);
+          showBanner('wind', weather.windDir > 0 ? '→ → →' : '← ← ←', 2.8);
         } else {
           weather.windX = 0;
           weather.windY = 0;
@@ -1148,7 +1148,7 @@ function updateWeather(dt) {
           }));
           weather.splashes = [];
           sfx.playRainCue();
-          showBanner('rain', 'LIGHT RAIN! SLIPPERY DECK • 30% SLOWER BURN', 3.2);
+          showBanner('rain', '-30%', 2.8);
         }
       }
     }
@@ -1317,7 +1317,7 @@ function scareSingleRaccoon(rc) {
     if (nearSt) {
       dropItemToFloor(nearSt.item, rc.x + (Math.random() - 0.5) * 20, rc.y, 120);
       nearSt.item = null;
-      addPopup(nearSt.x + TILE / 2, nearSt.y + 4, 'BUMPED!', '#fb923c', 0.92);
+      addPopup(nearSt.x + TILE / 2, nearSt.y + 4, '', '#fb923c', 0.95, 'warn');
     }
   }
 
@@ -1326,7 +1326,7 @@ function scareSingleRaccoon(rc) {
   vibrate([10, 14, 18]);
   addShake(2.4);
   spawnParticles(rc.x, rc.y - 8, '#fde047', 10, 132, 5.2, { kind: 'sparkle', upBias: 24, drag: 2.3 });
-  addPopup(rc.x, rc.y - 28, hadStolen ? 'SAVED! +$15!' : 'SHOO +$15!', hadStolen ? '#34d399' : '#fde047', 1.12);
+  addPopup(rc.x, rc.y - 28, '+$15', hadStolen ? '#34d399' : '#fde047', 1.12, 'raccoon');
   emitRaccoonEvt({ evt: 'INTERCEPT', id: rc.id, x: Math.round(rc.x), y: Math.round(rc.y), saved: hadStolen });
   updateHUD();
 }
@@ -1348,7 +1348,7 @@ function tryBribeRaccoon(rc, item) {
   rc.scuffCount = 0;
   sfx.playPop();
   spawnParticles(rc.x, rc.y - 8, '#34d399', 8, 95, 4.0, { kind: 'sparkle', upBias: 22, drag: 2.4 });
-  addPopup(rc.x, rc.y - 28, 'MUNCHING! 5.5s', '#34d399', 1.05);
+  addPopup(rc.x, rc.y - 28, '5.5s', '#34d399', 1.02, 'raccoon');
   emitRaccoonEvt({ evt: 'BRIBE', id: rc.id, item, x: Math.round(rc.x), y: Math.round(rc.y) });
   return true;
 }
@@ -1400,7 +1400,7 @@ function beginRaccoonRaid(rc, cfg, avoidEntry = null) {
   rc.animT = 0; rc.hopZ = 0;
 
   sfx.playRaccoonWarning();
-  showBanner('raccoon', doDecoy ? 'RUSTLE! WATCH BOTH EDGES!' : 'RACCOON HEIST! DASH OR 2× ACT!', 2.4);
+  showBanner('raccoon', doDecoy ? '? !' : '!', 2.2);
   emitRaccoonEvt({ evt: 'SPAWN', id: rc.id, decoy: doDecoy, entryId });
   return true;
 }
@@ -1509,7 +1509,7 @@ function updateSingleRaccoon(rc, dt, cfg) {
         rc.escapeDuration = 3.0;
         const meta = ITEM_META[stolen];
         sfx.playRaccoonLaugh();
-        addPopup(rc.x, rc.y - 28, 'GRABBED ' + (meta ? meta.name.toUpperCase() : 'ITEM') + '!', '#fb923c', 1.05);
+        addPopup(rc.x, rc.y - 28, '!', '#fb923c', 1.08, 'raccoon');
         spawnParticles(rc.x, rc.y - 4, '#9ca3af', 8, 95, 3.6, { kind: 'puff', drag: 2.8 });
         emitRaccoonEvt({ evt: 'STEAL', id: rc.id, item: stolen });
       } else {
@@ -1533,7 +1533,7 @@ function updateSingleRaccoon(rc, dt, cfg) {
       if (rc.stolenItem) {
         if (PLATED_HOLDABLES.has(rc.stolenItem)) game.dirtyReturnTimers.push(3.5);
         sfx.playRaccoonLaugh();
-        addPopup(Math.max(54, Math.min(WORLD_W - 54, rc.x)), Math.max(FLOOR_TOP_Y + 20, Math.min(FLOOR_BOT_Y - 12, rc.y - 18)), 'STOLEN!', '#ef4444', 1.15);
+        addPopup(Math.max(54, Math.min(WORLD_W - 54, rc.x)), Math.max(FLOOR_TOP_Y + 20, Math.min(FLOOR_BOT_Y - 12, rc.y - 18)), '−', '#ef4444', 1.15, 'raccoon');
       }
       rc.active = false;
       rc.stolenItem = null;
@@ -1613,7 +1613,7 @@ function performAct(chef) {
       sfx.playPop();
       vibrate(8);
       spawnParticles(nearRc.x, nearRc.y - 6, '#fde047', 5, 80, 3.0);
-      addPopup(nearRc.x, nearRc.y - 26, 'HIT 1/2!', '#fde047', 0.96);
+      addPopup(nearRc.x, nearRc.y - 26, '1/2', '#fde047', 0.98, 'raccoon');
     }
     return;
   }
@@ -1626,7 +1626,7 @@ function performAct(chef) {
     sfx.playMeow();
     vibrate([12, 16, 20]);
     spawnParticles(laser.x, laser.y, '#ef4444', 14, 150, 4);
-    addPopup(laser.x, laser.y - 16, 'POUNCED +$15!', '#fcd34d', 1.15);
+    addPopup(laser.x, laser.y - 16, '+$15', '#fcd34d', 1.12, 'laser');
     updateHUD();
     return;
   }
@@ -1639,7 +1639,7 @@ function performAct(chef) {
     sfx.playMeow();
     vibrate([12, 18, 22]);
     spawnParticles(kitten.x, kitten.y - 6, '#f472b6', 14, 140, 4);
-    addPopup(kitten.x, kitten.y - 20, 'PURR BONUS +$20!', '#f472b6', 1.15);
+    addPopup(kitten.x, kitten.y - 20, '+$20', '#f472b6', 1.12, 'cat');
     updateHUD();
     return;
   }
@@ -1680,7 +1680,7 @@ function performAct(chef) {
 
   // Block Shift 2 counter currently occupied by the chubby napping tabby
   if (game.nappingCatStationId && game.nappingCatStationId === s.id) {
-    addPopup(s.x + TILE / 2, s.y + 8, 'ZZZ! NAPPING', '#fef08a', 0.92);
+    addPopup(s.x + TILE / 2, s.y + 8, 'zzz', '#fef08a', 0.98, 'cat');
     sfx.playMeow();
     return;
   }
@@ -1701,7 +1701,7 @@ function performAct(chef) {
         const triggeredFever = game.streak >= 3 && game.feverTimer <= 0;
         if (triggeredFever) {
           game.feverTimer = FEVER_DURATION;
-          showBanner('fever', 'RUSH HOUR FEVER! 12s • FAST COOK + BONUS TIPS', 3.4);
+          showBanner('fever', 'FEVER 12s', 3.0);
         }
 
         const streakMult = Math.min(MAX_STREAK_MULT, Math.max(1, game.streak));
@@ -1731,21 +1731,21 @@ function performAct(chef) {
         spawnParticles(s.x + TILE / 2, s.y + TILE / 2, ord.vip ? '#fde047' : '#fcd34d', isHighValue ? 14 : 8, 155, 3.8);
         if (isHighValue) addShake(ord.vip || triggeredFever ? 4.0 : 2.8);
         chef.scaleX = 0.88; chef.scaleY = 1.15; chef.hopVy = -95;
-        const label = ord.vip ? 'VIP +$' + earned + '!' : (triggeredFever ? 'FEVER +$' + earned + '!' : '+$' + earned + '!');
-        addPopup(s.x + TILE / 2, s.y + 8, label, ord.vip ? '#fde047' : (triggeredFever ? '#fb923c' : '#fcd34d'), isHighValue ? 1.35 : 1.2);
+        const label = '+$' + earned;
+        addPopup(s.x + TILE / 2, s.y + 8, label, ord.vip ? '#fde047' : (triggeredFever ? '#fb923c' : '#fcd34d'), isHighValue ? 1.28 : 1.16, ord.vip ? 'crown' : (triggeredFever ? 'fever' : 'coin'));
         if (game.orders.length < 2) spawnOrder();
         updateHUD();
         renderOrdersDOM();
       } else {
         chef.scaleX = 1.1; chef.scaleY = 0.92;
-        const msg = game.orders.length === 0 ? 'NO ORDERS' : 'CHECK ORDER';
-        addPopup(s.x + TILE / 2, s.y + 8, msg, '#f06565', 1.0);
+        const msg = game.orders.length === 0 ? '∅' : '?';
+        addPopup(s.x + TILE / 2, s.y + 8, msg, '#f06565', 1.05, 'serve');
       }
     } else if (!chef.held) {
-      addPopup(s.x + TILE / 2, s.y + 8, 'GRAB A DISH', '#fde68a', 0.95);
+      addPopup(s.x + TILE / 2, s.y + 8, '', '#fde68a', 1.05, 'plate');
     } else {
       chef.scaleX = 1.08; chef.scaleY = 0.93;
-      addPopup(s.x + TILE / 2, s.y + 8, 'PLATE FIRST!', '#fbbf24', 0.95);
+      addPopup(s.x + TILE / 2, s.y + 8, '!', '#fbbf24', 1.02, 'plate');
     }
     return;
   }
@@ -1806,7 +1806,7 @@ function performAct(chef) {
         s.stackCount--;
         const ps = game.stations.find(st => st.type === 'plate_stack');
         if (ps) ps.stackCount++;
-        addPopup(s.x + TILE / 2, s.y + 8, 'CLEAN PLATE!', '#2ec4b6', 1.0);
+        addPopup(s.x + TILE / 2, s.y + 8, '', '#2ec4b6', 1.1, 'check');
         spawnParticles(s.x + TILE / 2, s.y + 12, '#e0f2fe', 6, 110, 4.8, { kind: 'sparkle', upBias: 24, drag: 2.4 });
       }
     }
@@ -1884,10 +1884,10 @@ function performAct(chef) {
         s.item = s.item === 'salmon_raw' ? 'salmon_sliced' : 'tuna_diced';
         s.progress = 0;
         spawnParticles(s.x + TILE / 2, s.y + 14, '#fef08a', 8, 110, 4.8, { kind: 'sparkle', upBias: 26, drag: 2.4 });
-        addPopup(s.x + TILE / 2, s.y + 4, 'CHOPPED!', '#fcd34d', 1.0);
+        addPopup(s.x + TILE / 2, s.y + 4, '', '#fcd34d', 1.1, 'check');
       } else {
         spawnParticles(s.x + TILE / 2, s.y + 16, '#fde68a', 4, 85, 3.2, { kind: 'sparkle', upBias: 18, drag: 2.8 });
-        addPopup(s.x + TILE / 2, s.y + 6, 'CHOP!', '#fef08a', 0.82);
+        addPopup(s.x + TILE / 2, s.y + 6, '', '#fef08a', 0.92, 'knife');
       }
       return;
     }
@@ -1904,8 +1904,8 @@ function performAct(chef) {
       spawnParticles(s.x + TILE / 2, s.y + TILE / 2, isFinalPlate ? '#fde047' : '#34d399', 8, 92, 4.0, {
         kind: isFinalPlate ? 'sparkle' : 'dot', drag: 2.5
       });
-      if (isFinalPlate) addPopup(s.x + TILE / 2, s.y + 6, 'PLATED!', '#fde047', 1.0);
-      else if (combo === 'tartare_ready') addPopup(s.x + TILE / 2, s.y + 6, 'COMBINED!', '#34d399', 0.95);
+      if (isFinalPlate) addPopup(s.x + TILE / 2, s.y + 6, '', '#fde047', 1.08, 'plate');
+      else if (combo === 'tartare_ready') addPopup(s.x + TILE / 2, s.y + 6, '', '#34d399', 1.05, 'check');
       return;
     }
 
@@ -1924,7 +1924,7 @@ function performToss(chef, rawLaunch = null) {
   const meta = ITEM_META[chef.held];
   if (!meta || !meta.raw) {
     chef.scaleX = 1.08; chef.scaleY = 0.93;
-    addPopup(chef.x, chef.y - 24, 'RAW ONLY!', '#f06565', 0.9);
+    addPopup(chef.x, chef.y - 24, 'RAW', '#f06565', 0.95, 'knife');
     return null;
   }
 
@@ -2202,7 +2202,7 @@ function triggerAction(type, opts) {
     updateSwapBadge();
     sfx.playPop();
     vibrate(10);
-    addPopup(next.x, next.y - 26, next.name, game.activeChefIdx === 0 ? '#f59e0b' : '#2ec4b6', 1.0);
+    addPopup(next.x, next.y - 26, '', game.activeChefIdx === 0 ? '#f59e0b' : '#2ec4b6', 1.05, 'cat');
   }
 }
 
@@ -2442,7 +2442,7 @@ function syncDeterministicGimmick() {
     }
     if (ts.warn && !game.lastTruckWarn) {
       sfx.playRoombaChirp();
-      showBanner('sparkle', 'TRUCKS SEPARATING! GET READY TO TOSS!', 1.8);
+      showBanner('warning', '⇄', 1.8);
     }
     game.lastTruckWarn = ts.warn;
   } else if (g.type === 'lazy_susan') {
@@ -2565,7 +2565,7 @@ function updateStageGimmick(dt) {
       for (const f of game.floorItems) {
         f.x = Math.min(WORLD_W - TILE - 18, f.x + push * 0.55);
       }
-      addPopup(WORLD_W * 0.5, FLOOR_TOP_Y + 18, 'BRAKE JOLT!', '#fde047', 1.15);
+      addPopup(WORLD_W * 0.5, FLOOR_TOP_Y + 18, '!', '#fde047', 1.15, 'warn');
     }
   } else if (g.type === 'barges' || g.type === 'truck_gap') {
     // Gracefully clear any dropped floor item that slips into water/asphalt gap
@@ -2576,7 +2576,7 @@ function updateStageGimmick(dt) {
         const f = game.floorItems[i];
         if (f.z <= 1 && f.x > chMin + 4 && f.x < chMax - 4) {
           spawnParticles(f.x, f.y, g.type === 'barges' ? '#7dd3fc' : '#fb923c', 10, 95, 3.6);
-          addPopup(f.x, f.y - 10, g.type === 'barges' ? 'SPLASH!' : 'LOST!', '#7dd3fc', 0.95);
+          addPopup(f.x, f.y - 10, g.type === 'barges' ? '' : '−', '#7dd3fc', 1.0, g.type === 'barges' ? 'water' : 'trash');
           if (PLATED_HOLDABLES.has(f.item)) game.dirtyReturnTimers.push(3.0);
           game.floorItems.splice(i, 1);
         }
@@ -2813,7 +2813,7 @@ function update(dt) {
         laser.tx = (2.0 + Math.random() * 8) * TILE;
         laser.ty = rowToY(4.4);
         sfx.playLaserBleep();
-        showBanner('laser', 'STRAY LASER! POUNCE FOR +$15');
+        showBanner('laser', '+$15', 2.6);
       }
     } else {
       laser.timer -= dt;
@@ -2846,7 +2846,7 @@ function update(dt) {
           kitten.y = pick.y + TILE / 2;
           kitten.timer = kitten.maxTimer;
           sfx.playMeow();
-          showBanner('cat', 'CURIOUS KITTEN! PET FOR +$20');
+          showBanner('cat', '+$20', 2.6);
         }
       }
     } else {
@@ -2862,7 +2862,7 @@ function update(dt) {
           } else if (PLATED_HOLDABLES.has(knocked)) {
             game.dirtyReturnTimers.push(3.0);
           }
-          addPopup(kitten.x, kitten.y - 16, 'KNOCKED OFF!', '#f06565', 1.0);
+          addPopup(kitten.x, kitten.y - 16, '!', '#f06565', 1.05, 'cat');
         }
         kitten.active = false;
         kitten.cooldown = 18;
@@ -2993,7 +2993,7 @@ function update(dt) {
       sfx.playCatch();
       vibrate(10);
       spawnParticles(partner.x, partner.y - 8, '#99f6e4', 7, 92, 4.6, { kind: 'sparkle', upBias: 22, drag: 2.5 });
-      addPopup(partner.x, partner.y - 26, 'CATCH!', '#2ec4b6', 1.08);
+      addPopup(partner.x, partner.y - 26, 'CATCH!', '#2ec4b6', 1.05, 'paw');
       game.tossedItems.splice(i, 1);
       continue;
     }
@@ -3378,13 +3378,29 @@ function render() {
   for (const pop of game.popups) {
     ctx.save();
     ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
-    ctx.font = '800 ' + Math.round(16 * pop.scale) + 'px Fredoka, Nunito, sans-serif';
+    const fs = Math.round(15 * pop.scale);
+    const icoSz = Math.round(18 * pop.scale);
+    ctx.font = '800 ' + fs + 'px Fredoka, Nunito, sans-serif';
     ctx.fillStyle = pop.color;
     ctx.strokeStyle = '#131126';
-    ctx.lineWidth = 3.5;
-    ctx.textAlign = 'center';
-    ctx.strokeText(pop.text, pop.x, pop.y);
-    ctx.fillText(pop.text, pop.x, pop.y);
+    ctx.lineWidth = 3.4;
+    ctx.textBaseline = 'middle';
+    if (pop.icon && pop.text) {
+      const tw = ctx.measureText(pop.text).width;
+      const gap = 4;
+      const totalW = icoSz + gap + tw;
+      const startX = pop.x - totalW / 2;
+      drawIconStamp(ctx, 'pop:' + pop.icon, startX + icoSz / 2, pop.y, icoSz, 0, 1, (c, cx, cy, sz) => drawPopupIcon(c, pop.icon, cx, cy, sz));
+      ctx.textAlign = 'left';
+      ctx.strokeText(pop.text, startX + icoSz + gap, pop.y + 0.5);
+      ctx.fillText(pop.text, startX + icoSz + gap, pop.y + 0.5);
+    } else if (pop.icon) {
+      drawIconStamp(ctx, 'pop:' + pop.icon, pop.x, pop.y, Math.round(21 * pop.scale), 0, 1, (c, cx, cy, sz) => drawPopupIcon(c, pop.icon, cx, cy, sz));
+    } else if (pop.text) {
+      ctx.textAlign = 'center';
+      ctx.strokeText(pop.text, pop.x, pop.y);
+      ctx.fillText(pop.text, pop.x, pop.y);
+    }
     ctx.restore();
   }
 
@@ -3611,10 +3627,10 @@ function openCoop() {
         else if (msg.evt === 'INTERCEPT') {
           sfx.playCatch();
           spawnParticles(msg.x || WORLD_W * 0.5, (msg.y || 220) - 8, '#fde047', 10, 125, 5.0, { kind: 'sparkle', upBias: 22, drag: 2.3 });
-          addPopup(msg.x || WORLD_W * 0.5, (msg.y || 220) - 26, msg.saved ? 'SAVED! +$15!' : 'SHOO +$15!', msg.saved ? '#34d399' : '#fde047', 1.1);
+          addPopup(msg.x || WORLD_W * 0.5, (msg.y || 220) - 26, '+$15', msg.saved ? '#34d399' : '#fde047', 1.1, 'raccoon');
         } else if (msg.evt === 'BRIBE') {
           sfx.playPop();
-          addPopup(msg.x || WORLD_W * 0.5, (msg.y || 220) - 26, 'MUNCHING! 5.5s', '#34d399', 1.0);
+          addPopup(msg.x || WORLD_W * 0.5, (msg.y || 220) - 26, '5.5s', '#34d399', 1.0, 'raccoon');
         } else if (msg.evt === 'STEAL') {
           sfx.playRaccoonLaugh();
         }
