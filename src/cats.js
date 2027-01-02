@@ -257,6 +257,22 @@ const OFELIA_ATLAS = (() => {
   return entry;
 })();
 
+// 8×4 running cycle atlas (1024×2048, 256×256 cells, feet at (128, 244))
+const OFELIA_RUN_ATLAS = (() => {
+  const entry = { img: new Image(), loaded: false, failed: false };
+  entry.img.decoding = 'async';
+  entry.img.onload = () => {
+    if (entry.img.naturalWidth >= OFELIA_CELL * 4 && entry.img.naturalHeight >= OFELIA_CELL * 8) {
+      entry.loaded = true;
+    }
+  };
+  entry.img.onerror = () => {
+    entry.failed = true;
+  };
+  entry.img.src = `${import.meta.env.BASE_URL}assets/ofelia_run_atlas.png`;
+  return entry;
+})();
+
 function shortestAngleDiffDeg(a, b) {
   let d = (a - b) % 360;
   if (d > 180) d -= 360;
@@ -274,7 +290,7 @@ function getOfeliaRowWithHysteresis(c, normDeg) {
   return row;
 }
 
-function drawOfeliaAtlasCell(ctx, row, col, anchorY, flipX, hopY, tiltRad, scaleX, scaleY) {
+function drawOfeliaAtlasCell(ctx, row, col, anchorY, flipX, hopY, tiltRad, scaleX, scaleY, img = OFELIA_ATLAS.img) {
   const sx = col * OFELIA_CELL;
   const sy = row * OFELIA_CELL;
   const dw = OFELIA_CELL * OFELIA_SCALE;
@@ -287,7 +303,7 @@ function drawOfeliaAtlasCell(ctx, row, col, anchorY, flipX, hopY, tiltRad, scale
   if (tiltRad) ctx.rotate(tiltRad);
   if (flipX) ctx.scale(-scaleX, scaleY);
   else if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
-  ctx.drawImage(OFELIA_ATLAS.img, sx, sy, OFELIA_CELL, OFELIA_CELL, dx, dy, dw, dh);
+  ctx.drawImage(img, sx, sy, OFELIA_CELL, OFELIA_CELL, dx, dy, dw, dh);
   ctx.restore();
 }
 
@@ -544,15 +560,17 @@ export function drawChef(c) {
     const isMoving = speed > 18 && !dashActive && !chopActive;
     const turboBoost = (c.turboTimer || 0) > 0 ? 1.35 : 1.0;
 
-    // Track walk cycle accumulator synced to movement speed (~9 fps baseline)
-    const oState = c._ofeliaAnim || (c._ofeliaAnim = { lastT: now, walkT: 0, dashT: 0 });
+    // Track walk/run accumulators synced to movement speed (~11 fps run, ~9 fps fallback walk)
+    const oState = c._ofeliaAnim || (c._ofeliaAnim = { lastT: now, walkT: 0, runT: 0, dashT: 0 });
     const dtO = now < oState.lastT ? 0 : clamp(now - oState.lastT, 0, 0.05);
     oState.lastT = now;
     if (isMoving) {
       const spdScale = clamp(speed / 165, 0.65, 1.45) * turboBoost;
       oState.walkT += dtO * 9.0 * spdScale;
+      oState.runT = (oState.runT || 0) + dtO * 11.0 * spdScale;
     } else {
       oState.walkT = 0;
+      oState.runT = 0;
     }
     if (dashActive) oState.dashT += dtO * 14.0;
     else oState.dashT = 0;
@@ -589,10 +607,17 @@ export function drawChef(c) {
       const sy = 1 + breath;
       drawOfeliaAtlasCell(ctx, oRow, 3, OFELIA_ANCHOR_Y, false, hopY, 0, 1 / sy, sy);
     } else if (isMoving) {
-      const stepIdx = Math.floor(oState.walkT) % OFELIA_WALK_CYCLE.length;
-      const wCol = OFELIA_WALK_CYCLE[stepIdx];
-      const hopY = (wCol === 1 || wCol === 2) ? 2.6 : 0;
-      drawOfeliaAtlasCell(ctx, oRow, wCol, OFELIA_ANCHOR_Y, false, hopY, 0, 1, 1);
+      if (OFELIA_RUN_ATLAS.loaded) {
+        // 4-frame bouncy run cycle: ~7px airborne tuck hop on col 1, ~2px push-off lift on col 3
+        const rCol = Math.floor(oState.runT) % 4;
+        const hopY = rCol === 1 ? 7.0 : (rCol === 3 ? 2.0 : 0);
+        drawOfeliaAtlasCell(ctx, oRow, rCol, OFELIA_ANCHOR_Y, false, hopY, 0, 1, 1, OFELIA_RUN_ATLAS.img);
+      } else {
+        const stepIdx = Math.floor(oState.walkT) % OFELIA_WALK_CYCLE.length;
+        const wCol = OFELIA_WALK_CYCLE[stepIdx];
+        const hopY = (wCol === 1 || wCol === 2) ? 2.6 : 0;
+        drawOfeliaAtlasCell(ctx, oRow, wCol, OFELIA_ANCHOR_Y, false, hopY, 0, 1, 1);
+      }
     } else {
       const breath = Math.sin(now * 2.6) * 0.015;
       const sy = 1 + breath;
