@@ -240,7 +240,15 @@ const OFELIA_ANCHOR_Y = 244;
 const OFELIA_DASH_ANCHOR_Y = 228;
 const OFELIA_SCALE = 72 / OFELIA_CELL; // ~63px opaque cat height matching counters & Stella
 const OFELIA_WALK_CYCLE = [1, 0, 2, 0];
-const OFELIA_HYSTERESIS_DEG = 7;
+const RUN_SEQ = [0, 1, 2, 3]; // Easily swap to [0, 3, 2, 3] if col 1 tuck feels abrupt
+const OFELIA_HYSTERESIS_DEG = 10;
+
+// 8×4 head-locked running cycle atlas (1280×2560, 320×320 cells, anchor (160, 304))
+// Drawn at 320/256 (1.25×) cell size using OFELIA_SCALE so opaque height matches Idle (~224px).
+const OFELIA_RUN_CELL = 320;
+const OFELIA_RUN_ANCHOR_X = 160;
+const OFELIA_RUN_ANCHOR_Y = 304;
+const OFELIA_RUN_FPS = 9.8;
 
 const OFELIA_ATLAS = (() => {
   const entry = { img: new Image(), loaded: false, failed: false };
@@ -257,12 +265,11 @@ const OFELIA_ATLAS = (() => {
   return entry;
 })();
 
-// 8×4 running cycle atlas (1024×2048, 256×256 cells, feet at (128, 244))
 const OFELIA_RUN_ATLAS = (() => {
   const entry = { img: new Image(), loaded: false, failed: false };
   entry.img.decoding = 'async';
   entry.img.onload = () => {
-    if (entry.img.naturalWidth >= OFELIA_CELL * 4 && entry.img.naturalHeight >= OFELIA_CELL * 8) {
+    if (entry.img.naturalWidth >= OFELIA_RUN_CELL * 4 && entry.img.naturalHeight >= OFELIA_RUN_CELL * 8) {
       entry.loaded = true;
     }
   };
@@ -290,12 +297,15 @@ function getOfeliaRowWithHysteresis(c, normDeg) {
   return row;
 }
 
-function drawOfeliaAtlasCell(ctx, row, col, anchorY, flipX, hopY, tiltRad, scaleX, scaleY, img = OFELIA_ATLAS.img) {
-  const sx = col * OFELIA_CELL;
-  const sy = row * OFELIA_CELL;
-  const dw = OFELIA_CELL * OFELIA_SCALE;
-  const dh = OFELIA_CELL * OFELIA_SCALE;
-  const dx = -OFELIA_ANCHOR_X * OFELIA_SCALE;
+function drawOfeliaAtlasCell(
+  ctx, row, col, anchorY, flipX, hopY, tiltRad, scaleX, scaleY,
+  img = OFELIA_ATLAS.img, cell = OFELIA_CELL, anchorX = OFELIA_ANCHOR_X
+) {
+  const sx = col * cell;
+  const sy = row * cell;
+  const dw = cell * OFELIA_SCALE;
+  const dh = cell * OFELIA_SCALE;
+  const dx = -anchorX * OFELIA_SCALE;
   const dy = -anchorY * OFELIA_SCALE;
 
   ctx.save();
@@ -303,7 +313,7 @@ function drawOfeliaAtlasCell(ctx, row, col, anchorY, flipX, hopY, tiltRad, scale
   if (tiltRad) ctx.rotate(tiltRad);
   if (flipX) ctx.scale(-scaleX, scaleY);
   else if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
-  ctx.drawImage(img, sx, sy, OFELIA_CELL, OFELIA_CELL, dx, dy, dw, dh);
+  ctx.drawImage(img, sx, sy, cell, cell, dx, dy, dw, dh);
   ctx.restore();
 }
 
@@ -560,18 +570,23 @@ export function drawChef(c) {
     const isMoving = speed > 18 && !dashActive && !chopActive;
     const turboBoost = (c.turboTimer || 0) > 0 ? 1.35 : 1.0;
 
-    // Track walk/run accumulators synced to movement speed (~11 fps run, ~9 fps fallback walk)
-    const oState = c._ofeliaAnim || (c._ofeliaAnim = { lastT: now, walkT: 0, runT: 0, dashT: 0 });
+    // Continuous per-chef phase timer (resets only on stopped -> moving, never on direction changes)
+    const oState = c._ofeliaAnim || (c._ofeliaAnim = { lastT: now, walkT: 0, runPhase: 0, wasMoving: false, dashT: 0 });
     const dtO = now < oState.lastT ? 0 : clamp(now - oState.lastT, 0, 0.05);
     oState.lastT = now;
     if (isMoving) {
       const spdScale = clamp(speed / 165, 0.65, 1.45) * turboBoost;
+      if (!oState.wasMoving) {
+        oState.runPhase = 0;
+        oState.walkT = 0;
+      }
       oState.walkT += dtO * 9.0 * spdScale;
-      oState.runT = (oState.runT || 0) + dtO * 11.0 * spdScale;
+      oState.runPhase += dtO * OFELIA_RUN_FPS * spdScale;
     } else {
       oState.walkT = 0;
-      oState.runT = 0;
+      oState.runPhase = 0;
     }
+    oState.wasMoving = isMoving;
     if (dashActive) oState.dashT += dtO * 14.0;
     else oState.dashT = 0;
 
@@ -608,10 +623,16 @@ export function drawChef(c) {
       drawOfeliaAtlasCell(ctx, oRow, 3, OFELIA_ANCHOR_Y, false, hopY, 0, 1 / sy, sy);
     } else if (isMoving) {
       if (OFELIA_RUN_ATLAS.loaded) {
-        // 4-frame bouncy run cycle: ~7px airborne tuck hop on col 1, ~2px push-off lift on col 3
-        const rCol = Math.floor(oState.runT) % 4;
-        const hopY = rCol === 1 ? 7.0 : (rCol === 3 ? 2.0 : 0);
-        drawOfeliaAtlasCell(ctx, oRow, rCol, OFELIA_ANCHOR_Y, false, hopY, 0, 1, 1, OFELIA_RUN_ATLAS.img);
+        // Smooth continuous sine bob, volume-preserving squash/stretch, and ~2.5° velocity lean
+        const rCol = RUN_SEQ[Math.floor(oState.runPhase) % RUN_SEQ.length];
+        const bobY = Math.abs(Math.sin(oState.runPhase * Math.PI)) * 3.5;
+        const runSy = 1 + Math.sin(oState.runPhase * Math.PI * 2) * 0.028;
+        const runSx = 1 / runSy;
+        const leanRad = clamp(vx / FULL_WALK_SPEED, -1, 1) * ((2.5 * Math.PI) / 180);
+        drawOfeliaAtlasCell(
+          ctx, oRow, rCol, OFELIA_RUN_ANCHOR_Y, false, bobY, leanRad, runSx, runSy,
+          OFELIA_RUN_ATLAS.img, OFELIA_RUN_CELL, OFELIA_RUN_ANCHOR_X
+        );
       } else {
         const stepIdx = Math.floor(oState.walkT) % OFELIA_WALK_CYCLE.length;
         const wCol = OFELIA_WALK_CYCLE[stepIdx];
