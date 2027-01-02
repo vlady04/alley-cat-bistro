@@ -360,7 +360,7 @@ export function showBanner(icon, text, dur) {
 }
 
 export function updateHUD() {
-  dom.hudLevel.textContent = 'Lv ' + (game.selectedLevelIdx + 1);
+  dom.hudLevel.textContent = '#' + (game.selectedLevelIdx + 1);
   dom.hudScore.textContent = '$' + game.score;
   const m = Math.floor(game.shiftTimer / 60);
   const s = Math.floor(game.shiftTimer % 60);

@@ -188,14 +188,30 @@ function updateSwapBadge() {
     dom.btnSwap.classList.remove('is-stella');
     dom.btnSwap.title = 'Active: Ofelia — Tap to switch to Stella (Tab)';
     if (dom.swapIcon) dom.swapIcon.innerHTML = getMiniChibiSVG(false);
-    if (dom.swapLabel) dom.swapLabel.textContent = '⇄ STELLA';
+    if (dom.swapLabel) dom.swapLabel.textContent = '⇄';
   } else {
     dom.btnSwap.classList.add('is-stella');
     dom.btnSwap.classList.remove('is-ofelia');
     dom.btnSwap.title = 'Active: Stella — Tap to switch to Ofelia (Tab)';
     if (dom.swapIcon) dom.swapIcon.innerHTML = getMiniChibiSVG(true);
-    if (dom.swapLabel) dom.swapLabel.textContent = '⇄ OFELIA';
+    if (dom.swapLabel) dom.swapLabel.textContent = '⇄';
   }
+}
+
+const RECIPE_ICON_STEPS = {
+  milk: ['milk_cup', '→', 'steam'],
+  salmon: ['salmon_raw', '→', 'knife', '→', 'flame', '→', 'plate'],
+  tartare: ['tuna_raw', '→', 'knife', '+', 'herb', '→', 'plate']
+};
+
+function renderIconEquationHTML(recipeId, iconSize = 11) {
+  const seq = RECIPE_ICON_STEPS[recipeId] || [recipeId];
+  return seq.map((tok) => {
+    if (tok === '→' || tok === '+') {
+      return '<span class="t-op">' + tok + '</span>';
+    }
+    return getIconSVG(tok, iconSize, 't-ico');
+  }).join('');
 }
 
 function renderOrdersDOM() {
@@ -207,16 +223,15 @@ function renderOrdersDOM() {
     div.id = 'ord-' + o.id;
     if (o.vip) {
       div.style.border = '1.5px solid #f59e0b';
-      div.style.boxShadow = '0 0 10px rgba(251, 191, 36, 0.72)';
+      div.style.boxShadow = '0 0 8px rgba(251, 191, 36, 0.72)';
     }
     const priceLabel = o.vip
-      ? getIconSVG('crown', 10) + '<span>$' + (rec.price * VIP_TIP_MULT) + '</span>'
-      : '<span>$' + rec.price + '</span>';
-    const subLabel = o.vip ? 'VIP 2x • ' + rec.sub : rec.sub;
+      ? getIconSVG('crown', 10) + '<span>' + (rec.price * VIP_TIP_MULT) + '</span>'
+      : getIconSVG('coin', 9) + '<span>' + rec.price + '</span>';
     const initPct = Math.max(0, (o.timeLeft / o.maxTime) * 100);
     div.innerHTML =
-      '<div class="ticket-head"><span class="ticket-title">' + getIconSVG(o.recipeId, 12) + '<span>' + rec.name + '</span></span><span class="ticket-price">' + priceLabel + '</span></div>' +
-      '<div class="ticket-sub">' + subLabel + '</div>' +
+      '<div class="ticket-head"><span class="ticket-title">' + getIconSVG(o.recipeId, 13) + '</span><span class="ticket-price">' + priceLabel + '</span></div>' +
+      '<div class="ticket-flow">' + renderIconEquationHTML(o.recipeId, 10) + '</div>' +
       '<div class="ticket-bar-bg"><div class="ticket-bar-fill" style="width:' + initPct + '%"></div></div>';
     dom.ordersStrip.appendChild(div);
   }
@@ -371,19 +386,15 @@ function openBriefing(lvlIdx) {
   if (recipesEl) {
     recipesEl.innerHTML = lv.recipes.map((rId) => {
       const rec = RECIPES[rId];
-      const steps = RECIPE_TUTORIAL_STEPS[rId] || [];
       if (!rec) return '';
-      const flowHtml = steps.map((step, i) =>
-        '<span class="rf-step">' + getIconSVG(step.icon, 13) + '<span>' + step.label + '</span></span>' +
-        (i < steps.length - 1 ? '<span class="rf-arrow">→</span>' : '')
-      ).join('');
+      const eq = renderIconEquationHTML(rId, 18);
       return (
         '<div class="recipe-flow-card">' +
           '<div class="rf-head">' +
-            '<span class="rf-icon">' + getIconSVG(rId, 22) + '</span>' +
-            '<div><div class="rf-name">' + rec.name + '</div><div class="rf-price">$' + rec.price + ' tip</div></div>' +
+            '<span class="rf-icon">' + getIconSVG(rId, 26) + '</span>' +
+            '<div class="rf-price">' + getIconSVG('coin', 12) + '<span>' + rec.price + '</span></div>' +
           '</div>' +
-          '<div class="rf-steps">' + flowHtml + '</div>' +
+          '<div class="rf-steps">' + eq + '</div>' +
         '</div>'
       );
     }).join('');
@@ -1026,7 +1037,7 @@ function applyStationLanding(landing, item) {
     s.item = 'milk_cup'; s.progress = 0;
     sfx.playSteam();
     spawnParticles(s.x + TILE / 2, s.y + 16, 'rgba(255,252,245,0.82)', 6, 55, 4.2, { kind: 'steam', upBias: 32, grow: 5 });
-    addPopup(s.x + TILE / 2, s.y + 6, 'STEAMING!', '#bae6fd', 0.95);
+    spawnParticles(s.x + TILE / 2, s.y + 18, '#e0f2fe', 7, 45, 4.5, { kind: 'puff', upBias: 42, grow: 5 });
   } else if (landing.action === 'combine') {
     s.item = landing.result; s.progress = 0; s.burnProgress = 0;
     sfx.playPop();

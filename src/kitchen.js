@@ -8,6 +8,7 @@ import {
   invalidateWorldRendererCache, drawZoneFloorMats, drawNumericBadge,
   drawSleepingRoombaDock, getStaticAutoTiledCanvas
 } from './renderer/world.js';
+import { drawBadgeIcon } from './icons.js';
 
 export function getActiveTheme() {
   const tid = (game.level && game.level.themeId) || 'rooftop';
@@ -2213,6 +2214,12 @@ export function drawStations() {
         ctx.strokeStyle = '#a16207';
         ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.moveTo(cx - 4.5, cy - 7); ctx.lineTo(cx + 4.5, cy - 7); ctx.stroke();
+        // Matching steam emblem pill so players match [steam] ticket symbol with zero text
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(x + TILE - 15, y + TILE - 14, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        drawBadgeIcon(ctx, 'steam', x + TILE - 15, y + TILE - 14, 12);
       }
       ctx.save();
       ctx.strokeStyle = isSteaming ? 'rgba(255, 253, 245, 0.85)' : 'rgba(255, 251, 235, 0.45)';
@@ -2370,10 +2377,22 @@ export function drawStations() {
       ctx.beginPath(); ctx.roundRect(bx, by, Math.max(2, bw * Math.min(1, s.burnProgress)), 5, 3); ctx.fill();
     }
 
+    if (s.type === 'grill' && !s.item) {
+      // Matching flame emblem pill so players match [flame] ticket symbol with zero text
+      ctx.fillStyle = 'rgba(28, 12, 10, 0.86)';
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.72)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(x + TILE - 15, y + TILE - 14, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawBadgeIcon(ctx, 'flame', x + TILE - 15, y + TILE - 14, 12.5);
+    }
+
     if (s.type === 'grill' && s.burnProgress > 0.35 && Math.floor(t * 10) % 2 === 0) {
-      ctx.fillStyle = weather.mode === 'LIGHT_RAIN' ? '#7dd3fc' : '#ef4444';
-      ctx.font = '800 10.5px "Nunito", sans-serif';
-      ctx.fillText(weather.mode === 'LIGHT_RAIN' ? 'RAIN SLOW' : 'BURN!', cx, y - 6);
+      const iconKey = weather.mode === 'LIGHT_RAIN' ? 'water' : 'warn_flame';
+      ctx.fillStyle = weather.mode === 'LIGHT_RAIN' ? 'rgba(8, 47, 73, 0.9)' : 'rgba(69, 10, 10, 0.9)';
+      ctx.strokeStyle = weather.mode === 'LIGHT_RAIN' ? '#38bdf8' : '#ef4444';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(cx, y - 6, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawBadgeIcon(ctx, iconKey, cx, y - 6, 14);
     }
 
     // Crisp warm cream/gold pulsing pre-interaction highlight (no expensive shadowBlur per frame)
@@ -2425,22 +2444,18 @@ export function drawChopPrompts() {
     const cx = s.x + TILE / 2;
     const isTargetedChop = s === targetS;
     const tp = 0.8 + 0.2 * Math.sin(t * 9);
-    const bob = Math.sin(t * 6.5) * 1.4;
-    const ty = s.y + 8 + bob;
+    const chopBob = Math.abs(Math.sin(t * 8.5)) * 4;
+    const ty = s.y + 6 - chopBob;
     ctx.save();
-    ctx.globalAlpha = isTargetedChop ? 1.0 : tp * 0.92;
+    ctx.globalAlpha = isTargetedChop ? 1.0 : tp * 0.94;
     ctx.fillStyle = isTargetedChop ? 'rgba(250, 204, 21, 0.98)' : 'rgba(20, 14, 26, 0.92)';
     ctx.strokeStyle = isTargetedChop ? '#1E1B18' : '#fde047';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(cx - 18, ty - 7, 36, 14, 7);
+    ctx.arc(cx, ty, 11.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = isTargetedChop ? '#1E1B18' : '#fef08a';
-    ctx.font = '900 8.8px "Nunito", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('TAP!', cx, ty + 0.3);
+    drawBadgeIcon(ctx, 'knife', cx, ty, 15);
     ctx.restore();
   }
 }
@@ -2677,11 +2692,11 @@ export function drawWeatherIndicator() {
   const isWind = weather.mode === 'WIND_GUST';
   const secs = Math.max(1, Math.ceil(weather.timer));
   const arrow = weather.windDir > 0 ? '→' : '←';
-  const label = isWind ? ('💨 ' + arrow + ' WIND ' + secs + 's') : ('🌧️ RAIN ' + secs + 's');
+  const label = isWind ? (arrow + ' ' + secs) : String(secs);
 
   ctx.save();
-  ctx.font = '800 11px sans-serif';
-  const tw = ctx.measureText(label).width + 18;
+  ctx.font = '800 11px "Nunito", sans-serif';
+  const tw = ctx.measureText(label).width + 32;
   const bx = WORLD_W - tw - 12;
   const by = 8;
   ctx.fillStyle = 'rgba(19, 17, 38, 0.88)';
@@ -2691,10 +2706,16 @@ export function drawWeatherIndicator() {
   ctx.roundRect(bx, by, tw, 22, 999);
   ctx.fill(); ctx.stroke();
 
+  if (isWind) {
+    drawBadgeIcon(ctx, 'steam', bx + 13, by + 11, 13);
+  } else {
+    drawBadgeIcon(ctx, 'water', bx + 13, by + 11, 13);
+  }
+
   ctx.fillStyle = isWind ? '#fef08a' : '#bae6fd';
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, bx + tw / 2, by + 11.5);
+  ctx.fillText(label, bx + 23, by + 11.5);
   ctx.restore();
 }
 

@@ -57,7 +57,7 @@ const ICON_BODY = {
     '<path d="M10.1 10.1 L10.1 18.5" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.85"/>',
 
   milk_warm:
-    '<path d="M7 5.4 Q5.9 3.6 7.1 2 M17 5.4 Q18.1 3.6 16.9 2" fill="none" stroke="#fde68a" stroke-width="1.5" stroke-linecap="round"/>' +
+    '<path d="M7 5.4 Q5.9 3.6 7.1 2 M17 5.4 Q18.1 3.6 16.9 2" fill="none" stroke="#d97706" stroke-width="1.8" stroke-linecap="round"/>' +
     '<rect x="9.5" y="3.8" width="5" height="2.8" rx="1.1" fill="#0ea5e9" stroke="' + INK + '" stroke-width="1.3"/>' +
     '<path d="M9.7 6.6 L14.3 6.6 L16.2 10.2 L16.2 19 Q16.2 20.8 14.3 20.8 L9.7 20.8 Q7.8 20.8 7.8 19 L7.8 10.2 Z" fill="#fffbeb" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
     '<rect x="8.2" y="12.4" width="7.6" height="4.6" fill="#fde68a"/>' +
@@ -110,9 +110,10 @@ const ICON_BODY = {
     '<path d="M12 11.2 C13.8 13.2 15 14.4 15 16.2 C15 17.9 13.7 19.2 12 19.2 C10.3 19.2 9 17.9 9 16.2 C9 14.6 10.6 13 12 11.2 Z" fill="#fde047"/>',
 
   steam:
-    '<path d="M7.5 18 C5.5 15.2 9.5 12.2 7.5 9 C6.6 7.4 7.2 5.6 8 4.6" fill="none" stroke="#bae6fd" stroke-width="2.1" stroke-linecap="round"/>' +
-    '<path d="M12.2 19 C10.2 16 14.2 12.6 12.2 9.2 C11.2 7.4 11.8 5.4 12.8 4.2" fill="none" stroke="#e0f2fe" stroke-width="2.1" stroke-linecap="round"/>' +
-    '<path d="M16.8 18 C14.8 15.2 18.8 12.4 16.8 9.2 C16 7.8 16.4 6 17.2 5" fill="none" stroke="#bae6fd" stroke-width="2.1" stroke-linecap="round"/>',
+    '<circle cx="12" cy="12" r="10.2" fill="#0f172a" stroke="#38bdf8" stroke-width="1.8"/>' +
+    '<path d="M8.2 16.8 C6.8 14.5 9.6 12 8.2 9.4 C7.5 8.1 7.9 7.2 8.5 6.6" fill="none" stroke="#bae6fd" stroke-width="2" stroke-linecap="round"/>' +
+    '<path d="M12 17.2 C10.6 14.8 13.4 12 12 9.2 C11.3 7.9 11.7 6.9 12.3 6.2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>' +
+    '<path d="M15.8 16.8 C14.4 14.5 17.2 12 15.8 9.4 C15.1 8.1 15.5 7.2 16.1 6.6" fill="none" stroke="#bae6fd" stroke-width="2" stroke-linecap="round"/>',
 
   plate:
     '<circle cx="12" cy="12" r="9" fill="#ffffff" stroke="' + INK + '" stroke-width="1.8"/>' +
