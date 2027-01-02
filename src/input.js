@@ -394,6 +394,6 @@ export function applyJoystickPrefs(size = 'M', opacity = 0.78) {
     dom.floatingJoy.style.height = px + 'px';
     dom.floatingJoy.style.marginLeft = -(px / 2) + 'px';
     dom.floatingJoy.style.marginTop = -(px / 2) + 'px';
-    dom.floatingJoy.style.opacity = String(Math.max(0.35, Math.min(1.0, opacity)));
+    dom.floatingJoy.style.setProperty('--joy-opacity', String(Math.max(0.35, Math.min(1.0, opacity))));
   }
 }

@@ -531,7 +531,7 @@ button {
 }
 
 #floating-joy.active {
-  opacity: 1;
+  opacity: var(--joy-opacity, 1);
   transform: scale(1);
 }
 

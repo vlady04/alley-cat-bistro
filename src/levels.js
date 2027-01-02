@@ -546,7 +546,7 @@ export const LEVELS = [
   {
     id: 'shift_1', name: 'Twilight Rooftop Bistro', themeId: 'rooftop', shortTag: 'Classic',
     gimmickTag: 'Classic', gimmick: { type: 'none' },
-    roombaEnabled: false, roombaDock: true,
+    roombaEnabled: false, roombaDock: true, sleepingProp: { col: 0, row: 5 },
     raccoonConfig: { maxActive: 1, baseCooldown: 30, minCooldown: 20, stealTime: 2.8, sprintSpeed: 112, decoyChance: 0, pawCount: 1, entries: ['left_low', 'right_low'], tier: 1 },
     desc: 'Classic twilight rooftop • Salmon & Warm Milk',
     recipes: ['salmon', 'milk'], shiftDuration: 150,

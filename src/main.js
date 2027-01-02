@@ -3003,7 +3003,8 @@ function update(dt) {
   sfx.setSizzleLevel(activeGrills);
   sfx.setMusicState(game.state === 'PLAYING', game.shiftTimer <= 30);
 
-  const outcome = game.score >= game.level.starTargets[2] ? 'high' : (game.score > 0 ? 'ok' : 'zero');
+  const starArr = (game.level && (game.level.stars || game.level.starTargets)) || [120, 240, 380];
+  const outcome = game.score >= starArr[2] ? 'high' : (game.score > 0 ? 'ok' : 'zero');
   for (const c of game.chefs) {
     const nearCook = Boolean(game.stations.some(s => (s.type === 'grill' || s.type === 'steam') && s.item && Math.hypot(s.x + TILE / 2 - c.x, s.y + TILE / 2 - c.y) < TILE * 1.15));
     syncChefPawframeFields(c, nearCook, roomba.turboTimer || 0, outcome);

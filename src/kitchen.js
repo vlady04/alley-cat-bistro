@@ -4,6 +4,10 @@ import {
   drawExtraFloorPattern, drawExtraSky, drawExtraWings,
   drawExtraOverhead, drawGimmickDeckOverlays, drawNappingCat, drawSubwayBrakeWarning
 } from './themes.js';
+import {
+  invalidateWorldRendererCache, drawZoneFloorMats, drawNumericBadge,
+  drawSleepingRoombaDock, getStaticAutoTiledCanvas
+} from './renderer/world.js';
 
 export function getActiveTheme() {
   const tid = (game.level && game.level.themeId) || 'rooftop';
@@ -860,11 +864,13 @@ export function invalidateKitchenCaches() {
   cachedDeckKey = '';
   cachedStationBaseCanvas = null;
   cachedStationSig = '';
+  invalidateWorldRendererCache();
 }
 
 function getStaticDeckCanvas() {
   const theme = getActiveTheme();
-  const key = theme.id + ':' + WORLD_W + 'x' + WORLD_H;
+  const lvlId = (game.level && game.level.id) || 'l0';
+  const key = lvlId + ':' + theme.id + ':' + WORLD_W + 'x' + WORLD_H;
   if (cachedDeckCanvas && cachedDeckKey === key) {
     return cachedDeckCanvas;
   }
@@ -1015,6 +1021,35 @@ function getStaticDeckCanvas() {
   c.fillStyle = shRight;
   c.fillRect(WORLD_W - TILE - 16, FLOOR_TOP_Y, 16, FLOOR_BOT_Y - FLOOR_TOP_Y);
 
+  // Subtle zone-coded floor mats for instant wordless navigation
+  drawZoneFloorMats(c, game.stations);
+
+  // Silky-smooth baked ambient light pools (zero per-frame gradient or concentric-ring artifacts)
+  c.save();
+  c.globalCompositeOperation = 'lighter';
+  const poolCol = theme.id === 'rainy_alley'
+    ? 'rgba(251, 146, 60, 0.12)'
+    : (theme.id === 'neon_express' ? 'rgba(34, 211, 238, 0.11)' : (theme.id === 'harbor' ? 'rgba(254, 243, 199, 0.13)' : 'rgba(255, 220, 140, 0.14)'));
+  for (let i = 1; i <= 4; i++) {
+    const px = WORLD_W * (i / 5);
+    const py = FLOOR_TOP_Y + 12;
+    const g = c.createRadialGradient(px, py, 6, px, py, 94);
+    g.addColorStop(0, poolCol);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(px, py, 94, 0, Math.PI * 2); c.fill();
+  }
+  for (let i = 1; i <= 2; i++) {
+    const px = WORLD_W * (i / 3);
+    const py = rowToY(3.5);
+    const g = c.createRadialGradient(px, py, 10, px, py, 118);
+    g.addColorStop(0, 'rgba(255, 214, 130, 0.08)');
+    g.addColorStop(1, 'rgba(255, 214, 130, 0)');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(px, py, 118, 0, Math.PI * 2); c.fill();
+  }
+  c.restore();
+
   cachedDeckCanvas = off;
   cachedDeckKey = key;
   return off;
@@ -1112,36 +1147,7 @@ function drawConveyorBelt(ctx, g) {
 export function drawWoodDeck() {
   const ctx = dom.ctx;
   const t = game.totalTime;
-  const theme = getActiveTheme();
   ctx.drawImage(getStaticDeckCanvas(), 0, 0);
-
-  // Subtle ambient lighting pools tinted per shift theme
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  const isWind = weather.mode === 'WIND_GUST';
-  const sway = Math.sin(t * (isWind ? 2.6 : 1.15)) * (isWind ? 8 : 3.5);
-  const poolCol = theme.id === 'rainy_alley'
-    ? 'rgba(251, 146, 60, 0.11)'
-    : (theme.id === 'neon_express' ? 'rgba(34, 211, 238, 0.1)' : (theme.id === 'harbor' ? 'rgba(254, 243, 199, 0.12)' : 'rgba(255, 220, 140, 0.13)'));
-  for (let i = 1; i <= 4; i++) {
-    const px = WORLD_W * (i / 5) + sway * 0.4;
-    const py = FLOOR_TOP_Y + 10;
-    const ledgePool = ctx.createRadialGradient(px, py, 5, px, py, 82);
-    ledgePool.addColorStop(0, poolCol);
-    ledgePool.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = ledgePool;
-    ctx.beginPath(); ctx.arc(px, py, 82, 0, Math.PI * 2); ctx.fill();
-  }
-  for (let i = 1; i <= 2; i++) {
-    const px = WORLD_W * (i / 3) + sway * 0.25;
-    const py = rowToY(3.5);
-    const pool = ctx.createRadialGradient(px, py, 8, px, py, 108);
-    pool.addColorStop(0, 'rgba(255, 214, 130, 0.07)');
-    pool.addColorStop(1, 'rgba(255, 214, 130, 0)');
-    ctx.fillStyle = pool;
-    ctx.beginPath(); ctx.arc(px, py, 108, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.restore();
 
   const g = game.level && game.level.gimmick;
   if (g && g.type === 'sliding_cart') drawSlidingCartRail(ctx, g);
@@ -1942,6 +1948,30 @@ function getStaticStationBaseCanvas() {
   return off;
 }
 
+function drawStationTopDecor(c, s) {
+  const x = s.x, y = s.y;
+  const cx = x + TILE / 2, cy = y + TILE / 2;
+  if (s.type === 'chop') {
+    drawButcherBlockStatic(c, x, y, cx, cy);
+  } else if (s.type === 'grill') {
+    drawGrillStaticBase(c, x, y, cx, cy);
+  } else if (s.type === 'salmon_bin' || s.type === 'tuna_bin' || s.type === 'herb_bin' || s.type === 'milk_bin') {
+    c.fillStyle = s.type === 'milk_bin' ? '#2c4152' : '#432818';
+    c.strokeStyle = PROP_OUTLINE;
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.roundRect(x + 10, y + 10, TILE - 20, TILE - 28, 6);
+    c.fill();
+    c.stroke();
+    c.strokeStyle = s.type === 'milk_bin' ? 'rgba(186, 230, 253, 0.28)' : 'rgba(255, 224, 178, 0.16)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x + 12, y + 18); c.lineTo(x + TILE - 12, y + 18);
+    c.moveTo(x + 12, y + 30); c.lineTo(x + TILE - 12, y + 30);
+    c.stroke();
+  }
+}
+
 export function drawStations() {
   const ctx = dom.ctx;
   const t = game.totalTime;
@@ -1950,8 +1980,13 @@ export function drawStations() {
   const myChef = game.chefs[game.activeChefIdx];
   const targetS = (game.state === 'PLAYING' && myChef) ? findTargetStation(myChef) : null;
 
-  // Blit pre-rendered static corner caps, cabinets, CHOP butcher-block boards, GRILL frames & crate bases
-  ctx.drawImage(getStaticStationBaseCanvas(), 0, 0);
+  // Blit connected 4-neighbor auto-tiled counter slabs + directional SE cast shadows + static station tops
+  ctx.drawImage(getStaticAutoTiledCanvas(game.level, game.stations, theme, drawStationTopDecor), 0, 0);
+
+  // Shift 1 harmless decorative sleeping Roomba charging dock at (0, 5)
+  if (game.level && game.level.sleepingProp) {
+    drawSleepingRoombaDock(ctx, game.level.sleepingProp.col, game.level.sleepingProp.row, t);
+  }
 
   for (const s of game.stations) {
     const x = s.x, y = s.y;
@@ -2243,7 +2278,7 @@ export function drawStations() {
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.roundRect(cx - 7, cy - 8, 14, 4.5, 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(cx - 6, y + TILE - 20, 12, 3);
+      ctx.fillRect(cx - 6, y + TILE - 24, 12, 2.5);
     } else if (s.type === 'window') {
       const bIdx = s.id === 'win_1' ? 0 : 1;
       const bounceY = Math.sin(game.bellBounce[bIdx] * Math.PI) * 6;
@@ -2265,50 +2300,36 @@ export function drawStations() {
       ctx.beginPath(); ctx.ellipse(cx - 3.2, cy - 9.5 - bounceY, 2.2, 1.3, -0.5, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Station props & neat pill badges anchored cleanly on the bottom skirt
+    // Wordless station icons + compact numeric badges ONLY for PLATES / DIRTY / SINK
     ctx.globalAlpha = 1.0;
-    const pillY = y + TILE - 8.5;
-    if (s.type === 'window') {
-      drawPillLabel(ctx, 'SERVE', cx, pillY, '#451a03', '#fef3c7', 'rgba(254, 240, 138, 0.45)');
-    } else if (s.type === 'salmon_bin') {
-      drawItemIcon('salmon_raw', cx, cy - 6, 21);
-      drawPillLabel(ctx, 'SALMON', cx, pillY);
+    const badgeX = x + TILE - 15;
+    const badgeY = y + TILE - 14;
+    if (s.type === 'salmon_bin') {
+      drawItemIcon('salmon_raw', cx, cy - 3, 24);
     } else if (s.type === 'tuna_bin') {
-      drawItemIcon('tuna_raw', cx, cy - 6, 21);
-      drawPillLabel(ctx, 'TUNA', cx, pillY);
+      drawItemIcon('tuna_raw', cx, cy - 3, 24);
     } else if (s.type === 'herb_bin') {
-      drawItemIcon('herb', cx, cy - 6, 21);
-      drawPillLabel(ctx, 'HERBS', cx, pillY);
+      drawItemIcon('herb', cx, cy - 3, 24);
     } else if (s.type === 'milk_bin') {
-      drawMilkBottleIcon(ctx, cx, cy - 5.5, 1.0, false);
-      drawPillLabel(ctx, 'MILK', cx, pillY, 'rgba(12, 74, 110, 0.92)', '#e0f2fe', 'rgba(56, 189, 248, 0.45)');
-    } else if (s.type === 'grill') {
-      drawPillLabel(ctx, 'GRILL', cx, pillY, 'rgba(38, 12, 12, 0.9)', '#fecaca', 'rgba(239, 68, 68, 0.45)');
-    } else if (s.type === 'steam') {
-      drawPillLabel(ctx, 'STEAMER', cx, pillY, 'rgba(42, 22, 8, 0.9)', '#fef3c7', 'rgba(251, 191, 36, 0.35)');
-    } else if (s.type === 'chop') {
-      drawPillLabel(ctx, 'CHOP', cx, pillY);
-    } else if (s.type === 'trash') {
-      drawPillLabel(ctx, 'TRASH', cx, pillY, 'rgba(15, 23, 42, 0.92)', '#e2e8f0', 'rgba(148, 163, 184, 0.3)');
+      drawMilkBottleIcon(ctx, cx, cy - 3, 1.08, false);
     } else if (s.type === 'sink') {
       if (s.stackCount > 0) {
-        drawItemIcon('plate_dirty', cx, cy - 5, 18);
-        if (s.stackCount > 1) drawItemIcon('plate_dirty', cx + 1, cy - 9, 18);
+        drawItemIcon('plate_dirty', cx, cy - 4, 19);
+        if (s.stackCount > 1) drawItemIcon('plate_dirty', cx + 1, cy - 8, 19);
+        drawNumericBadge(ctx, s.stackCount, badgeX, badgeY, 'rgba(8, 47, 73, 0.94)', '#bae6fd', 'rgba(56, 189, 248, 0.55)');
       }
-      drawPillLabel(ctx, 'SINK (' + s.stackCount + ')', cx, pillY, 'rgba(8, 47, 73, 0.92)', '#bae6fd', 'rgba(56, 189, 248, 0.45)');
     } else if (s.type === 'plate_stack') {
       if (s.stackCount > 0) {
         const layers = Math.min(3, s.stackCount);
         for (let li = 0; li < layers; li++) {
-          drawItemIcon('plate_clean', cx, cy - 3 - li * 3.8, 19);
+          drawItemIcon('plate_clean', cx, cy - 2 - li * 4, 20);
         }
       }
-      drawPillLabel(ctx, 'PLATES (' + s.stackCount + ')', cx, pillY);
+      drawNumericBadge(ctx, s.stackCount, badgeX, badgeY, '#1e1b18', '#fef9c3', 'rgba(254, 240, 138, 0.55)');
     } else if (s.type === 'plate_return') {
       if (s.stackCount > 0) {
-        // Messy askew stack + small grime drop indicator
-        drawItemIcon('plate_dirty', cx - 1, cy - 4, 18.5, -0.1);
-        if (s.stackCount > 1) drawItemIcon('plate_dirty', cx + 2, cy - 8.5, 18.5, 0.14);
+        drawItemIcon('plate_dirty', cx - 1, cy - 3, 19, -0.1);
+        if (s.stackCount > 1) drawItemIcon('plate_dirty', cx + 2, cy - 7.5, 19, 0.14);
         ctx.fillStyle = '#a16207';
         ctx.strokeStyle = PROP_OUTLINE;
         ctx.lineWidth = 1.4;
@@ -2317,8 +2338,8 @@ export function drawStations() {
         ctx.quadraticCurveTo(x + TILE - 9, y + 17, x + TILE - 14, y + 19);
         ctx.quadraticCurveTo(x + TILE - 19, y + 17, x + TILE - 14, y + 10);
         ctx.fill(); ctx.stroke();
+        drawNumericBadge(ctx, s.stackCount, badgeX, badgeY, 'rgba(69, 26, 3, 0.94)', '#fde68a', 'rgba(251, 191, 36, 0.6)');
       }
-      drawPillLabel(ctx, 'DIRTY (' + s.stackCount + ')', cx, pillY, 'rgba(42, 26, 12, 0.92)', s.stackCount > 0 ? '#fde68a' : '#fff9f0');
     }
 
     if (s.item) {
