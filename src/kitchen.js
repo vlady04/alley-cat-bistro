@@ -2386,13 +2386,48 @@ export function drawStations() {
       drawBadgeIcon(ctx, 'flame', x + TILE - 15, y + TILE - 14, 12.5);
     }
 
-    if (s.type === 'grill' && s.burnProgress > 0.35 && Math.floor(t * 10) % 2 === 0) {
+    if (s.type === 'grill' && s.onFire) {
+      const f = Math.sin(t * 18 + s.col) * 3;
+      ctx.save();
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.42)';
+      ctx.beginPath(); ctx.ellipse(cx, cy - 2, 26, 20, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = PROP_OUTLINE;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 16, cy + 6);
+      ctx.quadraticCurveTo(cx - 18, cy - 12 + f, cx - 5, cy - 22 - f);
+      ctx.quadraticCurveTo(cx, cy - 10, cx + 6, cy - 26 + f);
+      ctx.quadraticCurveTo(cx + 18, cy - 12 - f, cx + 16, cy + 6);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 4);
+      ctx.quadraticCurveTo(cx, cy - 14 + f, cx + 8, cy + 4);
+      ctx.closePath(); ctx.fill();
+      // Pulsing circular extinguish badge
+      const ep = 0.8 + 0.2 * Math.sin(t * 10);
+      ctx.globalAlpha = ep;
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(cx, y - 6, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawBadgeIcon(ctx, 'extinguish', cx, y - 6, 15);
+      ctx.restore();
+    } else if (s.type === 'grill' && s.burnProgress > 0.35 && Math.floor(t * 10) % 2 === 0) {
       const iconKey = weather.mode === 'LIGHT_RAIN' ? 'water' : 'warn_flame';
       ctx.fillStyle = weather.mode === 'LIGHT_RAIN' ? 'rgba(8, 47, 73, 0.9)' : 'rgba(69, 10, 10, 0.9)';
       ctx.strokeStyle = weather.mode === 'LIGHT_RAIN' ? '#38bdf8' : '#ef4444';
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(cx, y - 6, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       drawBadgeIcon(ctx, iconKey, cx, y - 6, 14);
+    } else if ((s.type === 'grill' && s.item === 'salmon_grilled' && s.burnProgress <= 0.35) || (s.type === 'steam' && s.item === 'milk_warm')) {
+      // Crisp green ready check micro-badge
+      ctx.fillStyle = 'rgba(20, 83, 45, 0.92)';
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(x + TILE - 15, y + TILE - 14, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawBadgeIcon(ctx, 'check', x + TILE - 15, y + TILE - 14, 12);
     }
 
     // Crisp warm cream/gold pulsing pre-interaction highlight (no expensive shadowBlur per frame)

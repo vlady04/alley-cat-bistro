@@ -1693,7 +1693,7 @@ function performAct(chef) {
         const earned = Math.round(rec.price * game.level.tipMult * streakMult * feverBonus * vipBonus);
         game.score += earned;
 
-        if (chef.held !== 'milk_warm') game.dirtyReturnTimers.push(4.0);
+        if (chef.held !== 'milk_warm') game.dirtyReturnTimers.push(4.5 + Math.random() * 5.0);
         chef.held = null;
         const pSlot = s.id === 'win_1' ? 0 : 1;
         game.bellBounce[pSlot] = 1.0;
@@ -1798,8 +1798,26 @@ function performAct(chef) {
 
   // 9. Charcoal Grill
   if (s.type === 'grill') {
+    if (s.onFire) {
+      s.extinguishProgress = (s.extinguishProgress || 0) + 0.36;
+      chef.workTimer = 0.2;
+      chef.scaleX = 1.1; chef.scaleY = 0.9;
+      sfx.playFoamHiss();
+      spawnParticles(s.x + TILE / 2, s.y + 18, '#e0f2fe', 9, 95, 5.2, { kind: 'puff', upBias: 24, drag: 2.3, grow: 5 });
+      if (s.extinguishProgress >= 1) {
+        s.onFire = false;
+        s.fireTimer = 0;
+        s.extinguishProgress = 0;
+        s.item = null;
+        s.progress = 0;
+        s.burnProgress = 0;
+        spawnParticles(s.x + TILE / 2, s.y + 18, '#ffffff', 12, 110, 5.8, { kind: 'puff', upBias: 35, drag: 2.1, grow: 6 });
+        sfx.playPop();
+      }
+      return;
+    }
     if (!s.item && chef.held === 'salmon_sliced') {
-      s.item = 'salmon_sliced'; s.progress = 0; s.burnProgress = 0;
+      s.item = 'salmon_sliced'; s.progress = 0; s.burnProgress = 0; s.fireTimer = 0; s.onFire = false;
       chef.held = null; chef.scaleX = 1.12; chef.scaleY = 0.9; sfx.playSizzle();
       spawnParticles(s.x + TILE / 2, s.y + 16, '#fdba74', 6, 75, 2.8, { upBias: 28, drag: 2.2 });
       return;
@@ -2866,12 +2884,34 @@ function update(dt) {
         }
         if (s.burnProgress >= 1) {
           s.item = 'burnt'; s.burnProgress = 0;
-          addShake(4.2);
+          s.fireTimer = (game.level && game.level.allowFire) ? 3.2 : 0;
+          addShake(getPrefs().reduceMotion ? 0 : 4.2);
           vibrate([18, 24, 28]);
           spawnParticles(s.x + TILE / 2, s.y + 12, '#475569', 14, 105, 5.8, {
             kind: 'smoke', upBias: 42, grow: 7.0, drag: 1.8, lifeMin: 0.6, lifeVar: 0.35
           });
-          addPopup(s.x + TILE / 2, s.y + 4, 'BURNT!', '#ef4444', 1.12);
+          sfx.playTrashClatter();
+        }
+      } else if (s.item === 'burnt' && game.level && game.level.allowFire) {
+        if (!s.onFire) {
+          if ((s.fireTimer || 0) > 0) {
+            s.fireTimer -= dt;
+            if (s.fireTimer <= 0) {
+              s.onFire = true;
+              s.extinguishProgress = 0;
+              sfx.playFireAlarm();
+              addShake(getPrefs().reduceMotion ? 0 : 5.0);
+              spawnParticles(s.x + TILE / 2, s.y + 14, '#f97316', 12, 110, 5.5, { upBias: 48, drag: 2.0 });
+            }
+          }
+        } else if (Math.random() < dt * 9.5) {
+          spawnParticles(
+            s.x + TILE / 2 + (Math.random() - 0.5) * 18,
+            s.y + 12,
+            Math.random() < 0.55 ? '#f97316' : 'rgba(51,65,85,0.72)',
+            1, 28, 5.2,
+            { kind: 'smoke', upBias: 54, grow: 6.5, lifeMin: 0.45, lifeVar: 0.25, ambient: true }
+          );
         }
       }
     } else if (s.type === 'steam' && (s.item === 'milk_cup' || s.item === 'milk_warm')) {
