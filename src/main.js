@@ -250,7 +250,8 @@ function updateOrderBarsDOM() {
     const fill = el.querySelector('.ticket-bar-fill');
     const pct = Math.max(0, Math.min(100, (o.timeLeft / o.maxTime) * 100));
     fill.style.width = pct + '%';
-    if (pct < 30) {
+    el.classList.toggle('urgent', pct < 25);
+    if (pct < 25) {
       fill.style.background = 'linear-gradient(90deg, #dc2626 0%, #ef4444 100%)';
     } else if (pct < 60) {
       fill.style.background = 'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)';
@@ -347,7 +348,7 @@ function renderLevels() {
   const totalEl = document.getElementById('level-total-stars');
   if (totalEl) {
     const total = Math.max(
-      getTotalStars(),
+      getTotalStars(LEVELS.map(l => l.id)),
       (game.levelStars || []).reduce((acc, v) => acc + (Number(v) || 0), 0)
     );
     totalEl.innerHTML = getIconSVG('star', 13) + '<span>' + total + ' / ' + (LEVELS.length * 3) + '</span>';
@@ -591,12 +592,17 @@ function startService(lvlIdx, opts) {
     spawnOrder();
   }
 
+  game.missedOrders = 0;
+  game.lastCountdownSec = 6;
   // Unified overlay dismissal & control unlock
   showMenuOverlay('none');
   dom.summaryOverlay.classList.add('hidden');
   dom.coopOverlay.classList.add('hidden');
+  const pOv = document.getElementById('pause-overlay');
+  if (pOv) pOv.classList.add('hidden');
   dom.hud.classList.remove('dimmed');
   setGameState('PLAYING');
+  sfx.playReadyDing();
   updateCoopHudBadge();
   updateSwapBadge();
   updateHUD();
@@ -640,15 +646,22 @@ function showSummaryOverlay(st) {
 
 function endService() {
   setGameState('SUMMARY');
-  sfx.playServiceBell(true);
+  sfx.playBuzzer();
+  sfx.setSizzleLevel(0);
+  sfx.setMusicState(false, false);
 
   let st = 0;
   if (game.score >= game.level.stars[0]) st = 1;
   if (game.score >= game.level.stars[1]) st = 2;
   if (game.score >= game.level.stars[2]) st = 3;
+  const isPerfect = st === 3 && (game.missedOrders || 0) === 0;
+  const saved = recordShiftResult(game.level.id, game.score, st, isPerfect);
   if (st > game.levelStars[game.selectedLevelIdx]) {
     game.levelStars[game.selectedLevelIdx] = st;
     saveStars();
+  }
+  for (let i = 1; i <= st; i++) {
+    setTimeout(() => sfx.playStarChord(i), i * 190);
   }
 
   if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
@@ -660,6 +673,10 @@ function endService() {
     });
   }
   showSummaryOverlay(st);
+  const sumScore = document.getElementById('sum-score');
+  if (sumScore) {
+    sumScore.textContent = 'Total Tips: $' + game.score + (saved.isNewBest ? '  ★ NEW BEST!' : '') + (isPerfect ? '  👑 PERFECT!' : '');
+  }
 }
 
 function buildCoopSnapshot() {
@@ -2068,6 +2085,10 @@ function updateChefAutoChop(chef) {
 }
 
 function triggerAction(type, opts) {
+  if (type === 'pause') {
+    togglePauseOverlay();
+    return;
+  }
   if (game.state !== 'PLAYING') return;
   sfx.unlock();
 
@@ -3047,6 +3068,8 @@ function update(dt) {
     if (game.orders[i].timeLeft <= 0) {
       game.orders.splice(i, 1);
       game.streak = 0;
+      game.missedOrders = (game.missedOrders || 0) + 1;
+      sfx.playMissed();
       ordersChanged = true;
     }
   }
@@ -3092,6 +3115,14 @@ function update(dt) {
   }
   sfx.setSizzleLevel(activeGrills);
   sfx.setMusicState(game.state === 'PLAYING', game.shiftTimer <= 30);
+
+  if (game.shiftTimer <= 5 && game.shiftTimer > 0) {
+    const sec = Math.ceil(game.shiftTimer);
+    if (sec < (game.lastCountdownSec || 6)) {
+      game.lastCountdownSec = sec;
+      sfx.playTick(sec <= 3);
+    }
+  }
 
   const starArr = (game.level && (game.level.stars || game.level.starTargets)) || [120, 240, 380];
   const outcome = game.score >= starArr[2] ? 'high' : (game.score > 0 ? 'ok' : 'zero');
@@ -3408,6 +3439,16 @@ function render() {
     ctx.restore();
   }
 
+  // Final 10-second urgency edge pulse
+  if (game.state === 'PLAYING' && game.shiftTimer <= 10 && game.shiftTimer > 0) {
+    const p = 0.45 + 0.55 * Math.abs(Math.sin(game.totalTime * 6));
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, ' + (0.24 + 0.34 * p).toFixed(2) + ')';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, WORLD_W - 8, WORLD_H - 8);
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -3627,12 +3668,104 @@ document.getElementById('btn-fullscreen').addEventListener('click', () => {
   toggleFullscreenAndLock();
 });
 
+const pauseOverlayEl = document.getElementById('pause-overlay');
+
+function syncQoLUI() {
+  const p = getPrefs();
+  const applyTog = (id, on) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('is-on', Boolean(on));
+    const st = el.querySelector('.qol-state');
+    if (st) st.textContent = on ? 'ON' : 'OFF';
+  };
+  applyTog('qol-music', p.musicEnabled);
+  applyTog('qol-sfx', p.sfxEnabled);
+  applyTog('qol-shake', !p.reduceMotion);
+  document.querySelectorAll('#qol-joy-size button').forEach(b => {
+    b.classList.toggle('active', b.dataset.size === p.joystickSize);
+  });
+  const op = document.getElementById('qol-joy-opacity');
+  if (op) op.value = String(p.joystickOpacity);
+  const dotPill = document.getElementById('pause-coop-dot');
+  const dotTxt = document.getElementById('pause-coop-text');
+  if (dotTxt) dotTxt.textContent = getCoopStatusLabel();
+  if (dotPill) dotPill.classList.toggle('warn', Boolean(coopRole && !isCoopRemoteConnected()));
+}
+
+function togglePauseOverlay() {
+  if (!pauseOverlayEl) return;
+  if (game.state === 'PLAYING') {
+    setGameState('PAUSED');
+    sfx.setSizzleLevel(0);
+    sfx.setMusicState(false, false);
+    syncQoLUI();
+    pauseOverlayEl.classList.remove('hidden');
+  } else if (game.state === 'PAUSED') {
+    pauseOverlayEl.classList.add('hidden');
+    setGameState('PLAYING');
+    lastTime = performance.now();
+  }
+}
+
 document.getElementById('btn-menu').addEventListener('click', () => {
+  if (game.state === 'PLAYING' || game.state === 'PAUSED') {
+    togglePauseOverlay();
+    return;
+  }
   leaveCoopIfActive();
   setGameState('TITLE');
   dom.hud.classList.add('dimmed');
   renderLevels();
   showMenuOverlay('title');
+});
+
+const qolMusic = document.getElementById('qol-music');
+if (qolMusic) qolMusic.addEventListener('click', () => {
+  const next = updatePrefs({ musicEnabled: !getPrefs().musicEnabled });
+  sfx.setPrefs(next.musicEnabled, next.sfxEnabled);
+  dom.btnMute.innerHTML = getIconSVG(sfx.muted ? 'soundOff' : 'soundOn', 15);
+  syncQoLUI();
+});
+const qolSfx = document.getElementById('qol-sfx');
+if (qolSfx) qolSfx.addEventListener('click', () => {
+  const next = updatePrefs({ sfxEnabled: !getPrefs().sfxEnabled });
+  sfx.setPrefs(next.musicEnabled, next.sfxEnabled);
+  dom.btnMute.innerHTML = getIconSVG(sfx.muted ? 'soundOff' : 'soundOn', 15);
+  syncQoLUI();
+});
+const qolShake = document.getElementById('qol-shake');
+if (qolShake) qolShake.addEventListener('click', () => {
+  updatePrefs({ reduceMotion: !getPrefs().reduceMotion });
+  syncQoLUI();
+});
+document.querySelectorAll('#qol-joy-size button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const next = updatePrefs({ joystickSize: btn.dataset.size || 'M' });
+    applyJoystickPrefs(next.joystickSize, next.joystickOpacity);
+    syncQoLUI();
+  });
+});
+const qolOpacity = document.getElementById('qol-joy-opacity');
+if (qolOpacity) qolOpacity.addEventListener('input', (e) => {
+  const next = updatePrefs({ joystickOpacity: Number(e.target.value) });
+  applyJoystickPrefs(next.joystickSize, next.joystickOpacity);
+});
+const pRes = document.getElementById('btn-pause-resume');
+if (pRes) pRes.addEventListener('click', () => togglePauseOverlay());
+const pRst = document.getElementById('btn-pause-restart');
+if (pRst) pRst.addEventListener('click', () => {
+  if (pauseOverlayEl) pauseOverlayEl.classList.add('hidden');
+  launchShift(game.selectedLevelIdx, 'replay');
+});
+const pExit = document.getElementById('btn-pause-exit');
+if (pExit) pExit.addEventListener('click', () => {
+  if (pauseOverlayEl) pauseOverlayEl.classList.add('hidden');
+  leaveCoopIfActive();
+  setGameState('TITLE');
+  dom.hud.classList.add('dimmed');
+  renderLevels();
+  showMenuOverlay('levels');
 });
 
 document.getElementById('btn-play-again').addEventListener('click', () => {

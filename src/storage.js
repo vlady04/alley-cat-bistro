@@ -150,8 +150,9 @@ export function updatePrefs(patch) {
 
 export function getTotalStars(levelIds) {
   const d = loadStorage();
+  const ids = Array.isArray(levelIds) ? levelIds : Object.keys(d.shifts);
   let sum = 0;
-  for (const id of levelIds) {
+  for (const id of ids) {
     const e = d.shifts[id];
     if (e) sum += e.bestStars || 0;
   }
