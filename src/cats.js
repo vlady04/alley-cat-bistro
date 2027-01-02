@@ -221,9 +221,75 @@ function loadSpriteSheet(src) {
 }
 
 const SPRITE_SHEETS = [
-  loadSpriteSheet('/assets/ofelia.png'), // 0 = Ofelia (Calico)
+  loadSpriteSheet('/assets/ofelia.png'), // 0 = Ofelia fallback (Calico)
   loadSpriteSheet('/assets/stella.png')  // 1 = Stella (Black Cat)
 ];
+
+// =========================================================================
+// OFELIA 9×4 ANIMATED SPRITE ATLAS (1024×2304, uniform 256×256 cells)
+//   Anchor for rows 0..7 + chop: (128, 244) aligned onto ground shadow.
+//   Rows 0..7 (facingDeg: 0=Down, 90=Right, 180=Up, 270=Left):
+//     0: Down, 1: Down-Right, 2: Right, 3: Up-Right,
+//     4: Up,   5: Up-Left,    6: Left,  7: Down-Left
+//   Cols for rows 0..7: 0=Idle, 1=Walk L, 2=Walk R, 3=Carry Idle
+//   Row 8 Actions: 0=Dash 1 (R), 1=Dash 2 (R), 2=Chop Up, 3=Chop Down
+// =========================================================================
+const OFELIA_CELL = 256;
+const OFELIA_ANCHOR_X = 128;
+const OFELIA_ANCHOR_Y = 244;
+const OFELIA_DASH_ANCHOR_Y = 228;
+const OFELIA_SCALE = 72 / OFELIA_CELL; // ~63px opaque cat height matching counters & Stella
+const OFELIA_WALK_CYCLE = [1, 0, 2, 0];
+const OFELIA_HYSTERESIS_DEG = 7;
+
+const OFELIA_ATLAS = (() => {
+  const entry = { img: new Image(), loaded: false, failed: false };
+  entry.img.decoding = 'async';
+  entry.img.onload = () => {
+    if (entry.img.naturalWidth >= OFELIA_CELL * 4 && entry.img.naturalHeight >= OFELIA_CELL * 9) {
+      entry.loaded = true;
+    }
+  };
+  entry.img.onerror = () => {
+    entry.failed = true;
+  };
+  entry.img.src = `${import.meta.env.BASE_URL}assets/ofelia_atlas.png`;
+  return entry;
+})();
+
+function shortestAngleDiffDeg(a, b) {
+  let d = (a - b) % 360;
+  if (d > 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
+function getOfeliaRowWithHysteresis(c, normDeg) {
+  let row = Number.isInteger(c._ofeliaRow) ? c._ofeliaRow : (Math.round(normDeg / 45) % 8);
+  const centerDeg = row * 45;
+  if (Math.abs(shortestAngleDiffDeg(normDeg, centerDeg)) > 22.5 + OFELIA_HYSTERESIS_DEG) {
+    row = Math.round(normDeg / 45) % 8;
+  }
+  c._ofeliaRow = row;
+  return row;
+}
+
+function drawOfeliaAtlasCell(ctx, row, col, anchorY, flipX, hopY, tiltRad, scaleX, scaleY) {
+  const sx = col * OFELIA_CELL;
+  const sy = row * OFELIA_CELL;
+  const dw = OFELIA_CELL * OFELIA_SCALE;
+  const dh = OFELIA_CELL * OFELIA_SCALE;
+  const dx = -OFELIA_ANCHOR_X * OFELIA_SCALE;
+  const dy = -anchorY * OFELIA_SCALE;
+
+  ctx.save();
+  if (hopY) ctx.translate(0, -hopY);
+  if (tiltRad) ctx.rotate(tiltRad);
+  if (flipX) ctx.scale(-scaleX, scaleY);
+  else if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
+  ctx.drawImage(OFELIA_ATLAS.img, sx, sy, OFELIA_CELL, OFELIA_CELL, dx, dy, dw, dh);
+  ctx.restore();
+}
 
 function drawFallbackCat(ctx, isCalico, bodyColor, accentColor) {
   ctx.save();
@@ -388,7 +454,13 @@ export function drawChef(c) {
   const vx = c.vx || 0;
   const vy = c.vy || 0;
   const speed = Math.hypot(vx, vy);
-  const itemBehind = sa < -0.15;
+  const rawDegPre = Number.isFinite(c.facingDeg) ? c.facingDeg : ((Math.atan2(ca, sa) * 180) / Math.PI);
+  const normDegPre = ((rawDegPre % 360) + 360) % 360;
+  const radPre = (normDegPre * Math.PI) / 180;
+  const useOfeliaPre = isCalico && OFELIA_ATLAS.loaded;
+  const itemBehind = useOfeliaPre
+    ? (Math.cos(radPre) < 0)
+    : (sa < -0.15);
 
   const isDashing = c.dashTimer > 0;
   const isChopping = c.workTimer > 0 && !isDashing && !c.held;
@@ -402,9 +474,9 @@ export function drawChef(c) {
   const st = getSpriteState(c, dirIndex, vx, vy, speed, ca, isDashing, isChopping);
   const now = Number.isFinite(game.totalTime) ? game.totalTime : 0;
 
-  // Held item grounded at paw height (never using Row 4, Col 1 baked-in salmon)
-  const holdWorldX = c.x + ca * 14.5;
-  const holdWorldY = c.y + 3.2 + sa * 6.5;
+  // Held item at chest/paw height (nudged slightly forward along facing vector)
+  const holdWorldX = useOfeliaPre ? (c.x + Math.sin(radPre) * 14.5) : (c.x + ca * 14.5);
+  const holdWorldY = useOfeliaPre ? (c.y - 2.0 + Math.cos(radPre) * 6.5) : (c.y + 3.2 + sa * 6.5);
   if (c.held && itemBehind) {
     drawItemIcon(c.held, holdWorldX, holdWorldY, 22);
   }
@@ -458,7 +530,77 @@ export function drawChef(c) {
   }
 
   const sheet = SPRITE_SHEETS[c.idx] || SPRITE_SHEETS[0];
-  if (sheet && sheet.loaded && sheet.frames) {
+  if (isCalico && OFELIA_ATLAS.loaded) {
+    // Pawframe V2 facingDeg: 0°=Down(+Y), 90°=Right(+X), 180°=Up(-Y), 270°=Left(-X)
+    const rawDeg = Number.isFinite(c.facingDeg)
+      ? c.facingDeg
+      : ((Math.atan2(ca, sa) * 180) / Math.PI);
+    const normDeg = ((rawDeg % 360) + 360) % 360;
+    const rad = (normDeg * Math.PI) / 180;
+    const oRow = getOfeliaRowWithHysteresis(c, normDeg);
+    const heldItem = c.holding !== undefined ? c.holding : c.held;
+    const dashActive = Boolean(c.isDashing || isDashing);
+    const chopActive = Boolean((c.isChopping || isChopping || (c.chopPulse || 0) > 0) && !dashActive && !heldItem);
+    const isMoving = speed > 18 && !dashActive && !chopActive;
+    const turboBoost = (c.turboTimer || 0) > 0 ? 1.35 : 1.0;
+
+    // Track walk cycle accumulator synced to movement speed (~9 fps baseline)
+    const oState = c._ofeliaAnim || (c._ofeliaAnim = { lastT: now, walkT: 0, dashT: 0 });
+    const dtO = now < oState.lastT ? 0 : clamp(now - oState.lastT, 0, 0.05);
+    oState.lastT = now;
+    if (isMoving) {
+      const spdScale = clamp(speed / 165, 0.65, 1.45) * turboBoost;
+      oState.walkT += dtO * 9.0 * spdScale;
+    } else {
+      oState.walkT = 0;
+    }
+    if (dashActive) oState.dashT += dtO * 14.0;
+    else oState.dashT = 0;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+
+    if (dashActive) {
+      const dCol = Math.floor(oState.dashT) % 2;
+      const flipLeft = Math.sin(rad) < -0.15;
+      const diagTilt = Math.cos(rad) * (flipLeft ? -0.1 : 0.1) * Math.min(1, Math.abs(Math.sin(rad)) * 2);
+      drawOfeliaAtlasCell(ctx, 8, dCol, OFELIA_DASH_ANCHOR_Y, flipLeft, 3.0, diagTilt, 1.0, 1.0);
+    } else if (chopActive) {
+      // Snap to Chop Down (col 3) immediately after manual tap, back to Chop Up (col 2) between taps
+      const pulse = Number.isFinite(c.chopPulse) ? c.chopPulse : (c.workTimer > 0 ? clamp(c.workTimer / 0.16, 0, 1) : 0);
+      const isDown = pulse > 0.35;
+      const cCol = isDown ? 3 : 2;
+      const sq = isDown ? 0.04 : 0;
+      drawOfeliaAtlasCell(ctx, 8, cCol, OFELIA_ANCHOR_Y, false, 0, 0, 1 + sq, 1 - sq);
+      ctx.restore();
+      ctx.save();
+      drawChopMotionTicks(ctx, ca, sa, pulse, ringCol);
+      ctx.restore();
+      ctx.restore();
+      // Held item in front check (always null during chop)
+      if (heldItem && !(oRow === 3 || oRow === 4 || oRow === 5 || Math.cos(rad) < 0)) {
+        drawItemIcon(heldItem, c.x + Math.sin(rad) * 14.5, c.y + 1.5 + Math.cos(rad) * 6.5, 22);
+      }
+      return;
+    } else if (heldItem) {
+      const hopY = isMoving ? Math.abs(Math.sin(oState.walkT * 1.15)) * 2.5 : 0;
+      const breath = !isMoving ? Math.sin(now * 2.6) * 0.014 : 0;
+      const sy = 1 + breath;
+      drawOfeliaAtlasCell(ctx, oRow, 3, OFELIA_ANCHOR_Y, false, hopY, 0, 1 / sy, sy);
+    } else if (isMoving) {
+      const stepIdx = Math.floor(oState.walkT) % OFELIA_WALK_CYCLE.length;
+      const wCol = OFELIA_WALK_CYCLE[stepIdx];
+      const hopY = (wCol === 1 || wCol === 2) ? 2.6 : 0;
+      drawOfeliaAtlasCell(ctx, oRow, wCol, OFELIA_ANCHOR_Y, false, hopY, 0, 1, 1);
+    } else {
+      const breath = Math.sin(now * 2.6) * 0.015;
+      const sy = 1 + breath;
+      drawOfeliaAtlasCell(ctx, oRow, 0, OFELIA_ANCHOR_Y, false, 0, 0, 1 / sy, sy);
+    }
+
+    ctx.restore();
+  } else if (sheet && sheet.loaded && sheet.frames) {
     const dirRow = Math.floor(dirIndex / SHEET_COLS);
     const dirCol = dirIndex % SHEET_COLS;
 
