@@ -86,6 +86,10 @@ export const game = {
   screenShake: 0,
   bannerTimer: 0,
   bannerIconKey: 'sparkle',
+  introTimer: 0,
+  introBeat: '',
+  timesUpTimer: 0,
+  lastCountdownSec: 11,
   activeChefIdx: 0, // 0 = Ofelia (Calico), 1 = Stella (Black Cat)
   chefs: [],
   stations: [],
@@ -363,10 +367,13 @@ export function showBanner(icon, text, dur) {
 export function updateHUD() {
   dom.hudLevel.textContent = '#' + (game.selectedLevelIdx + 1);
   dom.hudScore.textContent = '$' + game.score;
-  const m = Math.floor(game.shiftTimer / 60);
-  const s = Math.floor(game.shiftTimer % 60);
+  const dispSec = game.shiftTimer <= 0 ? 0 : Math.ceil(game.shiftTimer);
+  const m = Math.floor(dispSec / 60);
+  const s = dispSec % 60;
   dom.hudTimer.textContent = m + ':' + String(s).padStart(2, '0');
-  dom.hudTimer.classList.toggle('urgent', game.shiftTimer <= 20);
+  const isCritical = game.state === 'PLAYING' && game.shiftTimer > 0 && game.shiftTimer <= 10;
+  dom.hudTimer.classList.toggle('critical', isCritical);
+  dom.hudTimer.classList.toggle('urgent', !isCritical && game.shiftTimer > 0 && game.shiftTimer <= 20);
 
   const mult = Math.min(MAX_STREAK_MULT, Math.max(1, game.streak));
   if (game.feverTimer > 0) {

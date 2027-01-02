@@ -447,17 +447,20 @@ export class SoundEngine {
       });
     } catch (_) {}
   }
-  playTick(urgent = false) {
+  playTick(urgent = false, bright = false, isEven = false) {
     if (!this.sfxEnabled || this.muted || !this.ctx) return;
     try {
       const now = this.ctx.currentTime;
       const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(urgent ? 1020 : 760, now);
-      g.gain.setValueAtTime(urgent ? 0.065 : 0.04, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      o.type = bright ? 'triangle' : 'sine';
+      const baseFreq = bright ? 1240 : (urgent ? (isEven ? 960 : 840) : (isEven ? 780 : 650));
+      o.frequency.setValueAtTime(baseFreq, now);
+      o.frequency.exponentialRampToValueAtTime(baseFreq * 0.82, now + 0.045);
+      const vol = bright ? 0.085 : (urgent ? 0.062 : 0.045);
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
       o.connect(g).connect(this.ctx.destination);
-      o.start(now); o.stop(now + 0.05);
+      o.start(now); o.stop(now + 0.06);
     } catch (_) {}
   }
   playBuzzer() {

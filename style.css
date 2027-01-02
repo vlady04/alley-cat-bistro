@@ -400,7 +400,17 @@ button {
 }
 
 .timer-pill { min-width: 48px; justify-content: center; }
-.timer-pill.urgent { color: #fda4af; border-color: var(--coral); }
+.timer-pill.urgent { color: #fde68a; border-color: rgba(251, 191, 36, 0.72); }
+.timer-pill.critical {
+  color: #fff1f2;
+  background: rgba(225, 29, 72, 0.85);
+  border-color: #fda4af;
+  animation: timerCoralPulse 0.55s ease-in-out infinite alternate;
+}
+@keyframes timerCoralPulse {
+  from { transform: scale(1); box-shadow: 0 0 0 rgba(244, 63, 94, 0); }
+  to { transform: scale(1.06); box-shadow: 0 0 12px rgba(251, 113, 133, 0.75); }
+}
 
 @media (max-width: 780px) {
   #hud { gap: 4px; padding-right: max(6px, env(safe-area-inset-right, 0px)); }
@@ -1554,4 +1564,117 @@ button {
 #summary-overlay:not(.hidden) .modal-card {
   animation: receiptPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* =========================================================================
+   SHIFT PACING OVERLAYS: READY? -> ORDER UP!, 0:10 VIGNETTE, 5..1, TIME'S UP!
+   z-index: canvas(1) < zones(40) < vignette(90) < skyCount(95) < phase(160) < modals(200+)
+   ========================================================================= */
+#urgency-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  box-shadow: inset 0 0 56px 14px rgba(239, 68, 68, 0.58), inset 0 0 18px 4px rgba(251, 113, 133, 0.65);
+}
+#urgency-vignette.active {
+  opacity: 1;
+  animation: urgencyVignettePulse 0.55s ease-in-out infinite alternate;
+}
+@keyframes urgencyVignettePulse {
+  from { opacity: 0.48; }
+  to { opacity: 1; }
+}
+
+#skyline-countdown {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 95;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: clamp(46px, 11vw, 76px);
+  font-weight: 900;
+  line-height: 1;
+  color: rgba(255, 241, 242, 0.92);
+  -webkit-text-stroke: 3px rgba(136, 19, 55, 0.9);
+  text-shadow: 0 4px 18px rgba(239, 68, 68, 0.65);
+  opacity: 0;
+}
+#skyline-countdown.pop {
+  animation: skyCountPop 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes skyCountPop {
+  0%   { opacity: 0; transform: translateX(-50%) scale(0.58); }
+  18%  { opacity: 0.92; transform: translateX(-50%) scale(1.12); }
+  45%  { opacity: 0.82; transform: translateX(-50%) scale(1.0); }
+  100% { opacity: 0; transform: translateX(-50%) scale(1.22); }
+}
+
+#phase-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 160;
+}
+#phase-overlay.hidden {
+  display: none !important;
+}
+
+#phase-pill {
+  padding: 10px 28px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(24, 18, 42, 0.94), rgba(45, 26, 54, 0.92));
+  border: 3px solid #fde047;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(30, 27, 24, 0.9);
+  color: #fef9c3;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: clamp(28px, 6vw, 44px);
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  line-height: 1.05;
+  text-shadow: 0 3px 0 #1E1B18;
+  will-change: transform, opacity;
+}
+#phase-pill.is-order-up {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  border-color: #fffbeb;
+  color: #fffbeb;
+  box-shadow: 0 10px 32px rgba(245, 158, 11, 0.55), 0 0 0 3px #1E1B18;
+}
+#phase-pill.is-times-up {
+  background: linear-gradient(135deg, #e11d48, #9f1239);
+  border-color: #fecdd3;
+  color: #fff1f2;
+  box-shadow: 0 10px 32px rgba(225, 29, 72, 0.58), 0 0 0 3px #1E1B18;
+}
+#phase-pill.pop {
+  animation: phaseBannerPop 0.42s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+@keyframes phaseBannerPop {
+  0%   { opacity: 0; transform: scale(0.58); }
+  65%  { opacity: 1; transform: scale(1.1); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+#phase-sub {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(252, 211, 77, 0.55);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+#phase-sub.hidden { display: none !important; }
+
 

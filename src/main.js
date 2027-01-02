@@ -16,7 +16,7 @@ import {
   toggleFullscreenAndLock, updateLayoutAndCanvas, initInput, applyJoystickPrefs
 } from './input.js';
 import { clampDt, syncChefPawframeFields } from './sim/engine.js';
-import { getPrefs, updatePrefs, getShiftProgress, getTotalStars, recordShiftResult } from './storage.js';
+import { getPrefs, updatePrefs, getShiftProgress, getTotalStars, recordShiftResult, markIntroSeen } from './storage.js';
 import { getCoopStatusLabel } from './net.js';
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
@@ -593,16 +593,28 @@ function startService(lvlIdx, opts) {
   }
 
   game.missedOrders = 0;
-  game.lastCountdownSec = 6;
-  // Unified overlay dismissal & control unlock
+  game.lastCountdownSec = 11;
+  game.timesUpTimer = 0;
+  game.shiftTimer = game.level.shiftDuration || SHIFT_DURATION;
+  game.introTimer = 1.6;
+  game.introBeat = 'READY?';
+
+  // Unified overlay dismissal & phase entry (INTRO locks clock + input until ORDER UP!)
   showMenuOverlay('none');
   dom.summaryOverlay.classList.add('hidden');
   dom.coopOverlay.classList.add('hidden');
   const pOv = document.getElementById('pause-overlay');
   if (pOv) pOv.classList.add('hidden');
   dom.hud.classList.remove('dimmed');
-  setGameState('PLAYING');
-  sfx.playReadyDing();
+  updateUrgencyVignette();
+  setGameState('INTRO');
+  sfx.setSizzleLevel(0);
+  sfx.setMusicState(false, false);
+
+  const unseen = !getShiftProgress(game.level.id).seenIntro;
+  const hint = unseen && game.level.gimmickTag && game.level.gimmickTag !== 'Classic' ? game.level.gimmickTag : '';
+  showPhaseBanner('READY?', '', hint);
+
   updateCoopHudBadge();
   updateSwapBadge();
   updateHUD();
@@ -612,11 +624,106 @@ function startService(lvlIdx, opts) {
   flushCoopSnapshot();
 }
 
-function showSummaryOverlay(st) {
+let receiptAnimRaf = 0;
+let receiptFinalLabel = '';
+
+function showPhaseBanner(text, variantClass = '', subText = '') {
+  const ov = document.getElementById('phase-overlay');
+  const pill = document.getElementById('phase-pill');
+  const txt = document.getElementById('phase-text');
+  const sub = document.getElementById('phase-sub');
+  if (!ov || !pill || !txt) return;
+  ov.classList.remove('hidden');
+  pill.classList.remove('is-order-up', 'is-times-up', 'pop');
+  if (variantClass) pill.classList.add(variantClass);
+  txt.textContent = text;
+  if (sub) {
+    if (subText) {
+      sub.textContent = subText;
+      sub.classList.remove('hidden');
+    } else {
+      sub.classList.add('hidden');
+    }
+  }
+  void pill.offsetWidth;
+  pill.classList.add('pop');
+}
+
+function hidePhaseBanner() {
+  const ov = document.getElementById('phase-overlay');
+  if (ov) ov.classList.add('hidden');
+  const sub = document.getElementById('phase-sub');
+  if (sub) sub.classList.add('hidden');
+}
+
+function flashSkylineCountdown(num) {
+  const el = document.getElementById('skyline-countdown');
+  if (!el) return;
+  el.textContent = String(num);
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+}
+
+function updateUrgencyVignette() {
+  const vig = document.getElementById('urgency-vignette');
+  if (!vig) return;
+  const active = game.state === 'PLAYING' && game.shiftTimer > 0 && game.shiftTimer <= 10 && !getPrefs().reduceMotion;
+  vig.classList.toggle('active', active);
+}
+
+function clearPacingOverlays() {
+  hidePhaseBanner();
+  const vig = document.getElementById('urgency-vignette');
+  if (vig) vig.classList.remove('active');
+  const sc = document.getElementById('skyline-countdown');
+  if (sc) sc.classList.remove('pop');
+}
+
+function triggerTimesUp() {
+  if (game.state === 'TIMES_UP' || game.state === 'SUMMARY') return;
+  game.shiftTimer = 0;
+  game.timesUpTimer = 1.1;
+  setGameState('TIMES_UP');
+  sfx.setSizzleLevel(0);
+  sfx.setMusicState(false, false);
+  sfx.playBuzzer();
+  sfx.playServiceBell(true);
+  updateUrgencyVignette();
+  updateHUD();
+  showPhaseBanner("TIME'S UP!", 'is-times-up', '');
+}
+
+function showSummaryOverlay(st, badgeSuffix = '') {
   document.getElementById('sum-level').textContent = game.level.name;
   document.getElementById('sum-stars').innerHTML = renderStarsHTML(st, 3, 34);
-  document.getElementById('sum-score').textContent = 'Total Tips: $' + game.score;
   document.getElementById('sum-stats').textContent = 'Orders Served: ' + game.ordersServed + ' • Best Streak: x' + Math.max(1, game.bestStreak);
+
+  const sumScoreEl = document.getElementById('sum-score');
+  const targetScore = Math.max(0, Math.round(game.score || 0));
+  receiptFinalLabel = 'Total Tips: $' + targetScore + badgeSuffix;
+  if (receiptAnimRaf) { cancelAnimationFrame(receiptAnimRaf); receiptAnimRaf = 0; }
+  if (sumScoreEl) {
+    const startTs = performance.now();
+    const durMs = targetScore > 0 ? 780 : 0;
+    const step = (now) => {
+      const p = durMs > 0 ? Math.min(1, (now - startTs) / durMs) : 1;
+      const eased = 1 - Math.pow(1 - p, 3);
+      if (p < 1) {
+        sumScoreEl.textContent = 'Total Tips: $' + Math.round(targetScore * eased);
+        receiptAnimRaf = requestAnimationFrame(step);
+      } else {
+        sumScoreEl.textContent = receiptFinalLabel;
+        receiptAnimRaf = 0;
+      }
+    };
+    if (durMs > 0) {
+      sumScoreEl.textContent = 'Total Tips: $0';
+      receiptAnimRaf = requestAnimationFrame(step);
+    } else {
+      sumScoreEl.textContent = receiptFinalLabel;
+    }
+  }
 
   const btnPlay = document.getElementById('btn-play-again');
   const btnNext = document.getElementById('btn-next-level');
@@ -645,8 +752,8 @@ function showSummaryOverlay(st) {
 }
 
 function endService() {
+  hidePhaseBanner();
   setGameState('SUMMARY');
-  sfx.playBuzzer();
   sfx.setSizzleLevel(0);
   sfx.setMusicState(false, false);
 
@@ -672,11 +779,8 @@ function endService() {
       stars: st
     });
   }
-  showSummaryOverlay(st);
-  const sumScore = document.getElementById('sum-score');
-  if (sumScore) {
-    sumScore.textContent = 'Total Tips: $' + game.score + (saved.isNewBest ? '  ★ NEW BEST!' : '') + (isPerfect ? '  👑 PERFECT!' : '');
-  }
+  const suffix = (saved.isNewBest ? '  ★ NEW BEST!' : '') + (isPerfect ? '  👑 PERFECT!' : '');
+  showSummaryOverlay(st, suffix);
 }
 
 function buildCoopSnapshot() {
@@ -2621,6 +2725,35 @@ function update(dt) {
   for (const p of patrons) if (p.heartTimer > 0) p.heartTimer -= dt;
   for (let i = 0; i < 2; i++) game.bellBounce[i] = Math.max(0, game.bellBounce[i] - dt * 3.5);
 
+  if (game.state === 'INTRO') {
+    game.introTimer -= dt;
+    if (game.introBeat === 'READY?' && game.introTimer <= 0.72) {
+      game.introBeat = 'ORDER UP!';
+      showPhaseBanner('ORDER UP!', 'is-order-up', '');
+      sfx.playServiceBell(false);
+    }
+    if (game.introTimer <= 0) {
+      game.introTimer = 0;
+      game.introBeat = '';
+      hidePhaseBanner();
+      markIntroSeen(game.level.id);
+      setGameState('PLAYING');
+      sfx.setMusicState(true, game.shiftTimer <= 30);
+      updateHUD();
+      flushCoopSnapshot();
+    }
+    return;
+  }
+
+  if (game.state === 'TIMES_UP') {
+    game.timesUpTimer -= dt;
+    if (game.timesUpTimer <= 0) {
+      game.timesUpTimer = 0;
+      endService();
+    }
+    return;
+  }
+
   if (game.state !== 'PLAYING') return;
 
   game.screenShake = Math.max(0, game.screenShake - dt * 28);
@@ -2744,8 +2877,7 @@ function update(dt) {
 
   game.shiftTimer -= dt;
   if (game.shiftTimer <= 0) {
-    game.shiftTimer = 0;
-    endService();
+    triggerTimesUp();
     return;
   }
 
@@ -3116,13 +3248,15 @@ function update(dt) {
   sfx.setSizzleLevel(activeGrills);
   sfx.setMusicState(game.state === 'PLAYING', game.shiftTimer <= 30);
 
-  if (game.shiftTimer <= 5 && game.shiftTimer > 0) {
+  if (game.shiftTimer <= 10 && game.shiftTimer > 0) {
     const sec = Math.ceil(game.shiftTimer);
-    if (sec < (game.lastCountdownSec || 6)) {
+    if (sec < (game.lastCountdownSec || 11)) {
       game.lastCountdownSec = sec;
-      sfx.playTick(sec <= 3);
+      sfx.playTick(sec <= 5, sec <= 3, sec % 2 === 0);
+      if (sec <= 5) flashSkylineCountdown(sec);
     }
   }
+  updateUrgencyVignette();
 
   const starArr = (game.level && (game.level.stars || game.level.starTargets)) || [120, 240, 380];
   const outcome = game.score >= starArr[2] ? 'high' : (game.score > 0 ? 'ok' : 'zero');
@@ -3455,16 +3589,6 @@ function render() {
     ctx.restore();
   }
 
-  // Final 10-second urgency edge pulse
-  if (game.state === 'PLAYING' && game.shiftTimer <= 10 && game.shiftTimer > 0) {
-    const p = 0.45 + 0.55 * Math.abs(Math.sin(game.totalTime * 6));
-    ctx.save();
-    ctx.strokeStyle = 'rgba(239, 68, 68, ' + (0.24 + 0.34 * p).toFixed(2) + ')';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, WORLD_W - 8, WORLD_H - 8);
-    ctx.restore();
-  }
-
   ctx.restore();
 }
 
@@ -3540,6 +3664,17 @@ function launchShift(targetIdx, mode) {
     }
     if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
       coopMod.sendStartGame(safeIdx);
+      startService(safeIdx, { role: 'host' });
+      return;
+    }
+    leaveCoopIfActive();
+    startService(safeIdx);
+    return;
+  }
+
+  if (mode === 'restart') {
+    if (coopRole === 'host' && coopMod && isCoopRemoteConnected()) {
+      coopMod.sendRestartShift(safeIdx);
       startService(safeIdx, { role: 'host' });
       return;
     }
@@ -3729,6 +3864,7 @@ document.getElementById('btn-menu').addEventListener('click', () => {
     togglePauseOverlay();
     return;
   }
+  clearPacingOverlays();
   leaveCoopIfActive();
   setGameState('TITLE');
   dom.hud.classList.add('dimmed');
@@ -3753,6 +3889,7 @@ if (qolSfx) qolSfx.addEventListener('click', () => {
 const qolShake = document.getElementById('qol-shake');
 if (qolShake) qolShake.addEventListener('click', () => {
   updatePrefs({ reduceMotion: !getPrefs().reduceMotion });
+  updateUrgencyVignette();
   syncQoLUI();
 });
 document.querySelectorAll('#qol-joy-size button').forEach(btn => {
@@ -3772,16 +3909,28 @@ if (pRes) pRes.addEventListener('click', () => togglePauseOverlay());
 const pRst = document.getElementById('btn-pause-restart');
 if (pRst) pRst.addEventListener('click', () => {
   if (pauseOverlayEl) pauseOverlayEl.classList.add('hidden');
-  launchShift(game.selectedLevelIdx, 'replay');
+  launchShift(game.selectedLevelIdx, 'restart');
 });
 const pExit = document.getElementById('btn-pause-exit');
 if (pExit) pExit.addEventListener('click', () => {
   if (pauseOverlayEl) pauseOverlayEl.classList.add('hidden');
+  clearPacingOverlays();
   leaveCoopIfActive();
   setGameState('TITLE');
   dom.hud.classList.add('dimmed');
   renderLevels();
   showMenuOverlay('levels');
+});
+
+// Tap-to-skip animated Bistro Receipt score count-up
+dom.summaryOverlay.addEventListener('pointerdown', (e) => {
+  if (e.target && e.target.closest('button')) return;
+  if (receiptAnimRaf) {
+    cancelAnimationFrame(receiptAnimRaf);
+    receiptAnimRaf = 0;
+    const sumScoreEl = document.getElementById('sum-score');
+    if (sumScoreEl && receiptFinalLabel) sumScoreEl.textContent = receiptFinalLabel;
+  }
 });
 
 document.getElementById('btn-play-again').addEventListener('click', () => {
@@ -3793,6 +3942,7 @@ document.getElementById('btn-next-level').addEventListener('click', () => {
 });
 
 document.getElementById('btn-back-levels').addEventListener('click', () => {
+  clearPacingOverlays();
   leaveCoopIfActive();
   setGameState('TITLE');
   dom.hud.classList.add('dimmed');
