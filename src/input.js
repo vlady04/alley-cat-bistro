@@ -16,7 +16,9 @@ const TAP_MAX_DURATION_MS = 300;
 let portraitBlocked = false;
 let rightGesture = null;
 let lastRightTapTime = 0;
+let lastRightTapWasStationAction = false;
 let singleTapTimer = null;
+let joySizeScale = 1.0;
 
 const rotateOverlayEl = document.getElementById('rotate-overlay');
 const gestureZoneEl = document.getElementById('gesture-zone');
@@ -242,7 +244,7 @@ export function initInput(triggerAction, opts) {
     }
   });
 
-  // RIGHT HALF: Full-Screen Gesture Zone (Instant ACT, Slide >28px=DASH, non-blocking 2xTap=TOSS)
+  // RIGHT HALF: Full-Screen Gesture Zone (Instant ACT on pointerdown/up, Slide >26px=DASH, safe non-blocking 2xTap=TOSS)
   if (gestureZoneEl) {
     gestureZoneEl.addEventListener('pointerdown', (e) => {
       if (game.state !== 'PLAYING' || portraitBlocked) return;
@@ -255,45 +257,34 @@ export function initInput(triggerAction, opts) {
       if (choppingNow) {
         // Manual tap-to-chop fires IMMEDIATELY on pointerdown (0ms latency, exempt from Toss)
         clearPendingTap();
+        lastRightTapWasStationAction = true;
         showRipple(e.clientX, e.clientY, false);
         triggerAction('act');
         rightGesture = {
-          pointerId: e.pointerId,
-          startX: e.clientX,
-          startY: e.clientY,
-          startTime: performance.now(),
-          swiped: false,
-          handledOnDown: true
+          pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+          startTime: performance.now(), swiped: false, handledOnDown: true
         };
         return;
       }
 
-      // Check rapid second tap for non-blocking TOSS (only when holding a tossable item away from CHOP)
+      // Check rapid second tap for non-blocking TOSS (never fires after chop/station act!)
       const now = performance.now();
-      const allowToss = canDoubleTapToss();
+      const allowToss = canDoubleTapToss() && !lastRightTapWasStationAction;
       if (allowToss && now - lastRightTapTime <= DOUBLE_TAP_MS) {
         clearPendingTap();
         showRipple(e.clientX, e.clientY, true);
         if (typeof onDoubleTapToss === 'function') onDoubleTapToss(worldPt.x, worldPt.y);
         else triggerAction('toss');
         rightGesture = {
-          pointerId: e.pointerId,
-          startX: e.clientX,
-          startY: e.clientY,
-          startTime: now,
-          swiped: false,
-          handledOnDown: true
+          pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+          startTime: now, swiped: false, handledOnDown: true
         };
         return;
       }
 
       rightGesture = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        startTime: now,
-        swiped: false,
-        handledOnDown: false
+        pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+        startTime: now, swiped: false, handledOnDown: false
       };
     });
   }
@@ -307,21 +298,22 @@ export function initInput(triggerAction, opts) {
       const dx = loc.x - joy.ox;
       const dy = loc.y - joy.oy;
       const mag = Math.hypot(dx, dy);
-      const cl = Math.min(mag, STICK_MAX_R);
+      const maxR = getStickMaxR();
+      const cl = Math.min(mag, maxR);
       const ang = Math.atan2(dy, dx);
       const kx = Math.cos(ang) * cl;
       const ky = Math.sin(ang) * cl;
       dom.joyKnob.style.transform = 'translate(' + kx + 'px, ' + ky + 'px)';
-      joy.dx = mag > 7 ? kx / STICK_MAX_R : 0;
-      joy.dy = mag > 7 ? ky / STICK_MAX_R : 0;
+      joy.dx = mag > 7 ? kx / maxR : 0;
+      joy.dy = mag > 7 ? ky / maxR : 0;
     }
 
-    // Right Gesture Slide -> DASH (>28px)
+    // Right Gesture Slide -> DASH (>= 26px)
     if (rightGesture && e.pointerId === rightGesture.pointerId && !rightGesture.swiped && !rightGesture.handledOnDown) {
       const dx = e.clientX - rightGesture.startX;
       const dy = e.clientY - rightGesture.startY;
       const dist = Math.hypot(dx, dy);
-      if (dist > SWIPE_DASH_PX) {
+      if (dist >= 26) {
         rightGesture.swiped = true;
         clearPendingTap();
         const nx = dx / dist;
@@ -333,7 +325,6 @@ export function initInput(triggerAction, opts) {
   });
 
   function handlePointerEnd(e) {
-    // Cleanup left floating joystick
     if (joy.pointerId !== null && e.pointerId === joy.pointerId) {
       joy.pointerId = null;
       joy.dx = 0;
@@ -342,7 +333,6 @@ export function initInput(triggerAction, opts) {
       dom.joyKnob.style.transform = 'translate(0px, 0px)';
     }
 
-    // Resolve right gesture zone with ZERO setTimeout wait
     if (rightGesture && e.pointerId === rightGesture.pointerId) {
       const g = rightGesture;
       rightGesture = null;
@@ -351,16 +341,15 @@ export function initInput(triggerAction, opts) {
       const now = performance.now();
       if (now - g.startTime > TAP_MAX_DURATION_MS) return;
 
-      // Record timestamp so a rapid 2nd tap triggers non-blocking Toss; ACT fires IMMEDIATELY (0ms delay)
       lastRightTapTime = now;
       showRipple(e.clientX, e.clientY, false);
-      triggerAction('act');
+      const acted = triggerAction('act');
+      lastRightTapWasStationAction = Boolean(acted);
     }
   }
   window.addEventListener('pointerup', handlePointerEnd);
   window.addEventListener('pointercancel', handlePointerEnd);
 
-  // Solo compact Swap pill in top HUD bar (instant pointerdown, no 300ms click delay)
   if (dom.btnSwap) {
     dom.btnSwap.addEventListener('pointerdown', (e) => {
       if (game.state !== 'PLAYING' || portraitBlocked) return;
@@ -371,7 +360,7 @@ export function initInput(triggerAction, opts) {
     });
   }
 
-  // Desktop keyboard controls preserved
+  // Desktop keyboard bindings (WASD/Arrows, E/Space/J=Act, Shift/K=Dash, F/L=Toss, Tab/Q=Swap, P/Esc=Pause)
   window.addEventListener('keydown', (e) => {
     if (portraitBlocked) return;
     if (game.state === 'PLAYING' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) {
@@ -379,12 +368,32 @@ export function initInput(triggerAction, opts) {
     }
     const was = keys[e.code];
     keys[e.code] = true;
-    if (!was && game.state === 'PLAYING') {
-      if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter') triggerAction('act');
-      if (e.code === 'KeyF' || e.code === 'KeyQ') triggerAction('toss');
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerAction('dash');
-      if (e.code === 'Tab' || e.code === 'KeyC') triggerAction('swap');
+    if (!was) {
+      if (e.code === 'KeyP' || e.code === 'Escape') {
+        if (game.state === 'PLAYING' || game.state === 'PAUSED') triggerAction('pause');
+      } else if (game.state === 'PLAYING') {
+        if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'KeyJ' || e.code === 'Enter') triggerAction('act');
+        if (e.code === 'KeyF' || e.code === 'KeyL') triggerAction('toss');
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyK') triggerAction('dash');
+        if (e.code === 'Tab' || e.code === 'KeyQ' || e.code === 'KeyC') triggerAction('swap');
+      }
     }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+}
+
+function getStickMaxR() {
+  return Math.round(STICK_MAX_R * joySizeScale);
+}
+
+export function applyJoystickPrefs(size = 'M', opacity = 0.78) {
+  joySizeScale = size === 'S' ? 0.82 : (size === 'L' ? 1.2 : 1.0);
+  const px = Math.round(104 * joySizeScale);
+  if (dom.floatingJoy) {
+    dom.floatingJoy.style.width = px + 'px';
+    dom.floatingJoy.style.height = px + 'px';
+    dom.floatingJoy.style.marginLeft = -(px / 2) + 'px';
+    dom.floatingJoy.style.marginTop = -(px / 2) + 'px';
+    dom.floatingJoy.style.opacity = String(Math.max(0.35, Math.min(1.0, opacity)));
+  }
 }

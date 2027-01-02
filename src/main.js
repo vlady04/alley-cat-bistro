@@ -13,8 +13,10 @@ import {
 import { getIconSVG, renderStarsHTML } from './icons.js';
 import {
   setGameState, getLocalMoveVector, enterFullscreenAndLock,
-  toggleFullscreenAndLock, updateLayoutAndCanvas, initInput
+  toggleFullscreenAndLock, updateLayoutAndCanvas, initInput, applyJoystickPrefs
 } from './input.js';
+import { clampDt, syncChefPawframeFields } from './sim/engine.js';
+import { getPrefs } from './storage.js';
 import {
   makeStation, buildBistro, findTargetStation, resolveCircleRect,
   invalidateKitchenCaches, getCartOffsetX, getBargeOffsetY, getTruckGapState, getLazyAngle, getShiftElapsed,
@@ -2014,11 +2016,19 @@ function triggerAction(type, opts) {
         const tgt = findTargetStation(p2);
         pendingGuestActions.set(seq, { type: 'act', stationId: tgt ? tgt.id : null, expiresAt: performance.now() + 450 });
         performAct(p2);
+        if (coopMod && isCoopRemoteConnected()) {
+          const mv = getLocalMoveVector();
+          lastSentP2 = { x: mv.x, y: mv.y };
+          coopInputAccum = 0;
+          coopMod.sendP2Input(mv.x, mv.y);
+          coopMod.sendP2Action(type, seq);
+        }
+        return Boolean(tgt);
       } else {
         actionBuffer.type = 'act';
         actionBuffer.opts = null;
         actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
-        return;
+        return Boolean(findTargetStation(p2));
       }
     } else if (type === 'toss') {
       if (canTossNow(p2)) {
@@ -2060,14 +2070,17 @@ function triggerAction(type, opts) {
   if (!chef) return;
   if (type === 'act') {
     if (canActNow(chef)) {
+      const tgt = findTargetStation(chef);
       actionBuffer.type = null;
       actionBuffer.opts = null;
       performAct(chef);
       flushCoopSnapshot();
+      return Boolean(tgt);
     } else {
       actionBuffer.type = 'act';
       actionBuffer.opts = null;
       actionBuffer.expiresAt = performance.now() + ACTION_BUFFER_MS;
+      return Boolean(findTargetStation(chef));
     }
   } else if (type === 'toss') {
     if (canTossNow(chef)) {
@@ -2983,6 +2996,19 @@ function update(dt) {
     }
   }
 
+  let activeGrills = 0;
+  for (const s of game.stations) {
+    if (s.type === 'grill' && s.item && s.item !== 'burnt') activeGrills++;
+  }
+  sfx.setSizzleLevel(activeGrills);
+  sfx.setMusicState(game.state === 'PLAYING', game.shiftTimer <= 30);
+
+  const outcome = game.score >= game.level.starTargets[2] ? 'high' : (game.score > 0 ? 'ok' : 'zero');
+  for (const c of game.chefs) {
+    const nearCook = Boolean(game.stations.some(s => (s.type === 'grill' || s.type === 'steam') && s.item && Math.hypot(s.x + TILE / 2 - c.x, s.y + TILE / 2 - c.y) < TILE * 1.15));
+    syncChefPawframeFields(c, nearCook, roomba.turboTimer || 0, outcome);
+  }
+
   const myChef = game.chefs[game.activeChefIdx];
   if (dom.actLabel && myChef) dom.actLabel.textContent = getContextActLabel(myChef);
   updateHUD();
@@ -3250,8 +3276,8 @@ function render() {
       const wy = ws.y - 12 + Math.sin(game.totalTime * 5 + i) * 3;
       ctx.save();
       ctx.translate(wx, wy);
-      ctx.shadowColor = '#fbbf24';
-      ctx.shadowBlur = 10;
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+      ctx.beginPath(); ctx.arc(0, 0, 12.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fbbf24';
       ctx.strokeStyle = '#231715';
       ctx.lineWidth = 1.8;
@@ -3296,7 +3322,7 @@ function render() {
 
 let lastTime = performance.now();
 function gameLoop(now) {
-  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  const dt = clampDt((now - lastTime) / 1000);
   lastTime = now;
   update(dt);
   render();
@@ -3550,6 +3576,10 @@ function hydrateStaticIcons() {
 // =========================================================================
 // IMMEDIATE SYNCHRONOUS BOOT
 // =========================================================================
+const bootPrefs = getPrefs();
+sfx.setPrefs(bootPrefs.musicEnabled, bootPrefs.sfxEnabled);
+dom.btnMute.innerHTML = getIconSVG(sfx.muted ? 'soundOff' : 'soundOn', 15);
+applyJoystickPrefs(bootPrefs.joystickSize, bootPrefs.joystickOpacity);
 hydrateStaticIcons();
 loadSavedStars();
 initInput(triggerAction, {

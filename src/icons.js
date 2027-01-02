@@ -267,13 +267,89 @@ const ICON_BODY = {
 
   rooftop:
     '<path d="M3 20 V11 H7 V20 M7 20 V8 H13 V20 M13 20 V13 H17 V20 M17 20 V9 H21 V20" fill="#312e81" stroke="#fde68a" stroke-width="1.3" stroke-linejoin="round"/>' +
-    '<circle cx="17.5" cy="5" r="2.3" fill="#fef3c7"/>'
+    '<circle cx="17.5" cy="5" r="2.3" fill="#fef3c7"/>',
+
+  // v2 Action, Fire, Equation & QoL Icons
+  extinguish:
+    '<rect x="8.5" y="7.5" width="7" height="12.5" rx="3" fill="#ef4444" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<path d="M12 7.5 V4.5 H16.5" fill="none" stroke="' + INK + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M9 12.5 H15" stroke="#fef2f2" stroke-width="1.5"/>' +
+    '<path d="M17 5.2 L20.5 3.6 M17.4 6.8 L21.2 6.8" stroke="#e0f2fe" stroke-width="1.6" stroke-linecap="round"/>',
+
+  water:
+    '<path d="M12 3.2 C12 3.2 6 10.2 6 14.5 A6 6 0 0 0 18 14.5 C18 10.2 12 3.2 12 3.2 Z" fill="#38bdf8" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<path d="M9.4 14.4 A2.8 2.8 0 0 0 11.4 17" fill="none" stroke="#e0f2fe" stroke-width="1.5" stroke-linecap="round"/>',
+
+  plus:
+    '<path d="M12 5.5 V18.5 M5.5 12 H18.5" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round"/>',
+
+  check:
+    '<polyline points="4.8,12.5 9.8,17.5 19.2,7" fill="none" stroke="#4ade80" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+
+  warn_flame:
+    '<path d="M12 2.8 C15 6.8 18.8 9.2 18.8 14 C18.8 18 15.8 21 12 21 C8.2 21 5.2 18 5.2 14 C5.2 10.4 7.6 8 9 6.2 C9.2 8.6 10.6 9.4 11.4 7.6 Z" fill="#ef4444" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 10.2 V14.6" stroke="#fef08a" stroke-width="2.1" stroke-linecap="round"/>' +
+    '<circle cx="12" cy="17.6" r="1.2" fill="#fef08a"/>',
+
+  knife:
+    '<path d="M4 17.5 L15.5 6 L19.5 10 L8 20 Z" fill="#e2e8f0" stroke="' + INK + '" stroke-width="1.7" stroke-linejoin="round"/>' +
+    '<path d="M15.5 6 L18.5 3 C19.5 2.5 21 4 20.5 5 L17.5 8 Z" fill="#b45309" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>',
+
+  flame:
+    '<path d="M12 3 C15 7.2 18.5 9.5 18.5 14 C18.5 17.8 15.6 20.8 12 20.8 C8.4 20.8 5.5 17.8 5.5 14 C5.5 10.6 7.8 8.4 9.2 6.8 C9.4 9 10.6 9.8 11.4 8.2 C12.2 6.4 11.8 4.4 12 3 Z" fill="#f97316" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<path d="M12 11.2 C13.8 13.2 15 14.4 15 16.2 C15 17.9 13.7 19.2 12 19.2 C10.3 19.2 9 17.9 9 16.2 C9 14.6 10.6 13 12 11.2 Z" fill="#fde047"/>',
+
+  wash:
+    '<path d="M4.5 11.5 H19.5 L18 19 H6 Z" fill="#60a5fa" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+    '<circle cx="9.2" cy="8.2" r="2.2" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.2"/>' +
+    '<circle cx="14.6" cy="6.6" r="1.7" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.2"/>',
+
+  trash:
+    '<rect x="6" y="7.5" width="12" height="12.5" rx="2" fill="#64748b" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<path d="M4.5 7.5 H19.5 M9 5 H15" stroke="' + INK + '" stroke-width="1.9" stroke-linecap="round"/>' +
+    '<path d="M9.8 11 V16.8 M14.2 11 V16.8" stroke="#cbd5e1" stroke-width="1.4" stroke-linecap="round"/>',
+
+  musicOn:
+    '<path d="M9 17.2 V6.2 L18.5 4.2 V15.2" fill="none" stroke="#fde68a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="7" cy="17.5" r="2.5" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.3"/>' +
+    '<circle cx="16.5" cy="15.5" r="2.5" fill="#fbbf24" stroke="' + INK + '" stroke-width="1.3"/>',
+
+  musicOff:
+    '<path d="M9 17.2 V6.2 L18.5 4.2 V15.2" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="7" cy="17.5" r="2.5" fill="#64748b" stroke="' + INK + '" stroke-width="1.3"/>' +
+    '<circle cx="16.5" cy="15.5" r="2.5" fill="#64748b" stroke="' + INK + '" stroke-width="1.3"/>' +
+    '<path d="M4 4 L20 20" stroke="#f87171" stroke-width="2.2" stroke-linecap="round"/>',
+
+  pause:
+    '<rect x="6.2" y="5" width="4.4" height="14" rx="1.4" fill="#fef3c7" stroke="' + INK + '" stroke-width="1.5"/>' +
+    '<rect x="13.4" y="5" width="4.4" height="14" rx="1.4" fill="#fef3c7" stroke="' + INK + '" stroke-width="1.5"/>',
+
+  lock:
+    '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2.2" fill="#94a3b8" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<path d="M8.5 10.5 V7.8 A3.5 3.5 0 0 1 15.5 7.8 V10.5" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-linecap="round"/>',
+
+  play:
+    '<polygon points="7,4.8 19,12 7,19.2" fill="#4ade80" stroke="' + INK + '" stroke-width="1.6" stroke-linejoin="round"/>',
+
+  retry:
+    '<path d="M19 12 A7 7 0 1 1 16.5 6.6" fill="none" stroke="#fde68a" stroke-width="2.3" stroke-linecap="round"/>' +
+    '<polyline points="14.5,3.5 17.5,7.2 13.2,8" fill="none" stroke="#fde68a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+
+  book:
+    '<path d="M4.5 5.5 Q12 7 12 8.2 Q12 7 19.5 5.5 V18.5 Q12 19.8 12 20.5 Q12 19.8 4.5 18.5 Z" fill="#fef3c7" stroke="' + INK + '" stroke-width="1.5" stroke-linejoin="round"/>' +
+    '<path d="M12 8.2 V20.4" stroke="#b45309" stroke-width="1.4"/>',
+
+  shake:
+    '<rect x="7" y="5" width="10" height="14" rx="2" fill="#fde68a" stroke="' + INK + '" stroke-width="1.6"/>' +
+    '<path d="M3.5 9.5 L2 12 L3.5 14.5 M20.5 9.5 L22 12 L20.5 14.5" fill="none" stroke="#fb923c" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
 };
 
-// Recipe aliases matching RECIPES keys in src/levels.js
+// Recipe & station aliases matching RECIPES keys in src/levels.js
 ICON_BODY.salmon = ICON_BODY.plate_salmon;
 ICON_BODY.tartare = ICON_BODY.plate_tartare;
 ICON_BODY.milk = ICON_BODY.milk_warm;
+ICON_BODY.plate_icon = ICON_BODY.plate;
+ICON_BODY.extinguisher = ICON_BODY.extinguish;
 
 export function getIconSVG(name, size = 18, extraClass = '') {
   const body = ICON_BODY[name] || ICON_BODY.sparkle;
@@ -298,3 +374,109 @@ export function renderStarsHTML(filled, total = 3, size = 14) {
   }
   return html;
 }
+
+// =========================================================================
+// CANVAS 2D OFFSCREEN ICON STAMP CACHE (ZERO PER-FRAME VECTOR OVERHEAD)
+// =========================================================================
+const stampCache = new Map();
+
+export function clearIconStampCache() {
+  stampCache.clear();
+}
+
+export function getIconStamp(id, size, drawFn) {
+  const bucket = Math.max(16, Math.ceil(size / 8) * 8);
+  const key = id + ':' + bucket;
+  let entry = stampCache.get(key);
+  if (entry) return entry;
+
+  const pad = Math.ceil(bucket * 0.25);
+  const dim = bucket + pad * 2;
+  const c = document.createElement('canvas');
+  c.width = dim;
+  c.height = dim;
+  const cx = c.getContext('2d');
+  if (typeof drawFn === 'function') {
+    drawFn(cx, dim / 2, dim / 2, bucket);
+  }
+  entry = { canvas: c, dim, bucket };
+  stampCache.set(key, entry);
+  return entry;
+}
+
+export function drawIconStamp(ctx, id, x, y, size, rot = 0, scaleVal = 1, drawFn = null) {
+  if (!ctx || !id) return false;
+  const entry = getIconStamp(id, size, drawFn);
+  if (!entry) return false;
+  const ratio = (size / entry.bucket) * (scaleVal || 1);
+  ctx.save();
+  ctx.translate(x, y);
+  if (rot) ctx.rotate(rot);
+  if (Math.abs(ratio - 1) > 0.001) ctx.scale(ratio, ratio);
+  ctx.drawImage(entry.canvas, -entry.dim / 2, -entry.dim / 2);
+  ctx.restore();
+  return true;
+}
+
+// Shared crisp vector icon drawer for Canvas badges/extinguisher/action cues
+export function drawBadgeIcon(ctx, name, cx, cy, sz) {
+  const s = sz * 0.5;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = Math.max(1.2, sz * 0.08);
+  if (name === 'extinguish' || name === 'extinguisher') {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath(); ctx.roundRect(-s * 0.42, -s * 0.4, s * 0.84, s * 1.18, s * 0.26); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef2f2';
+    ctx.fillRect(-s * 0.34, 0, s * 0.68, s * 0.26);
+    ctx.beginPath(); ctx.moveTo(0, -s * 0.4); ctx.lineTo(0, -s * 0.72); ctx.lineTo(s * 0.52, -s * 0.72); ctx.stroke();
+  } else if (name === 'water') {
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.78);
+    ctx.bezierCurveTo(s * 0.62, -s * 0.06, s * 0.65, s * 0.75, 0, s * 0.75);
+    ctx.bezierCurveTo(-s * 0.65, s * 0.75, -s * 0.62, -s * 0.06, 0, -s * 0.78);
+    ctx.fill(); ctx.stroke();
+  } else if (name === 'flame' || name === 'warn_flame') {
+    ctx.fillStyle = name === 'warn_flame' ? '#ef4444' : '#f97316';
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.8);
+    ctx.bezierCurveTo(s * 0.72, -s * 0.2, s * 0.75, s * 0.72, 0, s * 0.78);
+    ctx.bezierCurveTo(-s * 0.75, s * 0.72, -s * 0.72, -s * 0.2, 0, -s * 0.8);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath(); ctx.arc(0, s * 0.22, s * 0.3, 0, Math.PI * 2); ctx.fill();
+  } else if (name === 'knife' || name === 'chop') {
+    ctx.rotate(-0.65);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath(); ctx.roundRect(-s * 0.72, -s * 0.22, s * 0.96, s * 0.44, 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath(); ctx.roundRect(s * 0.24, -s * 0.16, s * 0.48, s * 0.32, 2); ctx.fill(); ctx.stroke();
+  } else if (name === 'check') {
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = Math.max(2, sz * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.55, 0);
+    ctx.lineTo(-s * 0.12, s * 0.45);
+    ctx.lineTo(s * 0.6, -s * 0.42);
+    ctx.stroke();
+  } else if (name === 'trash') {
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath(); ctx.roundRect(-s * 0.5, -s * 0.4, s, s * 1.1, 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-s * 0.62, -s * 0.4); ctx.lineTo(s * 0.62, -s * 0.4); ctx.stroke();
+  } else if (name === 'steam') {
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = Math.max(1.8, sz * 0.12);
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * s * 0.38, s * 0.55);
+      ctx.quadraticCurveTo(i * s * 0.38 - s * 0.2, 0, i * s * 0.38, -s * 0.55);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
